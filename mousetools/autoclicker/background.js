@@ -21,6 +21,12 @@ chrome.runtime.onInstalled.addListener(() => {
             title: "Pick element to auto-click",
             contexts: ["page", "frame", "selection", "link", "image", "video"]
         });
+        // Grab's item, created here so it is never raced by the removeAll above.
+        chrome.contextMenus.create({
+            id: "mt-grab",
+            title: "Image under the pointer…",
+            contexts: ["page", "frame", "selection", "link", "image", "video"]
+        });
     });
 });
 
@@ -121,6 +127,10 @@ async function deliver(tabId, frameId, type) {
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
     if (!tab || !tab.id) return;
+    // Only our two items: since 0.7.0 the menu is shared ("Image under the
+    // pointer" is grab/background.js's), and anything else used to fall
+    // through to MT_PICK.
+    if (info.menuItemId !== "mt-place" && info.menuItemId !== "mt-pick") return;
     const type = info.menuItemId === "mt-place" ? "MT_PLACE" : "MT_PICK";
     // Every frame runs its own content script (all_frames) with frame-local
     // coordinates — iframe-embedded games are the headline use case. Route

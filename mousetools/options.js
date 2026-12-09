@@ -225,4 +225,42 @@ $("im").addEventListener("click", async () => {
     draw();
 });
 
+// ── Unlocked sites (MouseTools 0.7.0) ───────────────────────────────────────
+// The list the popup's Unlock switch writes. Forgetting a site here locks it
+// in every open tab at once: each page follows the list through onChanged.
+const UNLOCK_KEY = "unlock:sites";
+async function drawUnlocked() {
+    const sites = (await chrome.storage.local.get(UNLOCK_KEY))[UNLOCK_KEY] || [];
+    const host = $("unlocked");
+    host.textContent = "";
+    if (!sites.length) {
+        const d = document.createElement("div");
+        d.className = "empty";
+        d.textContent = "No unlocked sites.";
+        host.appendChild(d);
+        return;
+    }
+    for (const site of sites) {
+        const row = document.createElement("div");
+        row.className = "crow";
+        const u = document.createElement("span");
+        u.className = "cwhat";
+        u.style.color = "#ddd";
+        u.textContent = site;   // textContent: a site's origin, not ours to trust
+        const b = document.createElement("button");
+        b.className = "danger";
+        b.textContent = "forget";
+        b.addEventListener("click", async () => {
+            const cur = (await chrome.storage.local.get(UNLOCK_KEY))[UNLOCK_KEY] || [];
+            await chrome.storage.local.set({ [UNLOCK_KEY]: cur.filter(x => x !== site) });
+        });
+        row.append(u, b);
+        host.appendChild(row);
+    }
+}
+chrome.storage.onChanged.addListener((ch, area) => {
+    if (area === "local" && ch[UNLOCK_KEY]) drawUnlocked();
+});
+
 draw();
+drawUnlocked();

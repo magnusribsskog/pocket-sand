@@ -1,4 +1,4 @@
-// MouseTools · popup (AutoClicker's circuit breaker, plus Piercer's switch)
+// MouseTools · popup (AutoClicker's circuit breaker, plus Piercer's and Keep Awake's switches, and the QR door)
 //
 // Two halves, and the split is the point (v0.5.6). The top half talks to the
 // page you are on and needs it to answer. The bottom half — the arm switch
@@ -205,7 +205,90 @@ const PAGE_PFX = "mt:";
         setTimeout(drawPierce, 80);
     });
 
+    // ── Keep Awake (MouseTools 0.7.0) ──────────────────────────────────────────────────
+    // The worker owns the state (storage.session) and the power request; the
+    // popup only asks and tells. Works on any tab, chrome:// pages included,
+    // except that a page we cannot script cannot be nudged.
+    const awakeEl = document.getElementById("awake");
+    const nudgeEl = document.getElementById("nudge");
+    const awakeNoteEl = document.getElementById("awake-note");
+    const scriptable = /^(https?|file):/.test(tab.url || "");
+    // A worker that does not answer is an old one: Chrome rereads an unpacked
+    // extension's popup from disk, but runs the new worker (and grants new
+    // permissions) only after a reload. Say that instead of drawing nothing.
+    const STALE = "reload MouseTools in chrome://extensions";
+    const ask = (msg) => chrome.runtime.sendMessage(msg).catch(() => null);
+    async function drawAwake() {
+        const s = await ask({ type: "AWAKE_GET" });
+        if (!s) {
+            awakeEl.disabled = nudgeEl.disabled = true;
+            awakeEl.textContent = STALE; nudgeEl.textContent = "—";
+            awakeNoteEl.textContent = "This part of MouseTools was updated but not yet reloaded.";
+            return;
+        }
+        awakeEl.disabled = false;
+        const nudging = s.tabs.includes(tab.id);
+        awakeEl.classList.toggle("on", s.on);
+        awakeEl.textContent = s.on ? "◉ SCREEN KEPT AWAKE — turn off" : "○ KEEP SCREEN AWAKE";
+        nudgeEl.classList.toggle("on", nudging);
+        nudgeEl.disabled = !scriptable;
+        nudgeEl.textContent = !scriptable ? "this page can't be nudged"
+            : nudging ? "◉ nudging this tab — stop" : "○ also nudge this tab";
+        const others = s.tabs.filter(t => t !== tab.id).length;
+        awakeNoteEl.textContent = "Asks Chrome to keep the display and computer awake while idle. "
+            + "Nudging sends a synthetic mouse movement to the tab about every 30 s. "
+            + "Sites can ignore it. It can't move your real pointer or override screen-lock policy."
+            + (others ? ` Also nudging ${others} other tab${others > 1 ? "s" : ""}.` : "");
+    }
+    awakeEl.addEventListener("click", async () => {
+        const s = await chrome.runtime.sendMessage({ type: "AWAKE_GET" });
+        await chrome.runtime.sendMessage({ type: "AWAKE_SET", on: !(s && s.on) });
+        drawAwake();
+    });
+    nudgeEl.addEventListener("click", async () => {
+        const s = await chrome.runtime.sendMessage({ type: "AWAKE_GET" });
+        const nudging = !!(s && s.tabs.includes(tab.id));
+        await chrome.runtime.sendMessage({ type: "AWAKE_NUDGE", tabId: tab.id, on: !nudging });
+        drawAwake();
+    });
+
+    // ── QR code (MouseTools 0.7.0) ──────────────────────────────────────────
+    // Opens the generator in a tab, with this page's address already in it.
+    document.getElementById("qr").addEventListener("click", () => {
+        const url = chrome.runtime.getURL("qr/qr.html") +
+            (tab.url ? "?text=" + encodeURIComponent(tab.url) : "");
+        chrome.tabs.create({ url, index: tab.index + 1 });
+        window.close();
+    });
+
+    // ── Unlock (MouseTools 0.7.0) ───────────────────────────────────────────
+    // Per site, remembered in storage.local; every page of the site reads the
+    // list itself, so this only writes it. The site is the tab's origin, the
+    // same value every frame of the page computes for itself.
+    const UNLOCK_KEY = "unlock:sites";
+    const unlockEl = document.getElementById("unlock");
+    let site = null;
+    try { const u = new URL(tab.url); site = /^(https?|file):$/.test(u.protocol) ? u.origin : null; } catch (_) {}
+    if (site === "null") site = "file://";
+    const unlockedSites = async () => (await chrome.storage.local.get(UNLOCK_KEY))[UNLOCK_KEY] || [];
+    async function drawUnlock() {
+        if (!site) { unlockEl.disabled = true; unlockEl.textContent = "not available on this page"; return; }
+        const on = (await unlockedSites()).includes(site);
+        unlockEl.disabled = false;
+        unlockEl.classList.toggle("on", on);
+        unlockEl.textContent = on ? "◉ UNLOCKED ON THIS SITE — lock" : "○ UNLOCK RIGHT-CLICK & COPY";
+    }
+    unlockEl.addEventListener("click", async () => {
+        if (!site) return;
+        const sites = new Set(await unlockedSites());
+        if (sites.has(site)) sites.delete(site); else sites.add(site);
+        await chrome.storage.local.set({ [UNLOCK_KEY]: [...sites].sort() });
+        drawUnlock();
+    });
+
     render(await frames("state"));
+    drawAwake();
+    drawUnlock();
     drawPierce();
     drawArm();
     drawPages();

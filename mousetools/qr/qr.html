@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR code · MouseTools</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0f0f0f; color: #ccc; font-family: monospace; font-size: 13px;
+    min-height: 100vh; display: flex; justify-content: center; padding: 32px 16px;
+  }
+  main { width: 100%; max-width: 760px; }
+  h1 { color: #ffd700; font-size: 16px; margin-bottom: 4px; }
+  .lede { color: #888; line-height: 1.6; margin-bottom: 20px; max-width: 64ch; }
+  .lede b { color: #ccc; font-weight: 400; }
+  .grid { display: grid; grid-template-columns: 1fr 300px; gap: 24px; align-items: start; }
+  @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; color: #777; font-size: 11px; margin: 0 0 6px; letter-spacing: .05em; }
+  textarea {
+    width: 100%; min-height: 140px; resize: vertical; background: #1a1a1a; color: #eee;
+    border: 1px solid #333; border-radius: 4px; padding: 10px; font: inherit; line-height: 1.5;
+  }
+  textarea:focus, select:focus, button:focus-visible { outline: 1px solid #ffd700; outline-offset: 1px; }
+  .row { display: flex; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+  .row > div { flex: 1; min-width: 140px; }
+  select {
+    width: 100%; background: #1a1a1a; color: #eee; border: 1px solid #333;
+    border-radius: 4px; padding: 6px; font: inherit;
+  }
+  .hint { color: #666; font-size: 11px; line-height: 1.6; margin-top: 6px; }
+  .hint code { color: #aaa; background: #1a1a1a; padding: 0 3px; border-radius: 2px; }
+  #preview {
+    background: #fff; border-radius: 6px; aspect-ratio: 1; display: flex;
+    align-items: center; justify-content: center; overflow: hidden;
+  }
+  #preview svg { width: 100%; height: 100%; display: block; }
+  #preview .empty { color: #999; text-align: center; padding: 20px; line-height: 1.6; }
+  #info { color: #888; font-size: 11px; line-height: 1.7; margin-top: 8px; min-height: 2.4em; }
+  #info.bad { color: #ff4757; }
+  .btns { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+  button {
+    cursor: pointer; background: none; border: 1px solid #ffd700; color: #ffd700;
+    font: inherit; font-weight: 700; padding: 7px 0; border-radius: 4px;
+  }
+  button.quiet { border-color: #444; color: #999; font-weight: 400; }
+  button:disabled { opacity: .4; cursor: default; }
+  #said { color: #4fc3f7; font-size: 11px; min-height: 1.6em; margin-top: 6px; }
+  footer { color: #555; font-size: 11px; line-height: 1.7; margin-top: 28px;
+           border-top: 1px solid #1a1a1a; padding-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>▦ QR code</h1>
+  <p class="lede">A <b>static</b> code: whatever is in the box goes straight into the
+    pattern. There's no redirect, account or expiry, and no one can switch it off or
+    count who scans it. It's made on this computer and nothing is sent anywhere.</p>
+
+  <div class="grid">
+    <section>
+      <label for="text">WHAT THE CODE SAYS</label>
+      <textarea id="text" spellcheck="false" placeholder="A link, a phone number, any text…"></textarea>
+      <p class="hint" id="kinds">Any text works, not only links. A phone shows plain text as it is,
+        and acts on a few forms:
+        <code>https://…</code> opens a page ·
+        <code>tel:+4712345678</code> offers to call ·
+        <code>mailto:you@example.com</code> starts an email ·
+        <code>WIFI:T:WPA;S:network;P:password;;</code> joins a Wi-Fi network.</p>
+      <div class="row">
+        <div>
+          <label for="level">DAMAGE IT CAN SURVIVE</label>
+          <select id="level">
+            <option value="L">Low: ~7% (smallest code)</option>
+            <option value="M" selected>Medium: ~15% (usual)</option>
+            <option value="Q">Quartile: ~25%</option>
+            <option value="H">High: ~30% (for print, or a logo on top)</option>
+          </select>
+        </div>
+        <div>
+          <label for="px">PNG SIZE</label>
+          <select id="px">
+            <option value="256">about 256 px</option>
+            <option value="512">about 512 px</option>
+            <option value="1024" selected>about 1024 px</option>
+            <option value="2048">about 2048 px (print)</option>
+          </select>
+        </div>
+      </div>
+      <p class="hint">For print, SVG is the better choice: it stays sharp at any size.
+        Keep the white margin around the code; scanners need it.</p>
+    </section>
+
+    <section>
+      <div id="preview"><div class="empty">Type something,<br>and the code appears here.</div></div>
+      <div id="info"></div>
+      <div class="btns">
+        <button id="svg" disabled>↓ Download SVG</button>
+        <button id="png" disabled>↓ Download PNG</button>
+        <button id="copy" class="quiet" disabled>Copy as image</button>
+      </div>
+      <div id="said" role="status"></div>
+    </section>
+  </div>
+
+  <footer>Part of MouseTools. The encoder follows ISO/IEC 18004 and is checked module for
+    module against an independent encoder at every version and level.</footer>
+</main>
+<script src="qrcode.js"></script>
+<script src="qr.js"></script>
+</body>
+</html>

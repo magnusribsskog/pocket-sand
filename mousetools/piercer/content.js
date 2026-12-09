@@ -73,7 +73,7 @@
 
     const hasChrome = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage;
 
-    const VERSION    = "0.7.0";
+    const VERSION    = "0.8.0";
     const MAX_RUN    = 12;    // layers pierced at one point, bounded
     const MAX_REPORT = 14;    // layers recorded in a diagnosis
     const ROOT_SCALE = 0.9;   // ≥ this much of the viewport = page background
@@ -728,6 +728,13 @@
             if (!msg || msg.type !== "MTP_SET") return;
             msg.on ? start() : stop();
         });
+        // Sticky per tab (Piercer 0.8.0): a new document asks whether its tab was
+        // piercing before it navigated here, and picks up where it left off.
+        // start() announces itself as always: the ring, the outline, the HUD.
+        try {
+            chrome.runtime.sendMessage({ type: "MTP_ASK" })
+                .then((r) => { if (r && r.on) start(); }, () => {});
+        } catch (_) { /* extension reloaded under us: stay off */ }
     }
 
     // Test hook: the harness needs to drive a pass without a real pointer.

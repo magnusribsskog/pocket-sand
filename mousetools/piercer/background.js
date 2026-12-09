@@ -3,44 +3,51 @@
 // One job: own per-tab on/off and broadcast it to every frame, so an
 // iframe pierces together with the page around it.
 //
-// MV3 workers idle out and lose the Map. Fine: MTP_SET carries an
-// absolute on/off, never a toggle, so a stale assumption re-synchronizes
-// on the next broadcast.
+// The switch arrives two ways: the popup (MTP_SETTAB, an absolute on/off)
+// and Esc on the page (MTP_EXITED). The Alt+Shift+P command was removed in
+// Piercer 0.8.0: Chrome and other extensions want that chord too, and a shortcut
+// that only sometimes reaches us is worse than none.
 //
-// Merged 2026-09-23. The toolbar button now opens the shared popup, so the
-// switch arrives three ways: Alt+Shift+P, the popup (MTP_SETTAB, an absolute
-// on/off decided from the page's own state, which outlives this worker's
-// memory), and Esc on the page (MTP_EXITED). The "ON" badge is gone: the
-// badge is AutoClicker's click counter, and Piercer announces itself on the
-// page, per doctrine 1.
+// STICKY PER TAB (Piercer 0.8.0, Magnus, 2026-12-08). Piercer used to die with the
+// page: every navigation turned it off, so a site that reloads on each step
+// made you switch it on again at every step. Now the mode belongs to the
+// TAB and survives navigation in it. It does not spread to other tabs: a
+// tool that moves where clicks land should not follow you somewhere you have
+// forgotten it is on. Each new document asks for its tab's mode (MTP_ASK)
+// and starts if the answer is on, announcing itself exactly as before.
+//
+// The mode lives in chrome.storage.session, not in a Map: MV3 workers idle
+// out and lose their memory, and a page loading while the worker sleeps must
+// still get the right answer. Session storage dies with the browser, which
+// is the right lifetime: nothing about piercing survives a restart.
 
-const modeByTab = new Map();   // tabId → bool (best effort, see above)
+const MTP_KEY = (tabId) => "mtp:tab:" + tabId;
 
-function setMode(tabId, on) {
-    modeByTab.set(tabId, on);
+async function modeOf(tabId) {
+    const got = await chrome.storage.session.get(MTP_KEY(tabId));
+    return got[MTP_KEY(tabId)] === true;
+}
+
+async function setMode(tabId, on) {
+    if (on) await chrome.storage.session.set({ [MTP_KEY(tabId)]: true });
+    else    await chrome.storage.session.remove(MTP_KEY(tabId));
     chrome.tabs.sendMessage(tabId, { type: "MTP_SET", on }).catch(() => {});
 }
 
-chrome.commands.onCommand.addListener((cmd) => {
-    if (cmd !== "mtp-toggle") return;
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        const tab = tabs && tabs[0];
-        if (tab && tab.id) setMode(tab.id, !modeByTab.get(tab.id));
-    });
-});
-
-chrome.runtime.onMessage.addListener((msg, sender) => {
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (!msg) return;
     // Esc in any frame stops the whole tab — the frame reports, we broadcast.
     if (msg.type === "MTP_EXITED" && sender.tab && sender.tab.id)
         setMode(sender.tab.id, false);
     if (msg.type === "MTP_SETTAB" && msg.tabId)
         setMode(msg.tabId, !!msg.on);
+    // A fresh document asking whether its tab is piercing.
+    if (msg.type === "MTP_ASK" && sender.tab && sender.tab.id) {
+        modeOf(sender.tab.id).then(on => reply({ on }), () => reply({ on: false }));
+        return true;   // reply arrives asynchronously
+    }
 });
 
-// Navigation kills the content scripts; the mode dies with them, and the
-// peels die with the document.
-chrome.tabs.onUpdated.addListener((tabId, info) => {
-    if (info.status === "loading") modeByTab.set(tabId, false);
+chrome.tabs.onRemoved.addListener((tabId) => {
+    chrome.storage.session.remove(MTP_KEY(tabId)).catch(() => {});
 });
-chrome.tabs.onRemoved.addListener((tabId) => modeByTab.delete(tabId));

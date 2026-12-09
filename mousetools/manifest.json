@@ -1,12 +1,19 @@
 {
     "manifest_version": 3,
     "name": "MouseTools",
-    "version": "0.6.11",
+    "version": "0.7.0",
     "description": "Tools for what sits under the mouse. AutoClicker: clickers anchored to elements, not coordinates, configured on the page. Piercer: invisible layers stop catching clicks while you point, so the click lands on what you see. Local-only, no analytics.",
-    "permissions": ["contextMenus", "storage", "scripting"],
+    "permissions": ["contextMenus", "storage", "scripting", "power", "alarms"],
     "host_permissions": ["<all_urls>"],
     "background": { "service_worker": "background.js" },
     "content_scripts": [
+        {
+            "matches": ["<all_urls>"],
+            "js": ["unlock/content.js"],
+            "run_at": "document_start",
+            "all_frames": true,
+            "match_about_blank": true
+        },
         {
             "matches": ["<all_urls>"],
             "js": ["autoclicker/content.js", "piercer/content.js"],
@@ -25,10 +32,6 @@
         "mt-stop-all": {
             "suggested_key": { "default": "Alt+Shift+S" },
             "description": "AutoClicker: stop all clickers on this tab (panic button)"
-        },
-        "mtp-toggle": {
-            "suggested_key": { "default": "Alt+Shift+P" },
-            "description": "Piercer: turn hover-piercing on or off for this tab"
         }
     },
     "icons": {

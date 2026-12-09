@@ -79,7 +79,7 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
     const MT = window.__MT;
 
     // 1 ── module loaded
-    assert("module loaded, version 0.5.25", MT && MT.version === "0.5.25");
+    assert("module loaded, version 0.5.26", MT && MT.version === "0.5.26");
 
     // 2 ── MT_PLACE creates a point clicker at the remembered right-click spot
     MT._setCtx(115, 110);   // inside TARGET A (100,100 → 180,130)

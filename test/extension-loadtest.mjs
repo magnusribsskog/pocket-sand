@@ -3,7 +3,8 @@
 // Every other harness stubs chrome.*; this one proves the merged extension
 // actually loads: the worker starts, both workers share one scope, both
 // content scripts run, the popup's route turns Piercer on, and it pierces a
-// real overlay. Written 2026-09-23 with the merge (0.6.0).
+// real overlay. Written 2026-09-23 with the merge (0.6.0). Since 0.7.0 it also checks that
+// Piercer stays on through a reload of its tab, and Keep Awake's switch, alarm and nudge.
 //
 //   node test/extension-loadtest.mjs          (CHROME=/path/to/chromium to override; see find-chrome.mjs)
 //
@@ -20,7 +21,8 @@ const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "mousetools");
 const S = mkdtempSync(join(tmpdir(), "mt-load-"));
 writeFileSync(join(S, "page.html"), `<!DOCTYPE html><html><body style="margin:0">
 <button id="b" style="position:absolute;left:40px;top:40px;width:120px;height:36px">Buy</button>
-<div style="position:absolute;left:0;top:0;width:400px;height:200px;z-index:10"></div></body></html>`);
+<div style="position:absolute;left:0;top:0;width:400px;height:200px;z-index:10"></div>
+<script>window.moves = 0; document.addEventListener("mousemove", () => window.moves++);</script></body></html>`);
 const PORT = 9200 + Math.floor(Math.random() * 90);   // random: a slow-dying Chromium from the last run may still hold a fixed port
 const chrome = spawn(B, ["--headless=new", "--no-sandbox", `--remote-debugging-port=${PORT}`,
   `--user-data-dir=${S}/prof`, `--load-extension=${EXT}`, `--disable-extensions-except=${EXT}`,
@@ -54,11 +56,11 @@ try {
   // Poll, don't guess: the worker's chrome.* binds a moment after the target appears.
   for (let i = 0; i < 40; i++) { if ((await ev(W, "typeof chrome.runtime")).result.value === "object") break; await sleep(125); }
   const man = await ev(W, "chrome.runtime.getManifest().name + ' ' + chrome.runtime.getManifest().version");
-  ok("manifest is MouseTools 0.6.11", man.result.value === "MouseTools 0.6.11", JSON.stringify(man));
+  ok("manifest is MouseTools 0.7.0", man.result.value === "MouseTools 0.7.0", JSON.stringify(man));
   const cmds = await ev(W, "chrome.commands.getAll().then(c => c.map(x => x.name).sort().join(','))");
-  ok("three commands registered", cmds.result.value === "_execute_action,mt-start-all,mt-stop-all,mtp-toggle" || cmds.result.value === "mt-start-all,mt-stop-all,mtp-toggle", cmds.result.value);
-  const fns = await ev(W, "[typeof deliver, typeof setMode, typeof modeByTab, typeof tabCounts].join(',')");
-  ok("both tools' workers loaded into one global scope", fns.result.value === "function,function,object,object", fns.result.value);
+  ok("AutoClicker's two commands registered, and no Piercer chord", cmds.result.value === "_execute_action,mt-start-all,mt-stop-all" || cmds.result.value === "mt-start-all,mt-stop-all", cmds.result.value);
+  const fns = await ev(W, "[typeof deliver, typeof setMode, typeof modeOf, typeof tabCounts, typeof setAwake, typeof nudgeTick].join(',')");
+  ok("all three tools' workers loaded into one global scope", fns.result.value === "function,function,function,object,function,function", fns.result.value);
 
   const page = (await J("/json/list")).find(t => t.type === "page" && /page\.html/.test(t.url));
   const P = conn(page.webSocketDebuggerUrl); await P.ready;
@@ -79,7 +81,7 @@ try {
   ok("content scripts running in an isolated world", !!iso, JSON.stringify(ctxs.map(c => [c.name, c.auxData && c.auxData.type])));
   const inIso = async expr => (await P.send("Runtime.evaluate", { expression: expr, contextId: iso.id, returnByValue: true })).result;
   const both = await inIso("[!!window.__MT, !!window.__MTP, window.__MT && window.__MT.version].join(',')");
-  ok("AutoClicker and Piercer both loaded on the page", both.result.value === "true,true,0.5.25", both.result.value);
+  ok("AutoClicker and Piercer both loaded on the page", both.result.value === "true,true,0.5.26", both.result.value);
   const before = await inIso("window.__MTP.active");
   ok("Piercer starts off", before.result.value === false, JSON.stringify(before));
 
@@ -90,8 +92,39 @@ try {
   ok("worker switch turns Piercer on in the page", after.result.value === true, JSON.stringify(after));
   const d = await inIso("JSON.stringify((({armed, verdict}) => ({armed, verdict}))(window.__MTP.evaluate(60, 58)))");
   ok("and it pierces the real overlay to the Buy button", /"armed":true/.test(d.result.value) && /button#b/.test(d.result.value), d.result.value);
+  // Sticky per tab (Piercer 0.8.0): a reload is a new document, and it must come back piercing.
+  const isoAfterReload = async () => {
+    const seen = P.events.length; await P.send("Page.reload");
+    for (let i = 0; i < 120; i++) {
+      const c = P.events.slice(seen).filter(e => e.method === "Runtime.executionContextCreated").map(e => e.params.context)
+        .find(c => c.origin && c.origin.startsWith("chrome-extension://") || (c.auxData && c.auxData.type === "isolated"));
+      if (c) { const r = (await P.send("Runtime.evaluate", { expression: "!!window.__MTP", contextId: c.id, returnByValue: true })).result;
+               if (r.result && r.result.value) return c; }
+      await sleep(125);
+    }
+    return null;
+  };
+  const onAfter = async (c) => { for (let i = 0; i < 40; i++) {
+      const r = (await P.send("Runtime.evaluate", { expression: "window.__MTP.active", contextId: c.id, returnByValue: true })).result;
+      if (r.result && r.result.value === true) return true; await sleep(100); } return false; };
+  let iso2 = await isoAfterReload();
+  ok("Piercer stays on through a reload of its tab", !!iso2 && await onAfter(iso2), "came back off");
   await ev(W, `setMode(${tabId}, false)`); await sleep(300);
-  ok("and off again", (await inIso("window.__MTP.active")).result.value === false);
+  ok("and off again", (await P.send("Runtime.evaluate", { expression: "window.__MTP.active", contextId: iso2 && iso2.id, returnByValue: true })).result.result.value === false);
+  iso2 = await isoAfterReload(); await sleep(600);
+  ok("and stays off through the next reload", !!iso2 && (await P.send("Runtime.evaluate", { expression: "window.__MTP.active", contextId: iso2.id, returnByValue: true })).result.result.value === false);
+
+  // Keep Awake: the screen request and the alarm follow storage; a nudge reaches the page's own listeners.
+  await ev(W, `setNudge(${tabId}, true)`);
+  const aw = await ev(W, `Promise.all([awakeState(), chrome.alarms.get("awake-nudge")]).then(([s, a]) => JSON.stringify({ on: s.on, tabs: s.tabs, alarm: !!a }))`);
+  ok("nudging a tab turns Keep Awake on and arms the 30 s alarm", aw.result.value === JSON.stringify({ on: true, tabs: [tabId], alarm: true }), aw.result.value);
+  const movesBefore = (await P.send("Runtime.evaluate", { expression: "window.moves", returnByValue: true })).result.result.value;
+  await ev(W, "nudgeTick()"); await ev(W, "nudgeTick()");
+  const movesAfter = (await P.send("Runtime.evaluate", { expression: "window.moves", returnByValue: true })).result.result.value;
+  ok("a nudge reaches the page's own mousemove listener", movesAfter - movesBefore === 2, `${movesBefore} → ${movesAfter}`);
+  await ev(W, "setAwake(false)");
+  const aw2 = await ev(W, `Promise.all([awakeState(), chrome.alarms.get("awake-nudge")]).then(([s, a]) => JSON.stringify({ on: s.on, tabs: s.tabs, alarm: !!a }))`);
+  ok("turning Keep Awake off ends the nudges and the alarm", aw2.result.value === JSON.stringify({ on: false, tabs: [], alarm: false }), aw2.result.value);
   const badge = await ev(W, `chrome.action.getBadgeText({tabId:${tabId}})`);
   ok("Piercer left the badge alone (it belongs to AutoClicker)", badge.result.value === "", JSON.stringify(badge.result));
 
@@ -105,7 +138,19 @@ try {
   let txt = null;
   for (let i = 0; i < 40; i++) { txt = (await PP.send("Runtime.evaluate", { expression: "document.getElementById('pierce') && document.getElementById('pierce').textContent", returnByValue: true })).result; if (txt.result && txt.result.value) break; await sleep(125); }
   ok("popup has the Piercer switch", !!(txt.result && txt.result.value), JSON.stringify(txt));
-  W.close(); P.close(); PP.close();
+  const awk = (await PP.send("Runtime.evaluate", { expression: "document.getElementById('awake').textContent + ' | ' + document.getElementById('awake-note').textContent", returnByValue: true })).result;
+  ok("popup has the Keep Awake switch and says what it cannot do", /KEEP SCREEN AWAKE/.test(awk.result.value) && /can't move your real pointer/.test(awk.result.value), awk.result.value);
+  const qrb = (await PP.send("Runtime.evaluate", { expression: "!!document.getElementById('qr')", returnByValue: true })).result;
+  ok("popup has the QR button", qrb.result.value === true, JSON.stringify(qrb));
+
+  // The QR page, as the popup opens it: loads clean and draws the code for the address it was given.
+  const qp = await (await fetch(`http://127.0.0.1:${PORT}/json/new?chrome-extension://${extId}/qr/qr.html?text=https%3A%2F%2Fexample.org%2F`, { method: "PUT" })).json();
+  const QP = conn(qp.webSocketDebuggerUrl); await QP.ready; await QP.send("Runtime.enable");
+  let qs = null;
+  for (let i = 0; i < 40; i++) { qs = (await QP.send("Runtime.evaluate", { expression: "document.getElementById('info').textContent + ' | ' + document.querySelectorAll('#preview svg path').length", returnByValue: true })).result; if (qs.result && /Version/.test(qs.result.value)) break; await sleep(125); }
+  const qexc = QP.events.filter(e => e.method === "Runtime.exceptionThrown");
+  ok("QR page opens without exceptions and draws the code", qexc.length === 0 && /^Version 2, 25×25 .* \| 1$/.test(qs.result.value), qs.result.value + JSON.stringify(qexc).slice(0, 200));
+  W.close(); P.close(); PP.close(); QP.close();
 } catch (e) { out.push("FAIL  harness crashed: " + e.stack); }
 chrome.kill();
 const fails = out.filter(l => l.startsWith("FAIL")).length;

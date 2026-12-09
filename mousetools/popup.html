@@ -82,6 +82,33 @@
   #pierce.on { border-color: #00d2d3; color: #00d2d3; }
   #pierce:disabled { cursor: default; opacity: .5; }
   #pierce-note { color: #555; font-size: 10px; line-height: 1.6; margin: 6px 14px 0; }
+  #awake-box { border-top: 1px solid #1a1a1a; padding: 0 0 12px; }
+  #awake, #nudge {
+    display: block; margin: 8px 14px 0; width: calc(100% - 28px); cursor: pointer;
+    font-family: monospace; font-size: 12px; font-weight: 700; padding: 6px 0;
+    border-radius: 4px; background: none; border: 1px solid #555; color: #888;
+  }
+  #nudge { font-size: 11px; font-weight: 400; padding: 4px 0; }
+  #awake.on, #nudge.on { border-color: #c56cf0; color: #c56cf0; }
+  #nudge:disabled { cursor: default; opacity: .5; }
+  #awake-note { color: #555; font-size: 10px; line-height: 1.6; margin: 6px 14px 0; }
+  #qr-box { border-top: 1px solid #1a1a1a; padding: 0 0 12px; }
+  #qr {
+    display: block; margin: 8px 14px 0; width: calc(100% - 28px); cursor: pointer;
+    font-family: monospace; font-size: 12px; font-weight: 700; padding: 6px 0;
+    border-radius: 4px; background: none; border: 1px solid #555; color: #ccc;
+  }
+  #qr:hover { border-color: #ffd700; color: #ffd700; }
+  #qr-note { color: #555; font-size: 10px; line-height: 1.6; margin: 6px 14px 0; }
+  #unlock-box { border-top: 1px solid #1a1a1a; padding: 0 0 12px; }
+  #unlock {
+    display: block; margin: 8px 14px 0; width: calc(100% - 28px); cursor: pointer;
+    font-family: monospace; font-size: 12px; font-weight: 700; padding: 6px 0;
+    border-radius: 4px; background: none; border: 1px solid #555; color: #888;
+  }
+  #unlock.on { border-color: #c56cf0; color: #c56cf0; }
+  #unlock:disabled { cursor: default; opacity: .5; }
+  #unlock-note { color: #555; font-size: 10px; line-height: 1.6; margin: 6px 14px 0; }
   #offline { padding: 14px; color: #555; text-align: center; line-height: 1.7;
              display: none; }
 </style>
@@ -106,7 +133,25 @@
   <div class="sect">PIERCER</div>
   <button id="pierce" disabled>…</button>
   <div id="pierce-note">Invisible layers stop catching clicks while you point.
-    Alt+Shift+P toggles · Esc on the page turns it off.</div>
+    Stays on in this tab as you navigate · Esc on the page turns it off.</div>
+</div>
+<div id="unlock-box">
+  <div class="sect">UNLOCK</div>
+  <button id="unlock" disabled>…</button>
+  <div id="unlock-note">Gives back right-click, selecting, copy and paste where this site blocks them.
+    Remembered for this site, in every tab, until you lock it again. The site's own right-click menu and editors may stop working while it's on.
+    Then <b>right-click → Image under the pointer…</b> finds pictures hidden under overlays.</div>
+</div>
+<div id="awake-box">
+  <div class="sect">KEEP AWAKE</div>
+  <button id="awake">…</button>
+  <button id="nudge">…</button>
+  <div id="awake-note"></div>
+</div>
+<div id="qr-box">
+  <div class="sect">QR CODE</div>
+  <button id="qr">▦ QR code for this page…</button>
+  <div id="qr-note">A static code made on this computer: no tracking redirect, nothing that expires.</div>
 </div>
 <div id="arm-box">
   <button id="arm">◉ AUTO-START ARMED</button>
@@ -126,8 +171,8 @@
   <b>right-click page</b> → Pick element to auto-click<br>
   <b>right-click an icon</b> → configure it<br>
   <b>left-click an icon</b> → pause / resume<br>
-  <b>right-drag an icon</b> → move it<br>
-  <b>Alt+Shift+P</b> → Piercer on / off
+  <b>right-click a picture</b> → Image under the pointer…<br>
+  <b>right-drag an icon</b> → move it
 </div>
 
 <script src="popup.js"></script>
