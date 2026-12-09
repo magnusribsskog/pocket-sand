@@ -139,7 +139,7 @@
         }
         base = base.replace(/[^\w.\-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
         if (!base) base = "image-" + (location.hostname || "page").replace(/[^\w.\-]+/g, "_");
-        if (!base.toLowerCase().endswith("." + ext)) base = base.replace(/\.[a-z0-9]{2,5}$/i, "") + "." + ext;
+        if (!base.toLowerCase().endsWith("." + ext)) base = base.replace(/\.[a-z0-9]{2,5}$/i, "") + "." + ext;
         return base;
     }
     const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp",
@@ -163,7 +163,7 @@
     // A new request subject to the page's usual same-origin and CORS rules.
     // Keep credentials on the page's own origin and refuse redirects.
     async function fetchImage(url) {
-        const response = await fetch(url, { credentials: "same-origin", redirect: "error", cache: "force-cache" });
+        const response = await fetch(url, { mode: "cors", credentials: "same-origin", redirect: "error", cache: "no-store" });
         const type = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
         if (!response.ok) throw new Error(`the server answered ${response.status}`);
         if (!Object.hasOwn(EXT, type) || !response.body) throw new Error("this address did not return a supported raster image");

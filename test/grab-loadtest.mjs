@@ -11,7 +11,7 @@
 // the browser's CORS boundary and saves readable images and canvases.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,10 +41,13 @@ const listen = (handler) => new Promise(r => { const s = createServer(handler); 
 let imageRequests = 0;
 const imgSrv = await listen((req, res) => {
   imageRequests++;
-  if (req.url === "/photo.png?ghost") res.setHeader("Access-Control-Allow-Origin", "*");
-  req.url = req.url.split("?")[0];
-  if (req.url === "/photo.png") { res.writeHead(200, { "content-type": "image/png" }); return res.end(PHOTO); }
-  if (req.url === "/bg.png") { res.writeHead(200, { "content-type": "image/png" }); return res.end(BG); }
+  const path = new URL(req.url, "http://localhost").pathname;
+  if (path === "/cors-photo.png") {
+    res.writeHead(200, { "content-type": "image/png", "access-control-allow-origin": "*", "cache-control": "no-store" });
+    return res.end(PHOTO);
+  }
+  if (path === "/photo.png") { res.writeHead(200, { "content-type": "image/png" }); return res.end(PHOTO); }
+  if (path === "/bg.png") { res.writeHead(200, { "content-type": "image/png" }); return res.end(BG); }
   res.writeHead(404); res.end();
 });
 const IMG = `http://127.0.0.1:${imgSrv.address().port}`;
@@ -55,7 +58,7 @@ const PAGE_HTML = `<!DOCTYPE html><html><body style="margin:0;user-select:none;-
 <canvas id="cv" width="60" height="40" style="position:absolute;left:20px;top:200px"></canvas>
 <p id="txt" style="position:absolute;left:20px;top:300px">Select me if you can.</p>
 <div id="viewer" style="position:absolute;left:420px;top:20px;width:160px;height:100px;overflow:hidden">
-  <img id="ghost" src="${IMG}/photo.png?ghost" style="pointer-events:none;width:200px;height:120px"></div>
+  <img id="ghost" crossorigin="anonymous" src="${IMG}/cors-photo.png" style="pointer-events:none;width:200px;height:120px"></div>
 <div id="pebg" style="position:absolute;left:420px;top:150px;width:80px;height:80px;pointer-events:none;background:url(${IMG}/bg.png?pe)"></div>
 <script>
   window.copyBlocked = 0;
@@ -197,11 +200,15 @@ try {
 
   // Images with pointer-events: none are absent from elementsFromPoint.
   await grabPoint(480, 60); await ev(`grabAt(${tabId}, 0)`);
-  const gh = await inIso("JSON.stringify(window.__MTG.lastFound)");
-  ok("Grab finds an image that ignores the mouse", /photo\.png\?ghost/.test(gh) && /"hidden":true/.test(gh), gh);
+  const ghost = await inIso("window.__MTG.lastFound[0]");
+  ok("Grab finds the CORS-enabled image that ignores the mouse",
+    ghost?.url === `${IMG}/cors-photo.png` && ghost.hidden && ghost.w === 200, JSON.stringify(ghost));
   await save();
-  ok("a CORS-enabled file downloads byte for byte",
-    await waitFor(() => existsSync(file("photo.png")) && readFileSync(file("photo.png")).equals(PHOTO)));
+  const corsDownload = file("cors-photo.png");
+  const saved = await waitFor(() => existsSync(corsDownload) && readFileSync(corsDownload).equals(PHOTO));
+  const saveStatus = await inPage(`${saveSelector}.closest(".row").querySelector(".msg").textContent`);
+  ok("a CORS-enabled file downloads byte for byte", saved,
+    `card: ${saveStatus || "(empty)"}; downloads: ${readdirSync(downloads).join(", ") || "(none)"}`);
   await inIso("window.__MTG.close()");
   await grabPoint(450, 180); await ev(`grabAt(${tabId}, 0)`);
   const pb = await inIso("JSON.stringify(window.__MTG.lastFound)");
