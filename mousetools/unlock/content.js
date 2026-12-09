@@ -50,7 +50,7 @@
     const ours = (e) => e.composedPath().some(n => n && n.id && OUR_HOSTS.has(n.id));
 
     function guard(e) {
-        if (e.type === "contextmenu")
+        if (e.type === "contextmenu" && e.isTrusted)
             window.__MT_LAST_CTX = { clientX: e.clientX, clientY: e.clientY, pageX: e.pageX, pageY: e.pageY };
         if (!on || ours(e)) return;
         // AutoClicker records the right-click point in its own document-level

@@ -235,12 +235,9 @@ const PAGE_PFX = "mt:";
         nudgeEl.textContent = !scriptable ? "this page can't be nudged"
             : nudging ? "◉ nudging this tab — stop" : "○ also nudge this tab";
         const others = s.tabs.filter(t => t !== tab.id).length;
-        awakeNoteEl.textContent = (s.on
-            ? "Your computer won't sleep or lock the screen while this is on. "
-            : "Stops your computer sleeping or locking the screen. ")
-            + "Nudging sends a tiny fake mouse movement to the tab every 30 s, "
-            + "which keeps most sites from logging you out for being idle. "
-            + "It can't move your real pointer, so desktop apps may still show you as away."
+        awakeNoteEl.textContent = "Asks Chrome to keep the display and computer awake while idle. "
+            + "Nudging sends a synthetic mouse movement to the tab about every 30 s. "
+            + "Sites can ignore it. It can't move your real pointer or override screen-lock policy."
             + (others ? ` Also nudging ${others} other tab${others > 1 ? "s" : ""}.` : "");
     }
     awakeEl.addEventListener("click", async () => {

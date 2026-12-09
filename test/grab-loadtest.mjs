@@ -1,17 +1,17 @@
 // MouseTools — load test for Unlock and Grab (MouseTools 0.7.0), on the REAL
 // unpacked extension in headless Chromium, against two local origins: the
-// page's, and an image server's with no CORS headers.
+// page's, and an image server that allows CORS for only one candidate.
 //
 //   node test/grab-loadtest.mjs          (CHROME=/path/to/chromium to override)
 //
 // The page does what hostile pages do: cancels right-click and copy, turns
 // off selection, and lays a transparent cover over a photo. Checked: Unlock
 // on, through a reload, and off again; Grab finds the photo under the cover,
-// a CSS background and a canvas; "Save original" fetches the cross-origin
-// file byte for byte; "Save as shown" crops the screen to the photo.
+// a CSS background and a canvas. Grab ignores synthetic button clicks, honors
+// the browser's CORS boundary and saves readable images and canvases.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,8 +21,10 @@ import { chromePath } from "./find-chrome.mjs";
 const B = chromePath();
 const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "mousetools");
 const S = mkdtempSync(join(tmpdir(), "mt-grab-"));
+const downloads = join(S, "downloads");
+mkdirSync(downloads);
 
-// A PNG by hand: left half red, right half blue, so a crop can be checked by colour.
+// A PNG by hand, so the downloaded bytes can be compared with its source.
 function png(w, h, px) {
   const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
   const crc = (b) => { let c = 0xFFFFFFFF; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
@@ -36,7 +38,10 @@ const PHOTO = png(200, 120, (x) => x < 100 ? [255, 0, 0] : [0, 0, 255]);
 const BG = png(40, 40, () => [0, 160, 0]);
 
 const listen = (handler) => new Promise(r => { const s = createServer(handler); s.listen(0, "127.0.0.1", () => r(s)); });
+let imageRequests = 0;
 const imgSrv = await listen((req, res) => {
+  imageRequests++;
+  if (req.url === "/photo.png?ghost") res.setHeader("Access-Control-Allow-Origin", "*");
   req.url = req.url.split("?")[0];
   if (req.url === "/photo.png") { res.writeHead(200, { "content-type": "image/png" }); return res.end(PHOTO); }
   if (req.url === "/bg.png") { res.writeHead(200, { "content-type": "image/png" }); return res.end(BG); }
@@ -90,13 +95,15 @@ try {
   ok("service worker started", !!sw);
   const W = conn(sw.webSocketDebuggerUrl); await W.ready;
   const ev = async (expr) => val(await W.send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }));
-  ok("Grab's worker loaded", (await ev("[typeof grabAt, typeof grabFetch].join()")) === "function,function");
+  ok("Grab's worker opens the card without a privileged fetch handler", (await ev("[typeof grabAt, typeof grabFetch].join()")) === "function,undefined");
   const unlockSites = (list) => ev(`chrome.storage.local.set({ "unlock:sites": ${JSON.stringify(list)} })`);
 
   // Open the page now that the extension is up, so content scripts are registered.
   const tab = await J(`/json/new?${SITE}/`, { method: "PUT" });
   const P = conn(tab.webSocketDebuggerUrl); await P.ready;
   await P.send("Runtime.enable"); await P.send("Page.enable");
+  const downloadSetup = await P.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+  if (downloadSetup.error) throw new Error(downloadSetup.error.message);
   const isoNow = async () => {
     for (let i = 0; i < 120; i++) {
       const ctx = P.events.filter(e => e.method === "Runtime.executionContextCreated").map(e => e.params.context)
@@ -138,46 +145,69 @@ try {
   ok("the site is remembered in storage.local", JSON.stringify(await ev(`chrome.storage.local.get("unlock:sites").then(v => v["unlock:sites"])`)) === JSON.stringify([SITE]));
   ok("and still works after it", (await rightClick(70, 60)) === false);
 
+  // Use browser input for Grab, so both the menu point and the button click are trusted.
+  const pointerClick = async (x, y, button) => {
+    await P.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button, clickCount: 1 });
+    await P.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button, clickCount: 1 });
+  };
+  const grabPoint = (x, y) => pointerClick(x, y, "right");
+  const saveSelector = "document.getElementById('mousetools-grab-root').shadowRoot.querySelector('button.b')";
+  const save = async () => {
+    const [x, y] = await inPage(`(() => { const r = ${saveSelector}.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await pointerClick(x, y, "left");
+  };
+  const waitFor = async (check) => {
+    for (let i = 0; i < 40; i++) {
+      const value = await check();
+      if (value) return value;
+      await sleep(125);
+    }
+    return null;
+  };
+  const file = (name) => join(downloads, name);
+
   // Grab: right-click over the covered photo, then the menu item's own path.
-  await rightClick(70, 60);
+  await grabPoint(70, 60);
   const n = await ev(`grabAt(${tabId}, 0)`);
   const found = await inIso("JSON.stringify(window.__MTG.lastFound)");
   ok("Grab finds the photo under the transparent cover", n >= 1 && /photo\.png/.test(found) && /"under":1/.test(found), found);
   ok("the card is on the page", (await inPage("!!document.getElementById('mousetools-grab-root')")) === true);
-  const orig = await inIso(`window.__MTG.saveOriginalAt(0).then(() => [window.__MTG.lastSaved.name, window.__MTG.lastSaved.size, window.__MTG.lastSaved.type].join())`);
-  ok("Save original fetches the cross-origin file byte for byte", orig === `photo.png,${PHOTO.length},image/png`, orig);
-  const shown = await inIso(`window.__MTG.saveAsShownAt(0).then(async () => {
-      const s = window.__MTG.lastSaved, bm = await createImageBitmap(s.blob);
-      const c = new OffscreenCanvas(bm.width, bm.height), g = c.getContext("2d"); g.drawImage(bm, 0, 0);
-      const L = g.getImageData(Math.floor(bm.width * .25), Math.floor(bm.height / 2), 1, 1).data;
-      const R = g.getImageData(Math.floor(bm.width * .75), Math.floor(bm.height / 2), 1, 1).data;
-      return [s.name, bm.width / devicePixelRatio, bm.height / devicePixelRatio, L[0] > 200 && L[2] < 60, R[2] > 200 && R[0] < 60].join();
-    }, e => "error: " + e.message)`);
-  ok("Save as shown crops the screen to the photo (red left, blue right)", shown === "photo-as-shown.png,200,120,true,true", shown);
+  const count = imageRequests;
+  await inPage(`${saveSelector}.click()`);
+  ok("a synthetic click does not save or request an image",
+    !(await inPage(`${saveSelector}.closest(".row").querySelector(".msg").textContent`)) && imageRequests === count);
+  const openSelector = "document.getElementById('mousetools-grab-root').shadowRoot.querySelector('a.b')";
+  ok("Open is a normal browser link", (await inPage(`${openSelector}.target`)) === "_blank");
+  ok("the card offers no tab capture", !(await inPage("document.getElementById('mousetools-grab-root').shadowRoot.textContent.includes('Save as shown')")));
+  await save();
+  const blocked = await waitFor(() => inPage(`${saveSelector}.closest(".row").querySelector(".msg.bad")?.textContent`));
+  ok("a web image without CORS cannot be read across origins", !!blocked && !existsSync(file("photo.png")), blocked);
   await inIso("window.__MTG.close()");
 
-  await rightClick(340, 60); await ev(`grabAt(${tabId}, 0)`);
+  await grabPoint(340, 60); await ev(`grabAt(${tabId}, 0)`);
   const bgf = await inIso("JSON.stringify(window.__MTG.lastFound)");
   ok("Grab finds a CSS background image", /"kind":"background image"/.test(bgf) && /bg\.png/.test(bgf), bgf);
   await inIso("window.__MTG.close()");
-  await rightClick(40, 215); await ev(`grabAt(${tabId}, 0)`);
-  const cvs = await inIso(`window.__MTG.saveOriginalAt(0).then(() => window.__MTG.lastFound[0].kind + "," + window.__MTG.lastSaved.type)`);
-  ok("Grab saves a canvas as PNG", cvs === "canvas,image/png", cvs);
+  await grabPoint(40, 215); await ev(`grabAt(${tabId}, 0)`);
+  await save();
+  const canvas = file("image-127.0.0.1.png");
+  ok("Grab saves a canvas as PNG", await waitFor(() => existsSync(canvas) && readFileSync(canvas).subarray(0, 8).equals(PHOTO.subarray(0, 8))));
   await inIso("window.__MTG.close()");
 
-  // The Flickr shape (2026-12-08): an image the mouse cannot reach (pointer-events: none) is
-  // invisible to elementsFromPoint, so Grab must also look by box.
-  await rightClick(480, 60); await ev(`grabAt(${tabId}, 0)`);
+  // Images with pointer-events: none are absent from elementsFromPoint.
+  await grabPoint(480, 60); await ev(`grabAt(${tabId}, 0)`);
   const gh = await inIso("JSON.stringify(window.__MTG.lastFound)");
   ok("Grab finds an image that ignores the mouse", /photo\.png\?ghost/.test(gh) && /"hidden":true/.test(gh), gh);
-  const ghs = await inIso(`window.__MTG.saveOriginalAt(0).then(() => window.__MTG.lastSaved.size)`);
-  ok("and saves its original", ghs === PHOTO.length, String(ghs));
+  await save();
+  ok("a CORS-enabled file downloads byte for byte",
+    await waitFor(() => existsSync(file("photo.png")) && readFileSync(file("photo.png")).equals(PHOTO)));
   await inIso("window.__MTG.close()");
-  await rightClick(450, 180); await ev(`grabAt(${tabId}, 0)`);
+  await grabPoint(450, 180); await ev(`grabAt(${tabId}, 0)`);
   const pb = await inIso("JSON.stringify(window.__MTG.lastFound)");
   ok("and a background image that ignores the mouse", /bg\.png\?pe/.test(pb), pb);
   await inIso("window.__MTG.close()");
-  await rightClick(700, 400); await ev(`grabAt(${tabId}, 0)`);
+  await grabPoint(700, 400); await ev(`grabAt(${tabId}, 0)`);
   ok("and still finds nothing on bare page", (await inIso("window.__MTG.lastFound.length")) === 0);
   await inIso("window.__MTG.close()");
 

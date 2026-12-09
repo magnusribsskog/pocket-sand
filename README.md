@@ -4,12 +4,12 @@ A Chrome extension with local tools for what sits under your pointer:
 
 - **AutoClicker 0.5.26** attaches a visible clicker to an element you choose. It can click at an interval, hold a button, or act when a second element meets a condition. It saves the chosen element's fingerprint, re-finds it after a page change, and stops rather than guessing when identity cannot be established. Clickers restore armed but stopped unless you opt into restart on page load.
 - **Piercer 0.8.0** temporarily lets a click reach a visible control when another page layer covers it. A cursor ring, outline, and readout show the proposed recipient and pierced layers. Switch it on from the popup; it stays on in that tab as you move between pages, and only in that tab. Press Esc to turn it off; `f` freezes the current view.
-- **Keep Awake** stops your computer from sleeping or locking the screen while it is on. It can also nudge a tab: every 30 seconds it sends the page a tiny synthetic mouse movement, which keeps most sites from logging you out for being idle. A browser extension cannot move your real pointer, so a desktop app that watches the system's idle time may still show you as away, and a site that checks whether input is genuine will ignore the nudge. Keep Awake ends when you switch it off or close the browser.
+- **Keep Awake** asks Chrome to keep the display and computer awake while idle. The optional tab nudge sends a synthetic mouse movement about every 30 seconds. Sites can ignore it, desktop apps can still show you as away, and screen-lock policy still applies. Keep Awake ends when you switch it off or close the browser.
 - **Unlock** gives back right-click, text selection, copy and paste on a site that blocks them. Switch it on from the popup for a site: MouseTools remembers it, in every tab and after a restart, until you lock it again. The options page lists every unlocked site. While it is on, the site's own right-click menu and copy and paste handling are off too, so a web editor may misbehave; switch it off there.
-- **Image under the pointer** (right-click menu) lists every image under the point you right-clicked, through any clear layer laid over it: photos, CSS backgrounds, canvases, drawings and video frames. For each one you can save the original file the page loaded, save it as it appears on screen, or open it in a new tab. On a site that blocks right-click, turn on Unlock first. It also finds images a site has set to ignore the mouse. It saves what the page already loaded. It does not look for a bigger or unwatermarked version, and protected (DRM) video comes out black.
+- **Image under the pointer** (right-click menu) lists up to six candidates at that point, including photos and CSS backgrounds under clear layers. **Save image** requests the listed address again using the page’s ordinary browser permissions. Same-origin requests can use that site’s cookies. Cross-origin saves require CORS, and redirects are refused. **Open** opens a web image normally in a new tab, where you can use the browser’s Save Image command if available. Grab can also export readable canvases as PNG. It does not take tab screenshots or export video frames.
 - **QR code** makes a static QR code from any text, with this tab's address filled in for you. The text itself goes into the pattern: no tracking redirect, no account, nothing that expires or can be switched off later. Export as SVG or PNG, or copy it as an image. It is made in the browser and works offline; `mousetools/qr/qr.html` also works opened straight from disk.
 
-This is the unpacked Manifest V3 build, **MouseTools 0.7.0**. It is not yet on the Chrome Web Store. Everything runs in the browser; there is no analytics or network transport in the extension.
+This is the unpacked Manifest V3 build, **MouseTools 0.7.0**. It is not yet on the Chrome Web Store. Everything runs in the browser. There is no analytics or MouseTools server.
 
 ## AutoClicker: repairs with a boundary
 
@@ -42,7 +42,7 @@ node test/qr-matrices.mjs | python3 test/qr-check.py   # pip install segno zxing
 
 Set `--window-size`: the headless default viewport is too small for some fixtures. The load tests need a Chromium that allows `--load-extension` (the Playwright build or Chrome for Testing; branded Chrome 137 and later ignores it). They use `CHROME` if set, and otherwise the newest Playwright Chromium they can find (`npx playwright install chromium`).
 
-Results for 0.7.0, 8 December 2026: every fixture green, 429 of 429 browser checks and 325 of 325 QR checks, on Linux with Chrome for Testing 148 and Node 24. The previous release, 0.6.11, was also verified on Windows with Chrome for Testing 158 and Node 26. On a small Linux VM the load tests can take longer to start Chromium; they wait for what they need rather than for a fixed time.
+Before the Grab changes, the 8 December 2026 run passed 429 browser checks and 325 QR checks on Linux with Chrome for Testing 148 and Node 24. The previous release, 0.6.11, was also verified on Windows with Chrome for Testing 158 and Node 26. On a small Linux VM the load tests can take longer to start Chromium; they wait for what they need rather than for a fixed time.
 
 | Fixture | What it covers | Checks |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ Results for 0.7.0, 8 December 2026: every fixture green, 429 of 429 browser chec
 | `acts-on-harness.html` | conditional clicks on a second element | 19 |
 | `pick-card-harness.html` | the pick card | 17 |
 | `qr-check.py` | the QR encoder against an independent encoder (segno) at every version 1–40 and level, and decoded by an independent reader (zxing-cpp) | 325 |
-| `grab-loadtest.mjs` | Unlock and Image under the pointer, against a hostile page and a cross-origin image server | 29 |
+| `grab-loadtest.mjs` | Unlock and Image under the pointer, including ordinary browser request rules and user gestures | see fixture |
 | `extension-loadtest.mjs` | the real extension in headless Chromium, Piercer staying on through a reload, Keep Awake, the QR page | 21 |
 | `autostart-loadtest.mjs` | restart on page load, real extension | 8 |
 | `sound-loadtest.mjs` | tab muting, real extension | 8 |

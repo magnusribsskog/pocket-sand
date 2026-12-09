@@ -56,7 +56,7 @@
         else if (tag === "canvas")
             found.push({ kind: "canvas", canvas: el, w: el.width, h: el.height });
         else if (tag === "svg" && !el.ownerSVGElement)
-            found.push({ kind: "drawing (SVG)", svg: el });
+            found.push({ kind: "drawing (SVG)" });
         else if (tag === "image" && el.namespaceURI === "http://www.w3.org/2000/svg") {
             const href = el.getAttribute("href") || el.getAttribute("xlink:href");
             if (href) found.push({ kind: "image", url: abs(href) });
@@ -139,13 +139,15 @@
         }
         base = base.replace(/[^\w.\-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
         if (!base) base = "image-" + (location.hostname || "page").replace(/[^\w.\-]+/g, "_");
-        if (ext && !/\.[a-z0-9]{2,5}$/i.test(base)) base += "." + ext;
+        if (!base.toLowerCase().endswith("." + ext)) base = base.replace(/\.[a-z0-9]{2,5}$/i, "") + "." + ext;
         return base;
     }
     const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp",
-                  "image/avif": "avif", "image/svg+xml": "svg", "image/bmp": "bmp", "image/x-icon": "ico" };
+                  "image/avif": "avif", "image/bmp": "bmp", "image/x-icon": "ico",
+                  "image/vnd.microsoft.icon": "ico" };
+    const MAX_IMAGE_BYTES = 40 * 1024 * 1024;
 
-    const api = { lastFound: [], lastSaved: null };
+    const api = { lastFound: [] };
 
     function download(blob, name) {
         const url = URL.createObjectURL(blob);
@@ -153,69 +155,44 @@
         a.href = url; a.download = name; a.style.display = "none";
         document.documentElement.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
-        api.lastSaved = { name, size: blob.size, type: blob.type, blob };   // read by the tests
     }
-    const dataUrlToBlob = async (d) => (await fetch(d)).blob();
-
-    async function original(c) {
-        if (c.svg) {
-            const xml = new XMLSerializer().serializeToString(c.svg);
-            return new Blob([xml], { type: "image/svg+xml" });
-        }
-        if (c.canvas) {
-            // A canvas holding another site's pixels is locked ("tainted") by
-            // the browser; then only "as shown" can save it.
-            const d = c.canvas.toDataURL("image/png");
-            return dataUrlToBlob(d);
-        }
-        if (!c.url) throw new Error("there is no file behind this one");
-        if (/^(data|blob):/i.test(c.url)) return (await fetch(c.url)).blob();
-        const r = await chrome.runtime.sendMessage({ type: "GRAB_FETCH", url: c.url });
-        if (!r || r.error) throw new Error(r ? r.error : "no answer");
-        return dataUrlToBlob(r.dataUrl);
+    function webImage(c) {
+        return c.url && c.kind !== "video frame" && /^https?:/i.test(c.url);
     }
 
-    async function saveOriginal(c) {
-        const blob = await original(c);
-        download(blob, nameFor(c, EXT[blob.type] || (c.canvas ? "png" : "")));
-    }
-
-    const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-
-    async function saveAsShown(c) {
-        if (window !== window.top) throw new Error("only on the main page, not inside a frame");
-        const rect = c.el.getBoundingClientRect();
-        const vis = {
-            left: Math.max(0, rect.left), top: Math.max(0, rect.top),
-            right: Math.min(innerWidth, rect.right), bottom: Math.min(innerHeight, rect.bottom),
-        };
-        if (vis.right - vis.left < 1 || vis.bottom - vis.top < 1) throw new Error("it is scrolled out of view");
-        // Our own layers stay out of the picture.
-        const hidden = [];
-        for (const id of OUR_HOSTS) {
-            const h = document.getElementById(id);
-            if (h) { hidden.push([h, h.style.visibility]); h.style.visibility = "hidden"; }
-        }
-        let shot;
+    // A new request subject to the page's usual same-origin and CORS rules.
+    // Keep credentials on the page's own origin and refuse redirects.
+    async function fetchImage(url) {
+        const response = await fetch(url, { credentials: "same-origin", redirect: "error", cache: "force-cache" });
+        const type = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+        if (!response.ok) throw new Error(`the server answered ${response.status}`);
+        if (!Object.hasOwn(EXT, type) || !response.body) throw new Error("this address did not return a supported raster image");
+        const reader = response.body.getReader();
+        const chunks = [];
+        let size = 0;
         try {
-            await frame();
-            shot = await chrome.runtime.sendMessage({ type: "GRAB_SHOT" });
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                size += value.byteLength;
+                if (size > MAX_IMAGE_BYTES) throw new Error("the image is larger than 40 MiB");
+                chunks.push(value);
+            }
+        } catch (error) {
+            await reader.cancel().catch(() => {});
+            throw error;
         } finally {
-            for (const [h, v] of hidden) h.style.visibility = v;
+            reader.releaseLock();
         }
-        if (!shot || shot.error) throw new Error(shot ? shot.error : "no answer");
-        const img = new Image();
-        img.src = shot.dataUrl;
-        await img.decode();
-        const k = img.naturalWidth / innerWidth;   // device pixels per CSS pixel, zoom included
-        const sx = Math.round(vis.left * k), sy = Math.round(vis.top * k);
-        const sw = Math.round((vis.right - vis.left) * k), sh = Math.round((vis.bottom - vis.top) * k);
-        const cv = document.createElement("canvas");
-        cv.width = sw; cv.height = sh;
-        cv.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
-        const blob = await new Promise(r => cv.toBlob(r, "image/png"));
-        const base = nameFor(c, "").replace(/\.[a-z0-9]{2,5}$/i, "");
-        download(blob, base + "-as-shown.png");
+        return new Blob(chunks, { type });
+    }
+
+    async function saveImage(c) {
+        const blob = c.canvas
+            ? await new Promise(resolve => c.canvas.toBlob(resolve, "image/png"))
+            : await fetchImage(c.url);
+        if (!blob) throw new Error("the canvas could not be exported");
+        download(blob, nameFor(c, EXT[blob.type]));
     }
 
     // ── The card ────────────────────────────────────────────────────────────
@@ -255,10 +232,10 @@
                   border-radius: 3px; }
             .meta { color: #999; font-size: 11px; word-break: break-word; margin-bottom: 6px; }
             .btns { display: flex; flex-wrap: wrap; gap: 4px; }
-            button.b { cursor: pointer; background: none; border: 1px solid #555; color: #ddd; border-radius: 3px;
+            .b { cursor: pointer; text-decoration: none; background: none; border: 1px solid #555; color: #ddd; border-radius: 3px;
                        font: 11px monospace; padding: 2px 6px; }
-            button.b:hover { border-color: #ffd700; color: #ffd700; }
-            button.b:disabled { opacity: .4; cursor: default; border-color: #444; color: #777; }
+            .b:hover { border-color: #ffd700; color: #ffd700; }
+            .b:disabled { opacity: .4; cursor: default; border-color: #444; color: #777; }
             .msg { font-size: 11px; color: #4fc3f7; min-height: 1em; margin-top: 4px; }
             .msg.bad { color: #ff4757; }
             .none, .foot { color: #888; font-size: 11px; }
@@ -266,7 +243,7 @@
         </style><div class="card" role="dialog" aria-label="Images under the pointer">
             <div class="h"><span>▣ Images under the pointer</span><button class="x" aria-label="Close">✕</button></div>
             <div class="list"></div>
-            <div class="foot">Saves what this page has already loaded and shown you · Esc closes</div></div>`;
+            <div class="foot">Web images are requested again under this page’s browser permissions · Esc closes</div></div>`;
         const card = root.querySelector(".card");
         root.querySelector(".x").addEventListener("click", close);
         const listEl = root.querySelector(".list");
@@ -282,7 +259,8 @@
             row.className = "row";
             const th = document.createElement("div");
             th.className = "th";
-            let thumb = c.url;
+            // The candidate list itself must not start a web request.
+            let thumb = c.url && /^(data|blob):/i.test(c.url) ? c.url : null;
             if (c.canvas) { try { thumb = c.canvas.toDataURL("image/png"); } catch (_) { thumb = null; } }
             // CSS.escape-free: the URL goes in through the style property, never as markup.
             if (thumb) th.style.backgroundImage = `url(${JSON.stringify(thumb)})`;
@@ -295,27 +273,39 @@
             btns.className = "btns";
             const msg = document.createElement("div");
             msg.className = "msg";
-            const button = (label, fn, why) => {
-                const b = document.createElement("button");
-                b.className = "b"; b.textContent = label;
-                if (why) { b.disabled = true; b.title = why; }
-                b.addEventListener("click", async () => {
-                    msg.classList.remove("bad"); msg.textContent = "…";
-                    try { await fn(); msg.textContent = "Saved to your downloads."; }
-                    catch (e) { msg.classList.add("bad"); msg.textContent = "Couldn't: " + (e && e.message || e); }
+            const canSave = c.canvas || webImage(c) || (c.url && /^(data|blob):/i.test(c.url) && c.kind !== "video frame");
+            const save = document.createElement("button");
+            save.className = "b";
+            save.textContent = c.canvas ? "Export canvas" : "Save image";
+            save.disabled = !canSave;
+            if (!canSave) save.title = "There is no supported image file to save for this item";
+            save.addEventListener("click", async (event) => {
+                if (!event.isTrusted || save.disabled) return;
+                save.disabled = true;
+                msg.classList.remove("bad");
+                msg.textContent = "Saving…";
+                try {
+                    await saveImage(c);
+                    msg.textContent = "Sent to Downloads.";
+                } catch (error) {
+                    msg.classList.add("bad");
+                    msg.textContent = "Couldn't save the image. " + error.message;
+                } finally {
+                    save.disabled = false;
+                }
+            });
+            btns.appendChild(save);
+            if (webImage(c)) {
+                const open = document.createElement("a");
+                open.className = "b";
+                open.textContent = "Open";
+                open.href = c.url;
+                open.target = "_blank";
+                open.rel = "noopener noreferrer";
+                open.addEventListener("click", (event) => {
+                    if (!event.isTrusted) event.preventDefault();
                 });
-                return b;
-            };
-            const hasOriginal = c.svg || c.canvas || (c.url && !(c.kind === "video frame"));
-            btns.appendChild(button("Save original", () => saveOriginal(c),
-                hasOriginal ? null : "a video has no single file to save; use Save as shown for this frame"));
-            btns.appendChild(button("Save as shown", () => saveAsShown(c),
-                window === window.top ? null : "only on the main page, not inside a frame"));
-            if (c.url && /^https?:/i.test(c.url) && c.kind !== "video frame") {
-                const o = document.createElement("button");
-                o.className = "b"; o.textContent = "Open";
-                o.addEventListener("click", () => chrome.runtime.sendMessage({ type: "GRAB_OPEN", url: c.url }));
-                btns.appendChild(o);
+                btns.appendChild(open);
             }
             body.append(meta, btns, msg);
             row.append(th, body);
@@ -339,9 +329,6 @@
         return list.length;
     }
 
-    Object.assign(api, { openAtLast, find, close,
-        // For the tests: the same paths the buttons take.
-        saveOriginalAt: (i) => saveOriginal(find(window.__MT_LAST_CTX.clientX, window.__MT_LAST_CTX.clientY)[i]),
-        saveAsShownAt: (i) => saveAsShown(find(window.__MT_LAST_CTX.clientX, window.__MT_LAST_CTX.clientY)[i]) });
+    Object.assign(api, { openAtLast, close });
     window.__MTG = api;
 })();

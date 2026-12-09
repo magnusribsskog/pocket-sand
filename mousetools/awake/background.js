@@ -5,18 +5,13 @@
 // things it can, and the popup says which is which:
 //
 //  1. KEEP THE SCREEN AWAKE. chrome.power.requestKeepAwake("display"): the
-//     operating system will not sleep, dim or lock the screen for idleness
-//     while it is on. This is the real thing, not a trick. What it does NOT
-//     do is reset the OS idle clock, so a desktop app that reads that clock
-//     (a chat client's "Away") may still call you away.
+//     browser asks the OS to inhibit idle sleep and display dimming. It
+//     does not reset the OS idle clock or override screen-lock policy.
 //
 //  2. NUDGE A TAB (optional, per tab). Every 30 seconds, a tiny synthetic
-//     mousemove into the page. Many sites decide you are idle by listening
-//     for mouse events and log you out after a while; this keeps those
-//     quiet. The events are untrusted (isTrusted false) and a site that
-//     checks will not be fooled. That is the honest limit and the popup says
-//     so. The events go to the document, not to any element under a point,
-//     so nothing hovers, opens or clicks.
+//     mousemove into the page. Sites can ignore these untrusted events
+//     (isTrusted false). They are dispatched on the document and don't
+//     move the pointer or click a control.
 //
 // Both live in chrome.storage.session: on until you turn them off or close
 // the browser, never across a restart. A forgotten keep-awake that comes
