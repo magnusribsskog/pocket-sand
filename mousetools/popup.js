@@ -63,6 +63,8 @@ const PAGE_PFX = "mt:";
 
     function render(s) {
         if (!s) return;
+        mainEl.classList.toggle("empty", s.count === 0);
+        mainEl.classList.toggle("live", s.running > 0);
         countEl.textContent = s.count;
         runningEl.textContent = s.running;
         framesEl.textContent = s.frames > 1 ? ` · across ${s.frames} frames` : "";
@@ -85,7 +87,7 @@ const PAGE_PFX = "mt:";
         // Absent means armed. Disarming is an explicit act, so an empty or
         // damaged store can never leave the tool silently switched off.
         const armed = got[ARM_KEY] !== false;
-        armEl.textContent = armed ? "◉ AUTO-START ARMED" : "○ AUTO-START DISARMED";
+        armEl.textContent = armed ? "Auto-start allowed" : "Auto-start blocked";
         armEl.classList.toggle("off", !armed);
         armNoteEl.textContent = armed
             ? "Restart-on-load clickers will start themselves."
@@ -109,7 +111,7 @@ const PAGE_PFX = "mt:";
     const soundNoteEl = document.getElementById("sound-note");
     async function drawSound() {
         const off = (await chrome.storage.local.get(SOUND_KEY))[SOUND_KEY] === "off";
-        soundEl.textContent = off ? "🔇 SOUND OFF WHILE CLICKING" : "🔊 SOUND ON";
+        soundEl.textContent = off ? "Sound off while clicking" : "Sound on";
         soundEl.classList.toggle("off", off);
         soundNoteEl.textContent = off
             ? "Tabs are muted whenever their clickers run."
@@ -131,8 +133,8 @@ const PAGE_PFX = "mt:";
         pagesEl.textContent = "";
         if (!keys.length) {
             const d = document.createElement("div");
-            d.style.cssText = "color:#444;font-size:10px";
-            d.textContent = "none";
+            d.className = "empty";
+            d.textContent = "No saved clickers.";
             pagesEl.appendChild(d);
             return;
         }
@@ -191,12 +193,18 @@ const PAGE_PFX = "mt:";
             return r ? r.result : null;
         } catch (_) { return null; }
     }
+    function showSwitch(button, on, unavailable = "Unavailable on this page") {
+        button.disabled = on === null;
+        button.classList.toggle("on", on === true);
+        button.setAttribute("aria-checked", String(on === true));
+        button.title = button.disabled ? unavailable : on ? "Turn off" : "Turn on";
+        const hint = button.previousElementSibling.querySelector("small");
+        hint.dataset.original ??= hint.textContent;
+        hint.textContent = button.disabled ? unavailable : hint.dataset.original;
+    }
     async function drawPierce() {
         const on = await pierceState();
-        pierceEl.disabled = on === null;
-        pierceEl.classList.toggle("on", on === true);
-        pierceEl.textContent = on === null ? "not available on this page"
-                             : on ? "◉ PIERCING — turn off" : "○ PIERCER OFF — turn on";
+        showSwitch(pierceEl, on ?? null);
     }
     pierceEl.addEventListener("click", async () => {
         const on = await pierceState();
@@ -221,15 +229,17 @@ const PAGE_PFX = "mt:";
     async function drawAwake() {
         const s = await ask({ type: "AWAKE_GET" });
         if (!s) {
-            awakeEl.disabled = nudgeEl.disabled = true;
-            awakeEl.textContent = STALE; nudgeEl.textContent = "—";
+            showSwitch(awakeEl, null, STALE);
+            nudgeEl.disabled = true;
+            nudgeEl.textContent = "—";
             awakeNoteEl.textContent = "This part of MouseTools was updated but not yet reloaded.";
             return;
         }
-        awakeEl.disabled = false;
         const nudging = s.tabs.includes(tab.id);
-        awakeEl.classList.toggle("on", s.on);
-        awakeEl.textContent = s.on ? "◉ SCREEN KEPT AWAKE — turn off" : "○ KEEP SCREEN AWAKE";
+        showSwitch(awakeEl, s.on);
+        document.querySelector("#extras summary").textContent = s.tabs.length
+            ? "Tab nudging & tool details · " + s.tabs.length + " active"
+            : "Tab nudging & tool details";
         nudgeEl.classList.toggle("on", nudging);
         nudgeEl.disabled = !scriptable;
         nudgeEl.textContent = !scriptable ? "this page can't be nudged"
@@ -272,11 +282,9 @@ const PAGE_PFX = "mt:";
     if (site === "null") site = "file://";
     const unlockedSites = async () => (await chrome.storage.local.get(UNLOCK_KEY))[UNLOCK_KEY] || [];
     async function drawUnlock() {
-        if (!site) { unlockEl.disabled = true; unlockEl.textContent = "not available on this page"; return; }
+        if (!site) return showSwitch(unlockEl, null);
         const on = (await unlockedSites()).includes(site);
-        unlockEl.disabled = false;
-        unlockEl.classList.toggle("on", on);
-        unlockEl.textContent = on ? "◉ UNLOCKED ON THIS SITE — lock" : "○ UNLOCK RIGHT-CLICK & COPY";
+        showSwitch(unlockEl, on);
     }
     unlockEl.addEventListener("click", async () => {
         if (!site) return;

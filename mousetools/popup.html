@@ -2,201 +2,56 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    width: 270px; background: #0f0f0f; color: #ccc;
-    font-family: monospace; font-size: 12px;
-  }
-  #header {
-    background: #1a1a1a; border-bottom: 2px solid #ffd700;
-    padding: 10px 14px; display: flex; justify-content: space-between;
-    align-items: center;
-  }
-  #title { font-size: 13px; font-weight: 800; color: #ffd700; }
-  #status { padding: 12px 14px; color: #888; line-height: 1.6; }
-  #status span { color: #fff; }
-  .panic {
-    display: block; margin: 0 14px 8px; width: calc(100% - 28px);
-    cursor: pointer; font-family: monospace; font-size: 12px; font-weight: 700;
-    padding: 6px 0; border-radius: 4px; background: none;
-  }
-  #stop-all   { border: 1px solid #ffa502; color: #ffa502; }
-  #remove-all { border: 1px solid #ff4757; color: #ff4757; margin-bottom: 12px; }
-  /* The arm switch lives OUTSIDE #main on purpose: it is the escape hatch
-     for a page that will not let you stay on it, so it must render even
-     when the page is unreachable. */
-  #arm-box {
-    border-top: 1px solid #1a1a1a; padding: 10px 14px;
-  }
-  #arm {
-    display: block; width: 100%; cursor: pointer; font-family: monospace;
-    font-size: 12px; font-weight: 700; padding: 6px 0; border-radius: 4px;
-    background: none; border: 1px solid #2ed573; color: #2ed573;
-  }
-  #arm.off { border-color: #ff4757; color: #ff4757; }
-  #arm-note { color: #555; font-size: 10px; line-height: 1.6; margin-top: 6px; }
-  #sound {
-    display: block; width: 100%; margin-top: 8px; cursor: pointer; font-family: monospace;
-    font-size: 12px; font-weight: 700; padding: 6px 0; border-radius: 4px;
-    background: none; border: 1px solid #4fc3f7; color: #4fc3f7;
-  }
-  #sound.off { border-color: #666; color: #888; }
-  #sound-note { color: #555; font-size: 10px; line-height: 1.6; margin-top: 6px; }
-  #arm-note.warn { color: #ffa502; }
-  #pages-box { border-top: 1px solid #1a1a1a; padding: 10px 14px 12px; }
-  #pages-h { color: #777; font-size: 10px; margin-bottom: 6px; }
-  .prow {
-    display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
-    font-size: 10px; line-height: 1.5;
-  }
-  .prow .purl {
-    flex: 1; color: #999; overflow: hidden; text-overflow: ellipsis;
-    white-space: nowrap; direction: rtl; text-align: left;
-  }
-  .prow .pn { color: #ffd700; }
-  .prow button {
-    cursor: pointer; background: none; border: 1px solid #444; color: #888;
-    border-radius: 3px; font-family: monospace; font-size: 10px;
-    padding: 1px 5px;
-  }
-  .prow button:hover { border-color: #ff4757; color: #ff4757; }
-  #manage {
-    display: block; width: 100%; margin-top: 8px; cursor: pointer;
-    background: none; border: 1px solid #333; color: #888;
-    font-family: monospace; font-size: 10px; padding: 4px 0; border-radius: 4px;
-  }
-  #manage:hover { border-color: #ffd700; color: #ffd700; }
-  #hints {
-    border-top: 1px solid #1a1a1a; padding: 10px 14px 12px;
-    color: #555; font-size: 10px; line-height: 1.7;
-  }
-  #hints b { color: #777; }
-  .sect { color: #555; font-size: 10px; padding: 10px 14px 0; letter-spacing: .05em; }
-  #pierce-box { border-top: 1px solid #1a1a1a; padding: 0 0 12px; }
-  #pierce {
-    display: block; margin: 8px 14px 0; width: calc(100% - 28px); cursor: pointer;
-    font-family: monospace; font-size: 12px; font-weight: 700; padding: 6px 0;
-    border-radius: 4px; background: none; border: 1px solid #555; color: #888;
-  }
-  #pierce.on { border-color: #00d2d3; color: #00d2d3; }
-  #pierce:disabled { cursor: default; opacity: .5; }
-  #pierce-note { color: #555; font-size: 10px; line-height: 1.6; margin: 6px 14px 0; }
-  #awake-box { border-top: 1px solid #1a1a1a; padding: 0 0 12px; }
-  #awake, #nudge {
-    display: block; margin: 8px 14px 0; width: calc(100% - 28px); cursor: pointer;
-    font-family: monospace; font-size: 12px; font-weight: 700; padding: 6px 0;
-    border-radius: 4px; background: none; border: 1px solid #555; color: #888;
-  }
-  #nudge { font-size: 11px; font-weight: 400; padding: 4px 0; }
-  #awake.on, #nudge.on { border-color: #c56cf0; color: #c56cf0; }
-  #nudge:disabled { cursor: default; opacity: .5; }
-  #awake-note { color: #555; font-size: 10px; line-height: 1.6; margin: 6px 14px 0; }
-  #qr-box { border-top: 1px solid #1a1a1a; padding: 0 0 12px; }
-  #qr {
-    display: block; margin: 8px 14px 0; width: calc(100% - 28px); cursor: pointer;
-    font-family: monospace; font-size: 12px; font-weight: 700; padding: 6px 0;
-    border-radius: 4px; background: none; border: 1px solid #555; color: #ccc;
-  }
-  #qr:hover { border-color: #ffd700; color: #ffd700; }
-  #qr-note { color: #555; font-size: 10px; line-height: 1.6; margin: 6px 14px 0; }
-  #eye-box { border-top: 1px solid #1a1a1a; padding: 0 0 12px; }
-  #eye {
-    display: block; margin: 8px 14px 0; width: calc(100% - 28px); cursor: pointer;
-    font-family: monospace; font-size: 12px; font-weight: 700; padding: 6px 0;
-    border-radius: 4px; background: none; border: 1px solid #555; color: #ccc;
-  }
-  #eye:hover { border-color: #ffd700; color: #ffd700; }
-  #eye-out { display: none; align-items: center; gap: 8px; margin: 8px 14px 0; }
-  #eye-swatch { width: 22px; height: 22px; border-radius: 4px; border: 1px solid #444; flex: none; }
-  #eye-hex {
-    cursor: pointer; background: none; border: 1px solid #444; border-radius: 3px;
-    color: #fff; font-family: monospace; font-size: 12px; padding: 2px 6px;
-  }
-  #eye-hex:hover { border-color: #ffd700; }
-  #eye-hex:focus-visible, #eye:focus-visible { outline: 2px solid #ffd700; outline-offset: 2px; }
-  #eye-note { color: #aaa; font-size: 10px; line-height: 1.6; margin: 6px 14px 0; user-select: text; }
-  #unlock-box { border-top: 1px solid #1a1a1a; padding: 0 0 12px; }
-  #unlock {
-    display: block; margin: 8px 14px 0; width: calc(100% - 28px); cursor: pointer;
-    font-family: monospace; font-size: 12px; font-weight: 700; padding: 6px 0;
-    border-radius: 4px; background: none; border: 1px solid #555; color: #888;
-  }
-  #unlock.on { border-color: #c56cf0; color: #c56cf0; }
-  #unlock:disabled { cursor: default; opacity: .5; }
-  #unlock-note { color: #555; font-size: 10px; line-height: 1.6; margin: 6px 14px 0; }
-  #offline { padding: 14px; color: #555; text-align: center; line-height: 1.7;
-             display: none; }
-</style>
+<title>MouseTools</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="popup.css">
 </head>
 <body>
-<div id="header">
-  <span id="title">🖱 MouseTools</span>
+<header><div class="brand">MouseTools</div><button id="manage">Settings ↗</button></header>
+<section id="autoclicker-box">
+  <div class="line"><strong>AutoClicker</strong><button id="arm" aria-describedby="arm-note">Auto-start</button></div>
+  <div id="main">
+    <div id="status"><span id="running">—</span> running <span class="sep">/</span> <span id="count">—</span> on this page<span id="frames"></span></div>
+    <div id="first">Right-click the page → <b>Place Clicker-Icon</b> → <b>START</b></div>
+    <div id="actions"><button id="stop-all">■ &nbsp; Stop all</button><button id="remove-all" class="danger">Remove all clickers</button></div>
+  </div>
+  <div id="offline" class="note">Clickers unavailable. Refresh the tab if this page allows extensions.</div>
+  <div id="arm-note" class="note"></div>
+</section>
+<div class="pair">
+  <div id="eye-box">
+    <button id="eye" class="tool"><svg viewBox="0 0 24 24"><path d="m14 6 3-3a3 3 0 0 1 4 4l-3 3m-7-5 8 8m-6-6L4 16l-1 5 5-1 9-9"/></svg>Pick a colour</button>
+  </div>
+  <div id="qr-box">
+    <button id="qr" class="tool"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zm7 0v3m-4 4h4"/></svg>QR code</button>
+  </div>
 </div>
-
-<div class="sect">AUTOCLICKER</div>
-<div id="main">
-  <div id="status">clickers on this page: <span id="count">—</span><br>
-       running: <span id="running">—</span><span id="frames"></span></div>
-  <button class="panic" id="stop-all">■ STOP ALL</button>
-  <button class="panic" id="remove-all">✕ REMOVE ALL CLICKERS</button>
+<div id="eye-out"><span id="eye-swatch"></span><button id="eye-hex" title="Copy again"></button></div>
+<div id="eye-note" role="status"></div>
+<div class="rows">
+  <div id="pierce-box"><svg viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg>
+    <div>Piercer<small>Click through invisible layers in this tab</small></div><button id="pierce" role="switch" aria-label="Piercer" aria-checked="false" aria-describedby="pierce-note" disabled></button></div>
+  <div id="unlock-box"><svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0M5 10h14v11H5zM12 14v3"/></svg>
+    <div>Unlock<small>Restore right-click and copy across this site</small></div><button id="unlock" role="switch" aria-label="Unlock" aria-checked="false" aria-describedby="unlock-note" disabled></button></div>
+  <div id="awake-box"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg>
+    <div>Keep awake<small>Keep the screen and computer awake</small></div><button id="awake" role="switch" aria-label="Keep screen awake" aria-checked="false" aria-describedby="awake-note" disabled></button></div>
 </div>
-
-<div id="offline">No clickers here.<br>
-  (This page type doesn't allow<br>content scripts, or the tab<br>needs a refresh.)</div>
-
-<div id="pierce-box">
-  <div class="sect">PIERCER</div>
-  <button id="pierce" disabled>…</button>
-  <div id="pierce-note">Invisible layers stop catching clicks while you point.
-    Stays on in this tab as you navigate · Esc on the page turns it off.</div>
-</div>
-<div id="unlock-box">
-  <div class="sect">UNLOCK</div>
-  <button id="unlock" disabled>…</button>
-  <div id="unlock-note">Gives back right-click, selecting, copy and paste where this site blocks them.
-    Remembered for this site, in every tab, until you lock it again. The site's own right-click menu and editors may stop working while it's on.
-    Then <b>right-click → Image under the pointer…</b> finds pictures hidden under overlays.</div>
-</div>
-<div id="awake-box">
-  <div class="sect">KEEP AWAKE</div>
-  <button id="awake">…</button>
-  <button id="nudge">…</button>
-  <div id="awake-note"></div>
-</div>
-<div id="qr-box">
-  <div class="sect">QR CODE</div>
-  <button id="qr">▦ QR code for this page…</button>
-  <div id="qr-note">A static code made on this computer: no tracking redirect, nothing that expires.</div>
-</div>
-<div id="eye-box">
-  <div class="sect">COLOUR</div>
-  <button id="eye">◉ Pick a colour…</button>
-  <div id="eye-out"><span id="eye-swatch"></span><button id="eye-hex" title="Copy again"></button></div>
-  <div id="eye-note" role="status">Click to pick a colour, Esc cancels. It is copied as hex, e.g. #bc0117.</div>
-</div>
-<div id="arm-box">
-  <button id="arm">◉ AUTO-START ARMED</button>
-  <div id="arm-note">Restart-on-load clickers will start themselves.</div>
-    <button id="sound"></button>
-    <div id="sound-note"></div>
-</div>
-
-<div id="pages-box">
-  <div id="pages-h">PAGES WITH SAVED CLICKERS</div>
-  <div id="pages"></div>
-  <button id="manage">⚙ manage / import / export…</button>
-</div>
-
-<div id="hints">
-  <b>right-click page</b> → Place Clicker-Icon<br>
-  <b>right-click page</b> → Pick element to auto-click<br>
-  <b>right-click an icon</b> → configure it<br>
-  <b>left-click an icon</b> → pause / resume<br>
-  <b>right-click a picture</b> → Image under the pointer…<br>
-  <b>right-drag an icon</b> → move it
-</div>
-
+<details id="extras"><summary>Tab nudging &amp; tool details</summary>
+  <button id="nudge">Nudge this tab</button><p id="awake-note"></p>
+  <p id="pierce-note"><b>Piercer</b> follows this tab. Press Esc on the page to turn it off.</p>
+  <p id="unlock-note"><b>Unlock</b> stays on for this site in every tab until switched off. It can disrupt site menus and editors.</p>
+  <p id="qr-note"><b>QR codes</b> are made locally. Edit the address or enter any text.</p>
+  <p><b>Pick a colour</b> copies the hex code. Esc cancels.</p>
+</details>
+<details id="pages-box"><summary>Saved clickers &amp; sound</summary>
+  <button id="sound"></button><p id="sound-note"></p>
+  <b>Saved pages</b><div id="pages"></div>
+  <p>Open Settings to manage, import or export clickers.</p>
+</details>
+<details id="hints"><summary>Right-click shortcuts</summary>
+  <p>Right-click the page to place a clicker or pick an element. Right-click its icon to configure, right-drag to move, or left-click to pause and resume.</p>
+  <p>Right-click a link to copy a clean address, or a picture to find the image under the pointer.</p>
+</details>
 <script src="popup.js"></script>
 <script src="eyedropper.js"></script>
 </body>

@@ -1,0 +1,30 @@
+:root {
+  color-scheme: dark;
+  --ink: #15171f;
+  --surface: #20232e;
+  --edge: #373b49;
+  --muted: #b3b8ca;
+  --gold: #ffda65;
+  --live: #73e5be;
+  --danger: #ff9995;
+  --violet: #bbaaff;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--ink); color: #f6f6fa; margin: 0;
+  font: 14px/1.45 "Segoe UI", Lato, system-ui, sans-serif;
+}
+.brand { display: flex; gap: 10px; align-items: center; font-weight: 800; font-size: 20px; letter-spacing: -.65px; }
+.brand::before { content: ""; width: 32px; height: 32px; background: url(mark.svg) center/contain no-repeat; }
+button, summary { cursor: pointer; font: inherit; font-weight: 650; }
+button {
+  color: inherit; background: var(--surface); border: 1px solid var(--edge);
+  border-radius: 9px; padding: 7px 12px;
+}
+button:hover:enabled, summary:hover { color: var(--gold); border-color: var(--gold); }
+button:active:enabled { transform: translateY(1px); }
+button:disabled { color: var(--muted); cursor: default; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.note, .empty, small { color: var(--muted); font-size: 13px; }
+.danger { color: var(--danger); }
+.danger:hover:enabled { border-color: var(--danger); color: white; background: #612d38; }

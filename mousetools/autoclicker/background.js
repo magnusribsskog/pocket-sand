@@ -70,12 +70,13 @@ function toast(tabId, frameId, text) {
             document.getElementById("mt-toast")?.remove();
             const d = document.createElement("div");
             d.id = "mt-toast";
+            d.setAttribute("role", "status");
             d.textContent = text;
             d.style.cssText =
                 "position:fixed;top:12px;left:50%;transform:translateX(-50%);" +
-                "z-index:2147483647;background:#0f0f0f;color:#ffd700;" +
-                "border:1px solid #ffd700;border-radius:6px;padding:8px 16px;" +
-                "font:12px/1.4 monospace;box-shadow:0 2px 10px rgba(0,0,0,.5);" +
+                "z-index:2147483647;background:#191c26;color:#f6f6fa;" +
+                "border:1px solid #555969;border-left:4px solid #ffda65;border-radius:10px;padding:10px 16px;" +
+                "font:600 14px/1.45 system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.5);" +
                 "max-width:80vw;text-align:center";
             document.documentElement.appendChild(d);
             setTimeout(() => d.remove(), 6000);

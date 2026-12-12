@@ -176,33 +176,33 @@
             box-shadow: 0 2px 6px rgba(0,0,0,.5);
         }
         .panel {
-            position: absolute; width: 230px; background: #0f0f0f; color: #ccc;
-            border: 1px solid #ffd700; border-radius: 6px; padding: 10px;
-            font-family: monospace; font-size: 11px;
+            position: absolute; width: min(284px, 96vw); max-height: 94vh; overflow: auto; color-scheme: dark; background: #191c26; color: #ccc;
+            border: 1px solid #555969; border-radius: 14px; padding: 14px;
+            font-family: "Segoe UI", Lato, system-ui, sans-serif; font-size: 13px;
             box-shadow: 0 4px 16px rgba(0,0,0,.6);
         }
-        .panel h3 { color: #ffd700; font-size: 12px; margin-bottom: 8px; }
+        .panel h3 { color: #ffda65; font-size: 17px; margin-bottom: 10px; }
         .panel .frow { display: flex; justify-content: space-between;
                        align-items: center; margin-bottom: 6px; gap: 8px; }
         /* Labels may wrap; the fields beside them keep their size. With
            nowrap, "stop after (clicks, 0=∞)" plus its 70px box was wider
            than the panel, and the box hung outside it (Magnus, 2026-12-08). */
-        .panel label { color: #888; min-width: 0; line-height: 1.3; }
+        .panel label { color: #c5cada; min-width: 0; line-height: 1.3; }
         .panel .frow > input, .panel .frow > select { flex: none; }
-        .panel input[type=checkbox] { width: auto; accent-color: #ffd700; }
+        .panel input[type=checkbox] { width: auto; accent-color: #ffda65; }
         .panel select {
-            background: #1a1a1a; border: 1px solid #333; border-radius: 4px;
-            color: #ccc; font-family: monospace; font-size: 11px; padding: 2px 4px;
+            background: #101219; border: 1px solid #555969; border-radius: 7px;
+            color: #ccc; font-family: "Segoe UI", Lato, system-ui, sans-serif; font-size: 13px; padding: 2px 4px;
         }
         .panel input {
-            width: 70px; background: #1a1a1a; border: 1px solid #333;
-            border-radius: 4px; color: #ccc; font-family: monospace;
-            font-size: 11px; padding: 2px 6px; outline: none; text-align: right;
+            width: 70px; background: #101219; border: 1px solid #555969;
+            border-radius: 7px; color: #ccc; font-family: "Segoe UI", Lato, system-ui, sans-serif;
+            font-size: 13px; padding: 2px 6px; outline: none; text-align: right;
         }
         /* The navigation warning. Amber, not red: it is not an error, it is
            the tool telling you what the thing you picked actually does. */
         .panel .navwarn {
-            border: 1px solid #664; border-radius: 4px; padding: 6px 7px;
+            border: 1px solid #664; border-radius: 7px; padding: 6px 7px;
             margin-bottom: 6px; color: #ffa502; line-height: 1.45;
         }
         .panel .navwarn .navopt {
@@ -224,27 +224,31 @@
            instead"). It had no colour of its own, so it fell back to the
            browser's default black button text on the dark panel (Magnus,
            2026-12-08). */
-        .panel .p-aim { display: block; width: 100%; text-align: center; color: #ffd700;
-                        border-color: #ffd700; padding: 4px 8px; line-height: 1.3; }
-        .panel .status { color: #666; font-style: italic; margin: 6px 0;
+        .panel .p-aim { display: block; width: 100%; text-align: center; color: #ffda65;
+                        border-color: #ffda65; padding: 4px 8px; line-height: 1.3; }
+        .panel .status { color: #b3b8ca; font-style: italic; margin: 6px 0;
                          min-height: 14px; }
-        .panel .status.bad { color: #ff4757; }
-        .panel .sread { color: #7aa7ff; font-style: italic; margin: 4px 0; }
+        .panel .status.bad { color: #ff9995; }
+        .panel .sread { color: #94ccff; font-style: italic; margin: 4px 0; }
         .panel .p-spick {
-            cursor: pointer; font-family: monospace; font-size: 11px;
-            padding: 2px 8px; border-radius: 4px; background: none;
-            color: #7aa7ff; border: 1px solid #7aa7ff;
+            cursor: pointer; font-family: "Segoe UI", Lato, system-ui, sans-serif; font-size: 13px;
+            padding: 2px 8px; border-radius: 7px; background: none;
+            color: #94ccff; border: 1px solid #94ccff;
         }
         .panel .btns { display: flex; gap: 6px; margin-top: 8px; }
         .panel button {
-            flex: 1; cursor: pointer; font-family: monospace; font-size: 11px;
-            font-weight: 700; padding: 4px 0; border-radius: 4px;
+            flex: 1; cursor: pointer; font-family: "Segoe UI", Lato, system-ui, sans-serif; font-size: 13px;
+            font-weight: 700; padding: 7px 0; border-radius: 7px;
             background: none; border: 1px solid;
         }
-        .panel .b-start  { color: #2ed573; border-color: #2ed573; }
-        .panel .b-stop   { color: #ffa502; border-color: #ffa502; }
-        .panel .b-remove { color: #ff4757; border-color: #ff4757; }
-        .panel .b-close  { color: #666;    border-color: #444;    }
+        .panel .b-start  { color: #15171f; background: #ffda65; border-color: #ffda65; }
+        .panel .b-stop   { color: #15171f; background: #ff9995; border-color: #ff9995; }
+        .panel .b-remove { color: #ff9995; border-color: #ff9995; }
+        .panel .b-close  { color: #b3b8ca;    border-color: #606679;    }
+        .panel button:hover { filter: brightness(1.2); }
+        .panel :focus-visible { outline: 2px solid #ffda65; outline-offset: 2px; }
+        .panel .frow { flex-wrap: wrap; }
+        .panel .frow label { flex: 1 0 60px; }
         .hibox {
             position: absolute; pointer-events: none;
             border: 2px solid #ffd700; background: rgba(255,215,0,.12);
@@ -2046,7 +2050,7 @@
     panel.className = "panel";
     panel.style.display = "none";
     panel.innerHTML = `
-        <h3>🖱 clicker <span class="p-id"></span></h3>
+        <h3>AutoClicker <span class="p-id"></span></h3>
         <div class="anchor p-anchor"></div>
         <div class="anchor r-aim"><button class="p-aim"></button></div>
         <div class="frow"><label for="mt-p-action">action</label><select id="mt-p-action" class="p-action">
@@ -2141,7 +2145,7 @@
         // Clamp into the viewport: a panel that renders off-screen strands
         // its own REMOVE button (field report, Magnus 2026-07-19).
         panel.style.display = "block";
-        const pw = panel.offsetWidth  || 230;
+        const pw = panel.offsetWidth  || 284;
         const ph = panel.offsetHeight || 240;
         const minL = window.scrollX + 8, maxL = window.scrollX + innerWidth  - pw - 8;
         const minT = window.scrollY + 8, maxT = window.scrollY + innerHeight - ph - 8;
