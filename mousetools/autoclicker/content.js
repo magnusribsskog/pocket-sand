@@ -204,6 +204,7 @@
         .panel .navwarn {
             border: 1px solid #664; border-radius: 7px; padding: 6px 7px;
             margin-bottom: 6px; color: #ffa502; line-height: 1.45;
+            white-space: normal; overflow-wrap: anywhere;  /* a long URL has no spaces to wrap at */
         }
         .panel .navwarn .navopt {
             display: flex; align-items: center; gap: 5px; margin-top: 5px;
