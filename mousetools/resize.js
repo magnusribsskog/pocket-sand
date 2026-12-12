@@ -65,7 +65,12 @@
             "font:600 11px system-ui,sans-serif;color:#f6f6fa;background:#191c26;border:1px solid #555969;" +
             "border-radius:6px;padding:1px 6px;pointer-events:none";
         const show = (s) => { label.textContent = Math.round(s * 100) + "%"; label.style.display = "block"; };
-        const hide = () => { if (!drag && document.activeElement !== g) label.style.display = "none"; };
+        // After a drag, a reset or a blur: the label shows the settled scale while the grip has
+        // focus, and goes away otherwise (Sophie, be4679be94: a focused grip kept 150% after reset).
+        const syncLabel = () => {
+            if (drag) return;
+            if (document.activeElement === g) show(scale); else label.style.display = "none";
+        };
         const announce = (s) => {
             g.setAttribute("aria-valuenow", String(Math.round(s * 100)));
             g.setAttribute("aria-valuetext", Math.round(s * 100) + "%");
@@ -86,7 +91,7 @@
         g.addEventListener("mouseenter", () => { g.style.opacity = "1"; });
         g.addEventListener("mouseleave", () => { if (!drag) g.style.opacity = ".7"; });
         g.addEventListener("focus", () => show(scale));
-        g.addEventListener("blur", hide);
+        g.addEventListener("blur", syncLabel);
         g.addEventListener("contextmenu", (e) => e.preventDefault());
         g.addEventListener("pointerdown", (e) => {
             if (e.button !== 2 && e.button !== 0) return;   // right (the spec), left as well
@@ -110,11 +115,11 @@
             if (g.hasPointerCapture(e.pointerId)) g.releasePointerCapture(e.pointerId);
             g.style.opacity = ".7";
             settle(pending);
-            hide();
+            syncLabel();
         };
         g.addEventListener("pointerup", end);
         g.addEventListener("pointercancel", end);
-        g.addEventListener("dblclick", () => { cancelFrame(); settle(1); hide(); });
+        g.addEventListener("dblclick", () => { cancelFrame(); settle(1); syncLabel(); });
         g.addEventListener("keydown", (e) => {
             const to = { ArrowUp: scale + 0.05, ArrowRight: scale + 0.05,
                          ArrowDown: scale - 0.05, ArrowLeft: scale - 0.05,
