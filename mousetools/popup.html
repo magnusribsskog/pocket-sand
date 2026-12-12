@@ -100,6 +100,17 @@
   }
   #qr:hover { border-color: #ffd700; color: #ffd700; }
   #qr-note { color: #555; font-size: 10px; line-height: 1.6; margin: 6px 14px 0; }
+  #eye-box { border-top: 1px solid #1a1a1a; padding: 0 0 12px; }
+  #eye {
+    display: block; margin: 8px 14px 0; width: calc(100% - 28px); cursor: pointer;
+    font-family: monospace; font-size: 12px; font-weight: 700; padding: 6px 0;
+    border-radius: 4px; background: none; border: 1px solid #555; color: #ccc;
+  }
+  #eye:hover { border-color: #ffd700; color: #ffd700; }
+  #eye-out { display: none; align-items: center; gap: 8px; margin: 8px 14px 0; }
+  #eye-swatch { width: 22px; height: 22px; border-radius: 4px; border: 1px solid #444; flex: none; }
+  #eye-hex { color: #fff; font-size: 12px; cursor: pointer; }
+  #eye-note { color: #555; font-size: 10px; line-height: 1.6; margin: 6px 14px 0; }
   #unlock-box { border-top: 1px solid #1a1a1a; padding: 0 0 12px; }
   #unlock {
     display: block; margin: 8px 14px 0; width: calc(100% - 28px); cursor: pointer;
@@ -153,6 +164,12 @@
   <button id="qr">▦ QR code for this page…</button>
   <div id="qr-note">A static code made on this computer: no tracking redirect, nothing that expires.</div>
 </div>
+<div id="eye-box">
+  <div class="sect">COLOUR</div>
+  <button id="eye">◉ Pick a colour…</button>
+  <div id="eye-out"><span id="eye-swatch"></span><span id="eye-hex" title="Copy again"></span></div>
+  <div id="eye-note">Click to pick a colour, Esc cancels. It is copied as hex, e.g. #bc0117.</div>
+</div>
 <div id="arm-box">
   <button id="arm">◉ AUTO-START ARMED</button>
   <div id="arm-note">Restart-on-load clickers will start themselves.</div>
@@ -176,5 +193,6 @@
 </div>
 
 <script src="popup.js"></script>
+<script src="eyedropper.js"></script>
 </body>
 </html>
