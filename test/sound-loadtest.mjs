@@ -54,7 +54,7 @@ try {
 
   // popup.js fills the button after reading storage: wait for the text rather than trusting a fixed sleep
   const soundText = await waitFor(async () => (await ext("document.getElementById('sound').textContent")) || null, 5000);
-  ok("the popup draws the sound switch, on by default", /SOUND ON/.test(soundText || ""), soundText);
+  ok("the popup draws the sound switch, on by default", /sound on/i.test(soundText || ""), soundText);
   await iso(`(() => { const el = document.getElementById("cookie"); const c = window.__MT.makeClicker({ mode: "element",
       fp: window.__MT.fingerprint(el), x: 60, y: 60, intervalMs: 200, jitterMs: 0, stopAfterMin: 0 }); window.__MT.start(c); return 1; })()`);
   // Opening the popup as a tab made it the active one, so the page really
@@ -68,8 +68,9 @@ try {
   ok("back in view, it plays again", await waitFor(async () => (await isMuted()) === false, 3000) === true, await muted());
   await ext(`chrome.storage.local.set({ "mtcfg:sound": "off" })`);
   ok("sound switched off: muted while clicking, even in view", await waitFor(isMuted, 3000) === true, await muted());
-  await X.send("Page.reload"); await sleep(600);
-  ok("and the popup says so", /SOUND OFF/.test(await ext("document.getElementById('sound').textContent")));
+  await X.send("Page.reload");
+  ok("and the popup says so", await waitFor(async () =>
+    /sound off/i.test(await ext("document.getElementById('sound')?.textContent").catch(() => ""))));
   await iso("window.__MT.stopAll(), 1");
   ok("clicking stops: the tab plays again", await waitFor(async () => (await isMuted()) === false, 3000) === true, await muted());
   await ext(`chrome.storage.local.set({ "mtcfg:sound": "on" })`);

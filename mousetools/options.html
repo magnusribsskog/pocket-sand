@@ -2,105 +2,46 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>MouseTools — manage</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    background: #0f0f0f; color: #ccc; font-family: monospace; font-size: 13px;
-    padding: 24px; max-width: 900px; margin: 0 auto; line-height: 1.5;
-  }
-  h1 { color: #ffd700; font-size: 16px; margin-bottom: 4px; }
-  .sub { color: #666; font-size: 11px; margin-bottom: 20px; }
-  h2 { color: #999; font-size: 12px; margin: 22px 0 8px; font-weight: 700; }
-  button {
-    cursor: pointer; font-family: monospace; font-size: 11px; font-weight: 700;
-    padding: 4px 10px; border-radius: 4px; background: none;
-    border: 1px solid #444; color: #999;
-  }
-  button:hover { border-color: #ffd700; color: #ffd700; }
-  button.danger { border-color: #663; color: #a85; }
-  button.danger:hover { border-color: #ff4757; color: #ff4757; }
-  .page {
-    border: 1px solid #1e1e1e; border-radius: 6px; margin-bottom: 10px;
-    overflow: hidden;
-  }
-  .phead {
-    display: flex; align-items: center; gap: 10px; padding: 8px 12px;
-    background: #151515;
-  }
-  .phead .url {
-    flex: 1; color: #ddd; overflow: hidden; text-overflow: ellipsis;
-    white-space: nowrap; font-size: 12px;
-  }
-  .phead .n { color: #ffd700; font-size: 11px; }
-  .clist { padding: 4px 12px 10px; }
-  .crow {
-    display: flex; align-items: center; gap: 10px; padding: 5px 0;
-    border-top: 1px solid #1a1a1a; font-size: 11px;
-  }
-  .crow .cid { color: #ffd700; width: 34px; }
-  .crow .cwhat { flex: 1; color: #999; overflow: hidden;
-                 text-overflow: ellipsis; white-space: nowrap; }
-  .crow .ctag {
-    font-size: 10px; padding: 0 5px; border-radius: 3px; border: 1px solid;
-  }
-  .t-auto { color: #2ed573; border-color: #2ed573; }
-  .t-trap { color: #ffa502; border-color: #ffa502; }
-  .t-imp  { color: #7aa7ff; border-color: #7aa7ff; }
-  textarea {
-    width: 100%; height: 150px; background: #151515; color: #ccc;
-    border: 1px solid #333; border-radius: 4px; font-family: monospace;
-    font-size: 11px; padding: 8px; resize: vertical;
-  }
-  .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
-  .note { color: #666; font-size: 11px; margin: 6px 0 0; }
-  .warn {
-    border: 1px solid #663; border-radius: 4px; padding: 10px 12px;
-    color: #a85; font-size: 11px; margin: 10px 0; line-height: 1.6;
-  }
-  .msg { color: #2ed573; font-size: 11px; min-height: 16px; margin-top: 6px; }
-  .msg.bad { color: #ff4757; }
-  .empty { color: #444; font-size: 12px; padding: 8px 0; }
-</style>
+<title>MouseTools settings</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="options.css">
 </head>
 <body>
-
-<h1>🖱 MouseTools</h1>
-<div class="sub">Every saved clicker and unlocked site — visible, removable, and
-portable. Nothing here needs the page to be open.</div>
-
-<h2>SAVED CLICKERS</h2>
-<div id="pages"></div>
-
-<h2>UNLOCKED SITES</h2>
-<div class="note" style="margin-bottom:8px">Sites where Unlock gives back right-click, selecting, copy and paste,
-in every tab, until you forget them here or lock them from the popup.</div>
-<div id="unlocked"></div>
-
-<h2>EXPORT</h2>
-<div class="row">
-  <button id="ex-all">Export all pages</button>
-  <span class="note" id="ex-note">Writes JSON below. Per-page export is on each page's row.</span>
-</div>
-
-<h2>IMPORT</h2>
-<div class="warn">
-  An exported clicker carries a <b>fingerprint</b> — a description of an
-  element to find and click on a page. Importing one from someone else means
-  running their description against your screen. It may not match what it
-  matched for them.<br><br>
-  So: imports arrive <b>stopped</b>, restart-on-load is stripped, and each
-  imported clicker refuses its first start until you have seen what it will
-  click and started it a second time.
-</div>
-<textarea id="io" placeholder="Paste an exported bundle here, or use Export to fill it."></textarea>
-<div class="row">
-  <button id="im">Import from the box</button>
-  <button id="copy">Copy the box</button>
-  <button id="clear">Clear the box</button>
-</div>
-<div class="msg" id="msg"></div>
-
+<header><div class="brand">MouseTools</div><span>Settings</span></header>
+<main>
+  <section id="tools" hidden>
+    <h2>Tools</h2>
+    <p>Choose which tools appear in the popup and right-click menu.</p>
+    <div id="tools-list"></div>
+  </section>
+  <section>
+    <h1>Saved clickers</h1>
+    <p>Manage clickers across pages, even when the tabs are closed.</p>
+    <div id="pages"></div>
+  </section>
+  <section>
+    <h2>Unlocked sites</h2>
+    <p>Right-click, selection, copy and paste are restored in every tab on these sites. Forget a site to restore its own controls.</p>
+    <div id="unlocked"></div>
+  </section>
+  <section>
+    <h2>Import &amp; export</h2>
+    <p>Export all pages or use the export button beside a saved page.</p>
+    <button id="ex-all">Export all pages</button>
+    <span class="note" id="ex-note">JSON appears in the box below.</span>
+    <div class="warn"><b>Before importing</b>
+      Each clicker uses an element description to find its target. Someone else’s description may match a different element on your screen.
+      Imported clickers arrive stopped with restart on load removed. The first start shows you the target. Start again to confirm.
+    </div>
+    <textarea id="io" aria-label="Clicker bundle in JSON" placeholder="Paste a clicker bundle here or export one above."></textarea>
+    <div class="row">
+      <button id="im">Import from box</button>
+      <button id="copy">Copy JSON</button>
+      <button id="clear">Clear box</button>
+    </div>
+    <div id="msg" class="msg" role="status"></div>
+  </section>
+</main>
 <script src="options.js"></script>
 </body>
 </html>

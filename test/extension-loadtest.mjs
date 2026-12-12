@@ -56,7 +56,7 @@ try {
   // Poll, don't guess: the worker's chrome.* binds a moment after the target appears.
   for (let i = 0; i < 40; i++) { if ((await ev(W, "typeof chrome.runtime")).result.value === "object") break; await sleep(125); }
   const man = await ev(W, "chrome.runtime.getManifest().name + ' ' + chrome.runtime.getManifest().version");
-  ok("manifest is MouseTools 0.7.0", man.result.value === "MouseTools 0.7.0", JSON.stringify(man));
+  ok("manifest is MouseTools 0.8.0", man.result.value === "MouseTools 0.8.0", JSON.stringify(man));
   const cmds = await ev(W, "chrome.commands.getAll().then(c => c.map(x => x.name).sort().join(','))");
   ok("AutoClicker's two commands registered, and no Piercer chord", cmds.result.value === "_execute_action,mt-start-all,mt-stop-all" || cmds.result.value === "mt-start-all,mt-stop-all", cmds.result.value);
   const fns = await ev(W, "[typeof deliver, typeof setMode, typeof modeOf, typeof tabCounts, typeof setAwake, typeof nudgeTick].join(',')");
@@ -136,10 +136,10 @@ try {
   ok("popup opens without exceptions", exc.length === 0, JSON.stringify(exc.map(e => e.params.exceptionDetails.exception && e.params.exceptionDetails.exception.description)).slice(0, 300));
   // the popup fills its buttons after reading storage: poll for the switch instead of trusting the sleep
   let txt = null;
-  for (let i = 0; i < 40; i++) { txt = (await PP.send("Runtime.evaluate", { expression: "document.getElementById('pierce') && document.getElementById('pierce').textContent", returnByValue: true })).result; if (txt.result && txt.result.value) break; await sleep(125); }
+  for (let i = 0; i < 40; i++) { txt = (await PP.send("Runtime.evaluate", { expression: "document.getElementById('pierce') && document.getElementById('pierce').title", returnByValue: true })).result; if (txt.result && txt.result.value) break; await sleep(125); }
   ok("popup has the Piercer switch", !!(txt.result && txt.result.value), JSON.stringify(txt));
-  const awk = (await PP.send("Runtime.evaluate", { expression: "document.getElementById('awake').textContent + ' | ' + document.getElementById('awake-note').textContent", returnByValue: true })).result;
-  ok("popup has the Keep Awake switch and says what it cannot do", /KEEP SCREEN AWAKE/.test(awk.result.value) && /can't move your real pointer/.test(awk.result.value), awk.result.value);
+  const awk = (await PP.send("Runtime.evaluate", { expression: "document.getElementById('awake').getAttribute('aria-label') + ' | ' + document.getElementById('awake-note').textContent", returnByValue: true })).result;
+  ok("popup has the Keep Awake switch and says what it cannot do", /Keep screen awake/.test(awk.result.value) && /can't move your real pointer/.test(awk.result.value), awk.result.value);
   const qrb = (await PP.send("Runtime.evaluate", { expression: "!!document.getElementById('qr')", returnByValue: true })).result;
   ok("popup has the QR button", qrb.result.value === true, JSON.stringify(qrb));
 

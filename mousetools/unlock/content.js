@@ -81,7 +81,7 @@
             host.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:2147483647;";
             const r = host.attachShadow({ mode: "open" });
             r.innerHTML = `<style>
-                div { font: 12px/1.5 monospace; color: #eee; background: #1a1a1a; border: 1px solid #c56cf0;
+                div { font: 14px/1.5 system-ui,sans-serif; color: #f6f6fa; background: #191c26; border: 1px solid #555969; border-left: 4px solid #bbaaff;
                       border-radius: 4px; padding: 6px 10px; box-shadow: 0 2px 10px rgba(0,0,0,.4);
                       transition: opacity .4s; }
                 b { color: #c56cf0; font-weight: 700; }</style>
