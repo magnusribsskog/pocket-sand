@@ -14,4 +14,4 @@ The manifest requests `contextMenus` to create clickers, `storage` for local set
 
 Contact: Magnus Ribsskog, magnus.ribsskog@gmail.com.
 
-Copy clean link processes the selected address locally and writes it to the clipboard. It does not visit the destination, store the address or read the clipboard.
+Copy clean link processes the link you right-clicked locally and writes it to the clipboard. It does not visit the destination, store the address or read the clipboard.
