@@ -1,4 +1,4 @@
-// MouseTools — Unlock · content script (document_start, every frame)
+// Pocket Sand — Unlock · content script (document_start, every frame)
 //
 // Gives back right-click, text selection, copy and paste on a page that
 // takes them away. Switched on from the popup, per SITE, and remembered:
@@ -19,7 +19,7 @@
 // WHAT IT DOES NOT DO. It gives you the browser's ordinary right-click,
 // selection and clipboard on what the page already shows. It does not
 // reveal hidden content, and it is not a way past a paywall: see "What
-// MouseTools will not do" in the README.
+// Pocket Sand will not do" in the README.
 //
 // THE COST, said up front: while it is on, the page's own right-click menu,
 // copy handling and paste handling are off too. A web editor (a document or
@@ -46,7 +46,7 @@
     const SITE = anc && anc.length ? anc[anc.length - 1] : location.origin;
 
     // Our own UI (AutoClicker icons are configured by right-click) must keep
-    // its events: never stop one whose path runs through a MouseTools host.
+    // its events: never stop one whose path runs through a Pocket Sand host.
     const ours = (e) => e.composedPath().some(n => n && n.id && OUR_HOSTS.has(n.id));
 
     function guard(e) {
@@ -85,7 +85,7 @@
                       border-radius: 10px; padding: 10px 14px; box-shadow: 0 8px 32px #0005;
                       text-wrap: balance; transition: opacity .4s; }
                 b { color: #bbaaff; font-weight: 700; }</style>
-                <div role="status"><b>MouseTools</b> · Right-click, select and copy unlocked for this site</div>`;
+                <div role="status"><b>Pocket Sand</b> · Right-click, select and copy unlocked for this site</div>`;
             document.documentElement.appendChild(host);
             setTimeout(() => { r.querySelector("div").style.opacity = "0"; }, 3500);
             setTimeout(() => host.remove(), 4000);

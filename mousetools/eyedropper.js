@@ -1,4 +1,4 @@
-// MouseTools — Colour picker (popup only).
+// Pocket Sand — Colour picker (popup only).
 // Chrome's own EyeDropper, opened from the popup. Tested in the field on
 // 2026-12-12 (the throwaway probe, route B): the popup stays open while the
 // picker is up, and the click on our button is the user activation it needs.

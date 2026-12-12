@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html>
 <!--
-  MouseTools AutoClicker — identity regression harness (F1, F4, drift property)
+  Pocket Sand AutoClicker — identity regression harness (F1, F4, drift property)
 
   Run:
     chrome - -headless=new - -no-sandbox - -window-size=1024,768 \
       - -virtual-time-budget=10000 \
-      - -dump-dom file:///path/to/MouseTools/test/identity-regression-harness.html
+      - -dump-dom file:///path/to/checkout/test/identity-regression-harness.html
   (flags written with a space here because "double-dash" ends HTML comments)
   Optional: ?seed=N&chains=N&steps=N for the property section.
 
@@ -34,7 +34,7 @@
   PROBE lines are observations, not assertions: they record behaviour this
   file found and did not want to gate on. They do not count toward the RESULT.
 -->
-<head><meta charset="utf-8"><title>MouseTools AutoClicker — identity regression harness</title>
+<head><meta charset="utf-8"><title>Pocket Sand AutoClicker — identity regression harness</title>
 <style>
   body { font-family: monospace; background: #111; color: #ccc; margin: 0; }
   #arena { position: absolute; left: 0; top: 0; width: 800px; height: 540px; }

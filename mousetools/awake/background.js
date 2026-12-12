@@ -1,4 +1,4 @@
-// MouseTools — Keep Awake · background (imported by ../background.js)
+// Pocket Sand — Keep Awake · background (imported by ../background.js)
 //
 // What people reach for a "mouse jiggler" to do, done the honest way. A
 // browser extension cannot move the real pointer, so this does the two

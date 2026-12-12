@@ -1,5 +1,5 @@
 // ============================================================================
-// MouseTools — Piercer · content script  (SPIKE — information, not product)
+// Pocket Sand — Piercer · content script  (SPIKE — information, not product)
 //
 // THE IDEA, in one line: invisible layers stop catching clicks while you
 // point at them, so the click lands on the thing you can actually see.

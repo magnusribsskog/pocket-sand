@@ -1,4 +1,4 @@
-// MouseTools — QR · encoder
+// Pocket Sand — QR · encoder
 //
 // A static QR code: the text itself, in the pattern. No redirect, no short
 // link, no server anywhere. It scans the same in twenty years, and nobody
@@ -6,7 +6,7 @@
 //
 // Byte mode (UTF-8), versions 1–40, the four error-correction levels, and
 // the standard mask choice by penalty score (ISO/IEC 18004). Written for
-// MouseTools from the standard; checked bit for bit against an independent
+// Pocket Sand from the standard; checked bit for bit against an independent
 // encoder across every version and level, and decoded by an independent
 // reader (test/qr-check.mjs and test/qr-check.py).
 //

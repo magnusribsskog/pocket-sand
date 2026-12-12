@@ -1,4 +1,4 @@
-"""MouseTools — QR · the independent check.
+"""Pocket Sand — QR · the independent check.
 
     node test/qr-matrices.mjs | python3 test/qr-check.py
 
