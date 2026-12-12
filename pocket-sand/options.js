@@ -162,7 +162,7 @@ async function draw() {
 
 function bundle(pages) {
     return {
-        // Keep the original format marker so bundles work across versions.
+        // Import also accepts the marker used before the rename, so older exports still work.
         pocketsand: "autoclicker",
         formatVersion: FORMAT,
         exportedAt: new Date().toISOString(),
