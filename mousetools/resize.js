@@ -1,5 +1,5 @@
 // Popup resize: one scale factor for the whole page, dragged from a grip in the
-// bottom-left corner with the RIGHT mouse button (Magnus's spec, 2026-12-12).
+// bottom-left corner with the right mouse button (Magnus's spec, 2026-12-12), or the left.
 //
 // Self-contained on purpose, so the same file can go into Purple Tuxedo and
 // YouTube Tuner: no imports, no chrome.* calls, no permissions. Include it
@@ -35,7 +35,7 @@
     function grip() {
         const g = document.createElement("div");
         g.id = "ui-resize-grip";
-        g.title = "Right-click and drag to resize · double-click to reset";
+        g.title = "Drag to resize (either button) · double-click to reset";
         g.setAttribute("aria-hidden", "true");   // a pointer convenience; nothing is lost without it
         // Two bars at 45 degrees, running parallel to the corner's diagonal.
         g.innerHTML = '<svg viewBox="0 0 12 12" width="12" height="12">' +
@@ -50,18 +50,26 @@
         g.addEventListener("mouseleave", () => { if (!drag) g.style.opacity = ".7"; });
 
         let drag = null, frame = 0, pending = scale;
+        // The percentage while dragging, beside the grip: you can see the pull register
+        // even before Chrome has resized the window around it.
+        const label = document.createElement("div");
+        label.style.cssText = "position:fixed;left:20px;bottom:3px;z-index:2147483647;display:none;" +
+            "font:600 11px system-ui,sans-serif;color:#f6f6fa;background:#191c26;border:1px solid #555969;" +
+            "border-radius:6px;padding:1px 6px;pointer-events:none";
+        const show = (s) => { label.textContent = Math.round(s * 100) + "%"; label.style.display = "block"; };
         g.addEventListener("contextmenu", (e) => e.preventDefault());
         g.addEventListener("pointerdown", (e) => {
-            if (e.button !== 2) return;            // right button only
+            if (e.button !== 2 && e.button !== 0) return;   // right (the spec), left as well
             e.preventDefault();
             g.setPointerCapture(e.pointerId);
             drag = { x: e.screenX, y: e.screenY, from: scale };
+            show(scale);
         });
         g.addEventListener("pointermove", (e) => {
             if (!drag) return;
             const pull = ((drag.x - e.screenX) + (e.screenY - drag.y)) / 2;
             pending = clamp(drag.from + pull / PX_PER_STEP);
-            if (!frame) frame = requestAnimationFrame(() => { frame = 0; apply(pending); });
+            if (!frame) frame = requestAnimationFrame(() => { frame = 0; apply(pending); show(pending); });
         });
         const end = (e) => {
             if (!drag) return;
@@ -70,6 +78,7 @@
             scale = pending;
             apply(scale);
             g.style.opacity = ".7";
+            label.style.display = "none";
             try { localStorage.setItem(KEY, String(scale)); } catch (_) {}
         };
         g.addEventListener("pointerup", end);
@@ -79,7 +88,7 @@
             apply(1);
             try { localStorage.removeItem(KEY); } catch (_) {}
         });
-        document.body.appendChild(g);
+        document.body.append(g, label);
     }
     if (document.body) grip();
     else document.addEventListener("DOMContentLoaded", grip, { once: true });
