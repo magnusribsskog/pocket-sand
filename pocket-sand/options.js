@@ -163,7 +163,7 @@ async function draw() {
 function bundle(pages) {
     return {
         // Keep the original format marker so bundles work across versions.
-        mousetools: "autoclicker",
+        pocketsand: "autoclicker",
         formatVersion: FORMAT,
         exportedAt: new Date().toISOString(),
         // Origin-binding (CONSULTATIONS #6): the page key IS the origin plus
@@ -193,7 +193,7 @@ $("im").addEventListener("click", async () => {
     let data;
     try { data = JSON.parse(io.value); }
     catch (_) { return say("That is not valid JSON.", true); }
-    if (!data || data.mousetools !== "autoclicker" || !data.pages)
+    if (!data || (data.pocketsand ?? data.mousetools) !== "autoclicker" || !data.pages)
         return say("That JSON is not a Pocket Sand AutoClicker export.", true);
     if (data.formatVersion !== FORMAT)
         return say(`That bundle is format v${data.formatVersion}; this build reads v${FORMAT}.`, true);

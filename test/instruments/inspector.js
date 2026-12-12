@@ -58,7 +58,7 @@
 
     // ── Shadow-DOM root (page CSS cannot touch us; we cannot leak) ──────────
     const host = document.createElement("div");
-    host.id = "mousetools-inspector-root";
+    host.id = "pocket-sand-inspector-root";
     host.style.cssText =
         "position:absolute;top:0;left:0;width:0;height:0;overflow:visible;" +
         "z-index:2147483647;";

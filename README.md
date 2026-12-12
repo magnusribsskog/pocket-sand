@@ -9,7 +9,7 @@ A Chrome extension with local tools for what sits under your pointer:
 - **Copy clean link** (right-click a web link) removes `utm_*`, `fbclid` and `gclid`, plus Facebook’s `__cft__`, `__xts__`, `__tn__` and `__eep__` tracking fields on Facebook pages. It unwraps one Google `/url` or Facebook `l.facebook.com/l.php` redirect with a clear web destination. Recognized signed links are copied unchanged. On pages where the clipboard is unavailable, use the browser’s Copy link address command.
 - **Image under the pointer** (right-click menu) lists up to six candidates at that point, including photos and CSS backgrounds under clear layers. **Save image** requests the listed address again using the page’s ordinary browser permissions. Same-origin requests can use that site’s cookies. Cross-origin saves require CORS, and redirects are refused. **Open** opens a web image normally in a new tab, where you can use the browser’s Save Image command if available. Grab can also export readable canvases as PNG. It does not take tab screenshots or export video frames.
 - **Colour picker** (popup) opens Chrome's own colour picker. Click anywhere to pick, and the hex code is shown and copied. Nothing is added to the page you pick from.
-- **QR code** makes a static QR code from any text, with this tab's address filled in for you. The text itself goes into the pattern: no tracking redirect, no account, nothing that expires or can be switched off later. Export as SVG or PNG, or copy it as an image. It is made in the browser and works offline; `mousetools/qr/qr.html` also works opened straight from disk.
+- **QR code** makes a static QR code from any text, with this tab's address filled in for you. The text itself goes into the pattern: no tracking redirect, no account, nothing that expires or can be switched off later. Export as SVG or PNG, or copy it as an image. It is made in the browser and works offline; `pocket-sand/qr/qr.html` also works opened straight from disk.
 
 This is the unpacked Manifest V3 build, **Pocket Sand 0.8.0**. It is not yet on the Chrome Web Store. Everything runs in the browser. There is no analytics or Pocket Sand server.
 
@@ -22,9 +22,11 @@ A fresh clicker stops after ten minutes unless you change the setting. STOP ALL 
 ## Install locally
 
 1. Open `chrome://extensions` and enable **Developer mode**.
-2. Select **Load unpacked** and choose this repository's `mousetools/` directory.
+2. Select **Load unpacked** and choose this repository's `pocket-sand/` directory.
 3. Open the popup to see the AutoClicker, Piercer and Keep Awake controls.
 4. Under the extension's **Details → Site access**, choose specific sites if you do not want it available on every permitted site.
+
+**Updating an existing unpacked installation?** Copy the contents of `pocket-sand/` into the directory Chrome already loads and reload the extension there. Loading a new path may create a separate extension with empty settings. Older clicker exports still import.
 
 Reload the extension after updating its files. Reinstalling removes Chrome's local storage for that extension ID, including saved clickers.
 

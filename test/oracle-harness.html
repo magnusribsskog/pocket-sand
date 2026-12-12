@@ -30,7 +30,7 @@
   either tool shows up here rather than in the field.
 
   Loads the real Inspector detector (test/instruments/inspector.js, no longer
-  shipped) and mousetools/piercer/content.js.
+  shipped) and pocket-sand/piercer/content.js.
 -->
 <head>
 <meta charset="utf-8"><title>Pocket Sand — oracle harness</title>
@@ -49,7 +49,7 @@
   };
 </script>
 <script src="instruments/inspector.js"></script>
-<script src="../mousetools/piercer/content.js"></script>
+<script src="../pocket-sand/piercer/content.js"></script>
 </head>
 <body>
 
@@ -184,7 +184,7 @@ for (const fx of document.querySelectorAll(".fx")) {
     if (d.armed)
         lands = document.elementsFromPoint(x, y)
             .find(el => !el.closest("[data-mtp-peel]") && el.getRootNode() === document &&
-                        !/^mtp|mousetools/i.test(el.id || "") && el.parentNode !== document.documentElement) || null;
+                        !/^mtp|pocket-sand/i.test(el.id || "") && el.parentNode !== document.documentElement) || null;
     MTP.stop();
 
     const tag = `${fx.id} (${expect})`;
