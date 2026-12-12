@@ -18,10 +18,12 @@ function cleanLink(raw, unwrap = true) {
     if (names.some(n => /^(sig|signature|oauth_signature|x-amz-signature|x-goog-signature)$/.test(n))) return raw;
 
     // One layer only. Leave ambiguous wrappers and their fragments intact.
-    if (unwrap && /^(www\.)?google\.com$/.test(url.hostname) && url.pathname === "/url"
-        && !url.port && !url.username && !url.password && hash < 0) {
-        const targets = fields.filter((_, i) => names[i] === "q" || names[i] === "url");
-        if (targets.length === 1 && /^(q|url)=/.test(targets[0])) {
+    const google = /^(www\.)?google\.com$/.test(url.hostname) && url.pathname === "/url";
+    const facebook = url.hostname === "l.facebook.com" && url.pathname === "/l.php";
+    if (unwrap && (google || facebook) && !url.port && !url.username && !url.password && hash < 0) {
+        const keys = google ? ["q", "url"] : ["u"];
+        const targets = fields.filter((_, i) => keys.includes(names[i]));
+        if (targets.length === 1 && keys.some(key => targets[0].startsWith(key + "="))) {
             try {
                 const dest = decodeURIComponent(targets[0].slice(targets[0].indexOf("=") + 1).replace(/\+/g, " "));
                 if (/^https?:\/\/[^/]/i.test(dest) && !/[\s\\\x00-\x1f]/.test(dest)) {
@@ -31,7 +33,12 @@ function cleanLink(raw, unwrap = true) {
             } catch { /* Malformed destination. Keep the wrapper. */ }
         }
     }
-    const kept = fields.filter((_, i) => !/^(utm_.*|fbclid|gclid)$/.test(names[i]));
+    const facebookPage = /^(?:(?:www|m|web)\.)?facebook\.com$/.test(url.hostname);
+    const kept = fields.filter((_, i) => {
+        if (/^(utm_.*|fbclid|gclid)$/.test(names[i])) return false;
+        if (facebookPage && /^__(?:(?:cft|xts)__(?:\[\d+\])?|(?:tn|eep)__)$/.test(names[i])) return false;
+        return true;
+    });
     return raw.slice(0, start) + (kept.length ? "?" + kept.join("&") : "") + raw.slice(end);
 }
 

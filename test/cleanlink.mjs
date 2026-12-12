@@ -22,4 +22,25 @@ for (const value of [
     wrap.replace("/url?", "/url2?") + target, "mailto:x@y?utm_source=z"
 ]) assert.equal(clean(value), value);
 assert.equal(await handler({menuItemId:"mt-grab", linkUrl:base}, {id:1}), undefined);
+
+// Facebook ad from the field, with a synthetic tracking token.
+const page = "https://www.facebook.com/AukEco";
+const ad = page + "?__cft__[0]=" + "a".repeat(350) + "&__tn__=-UC%2CP-R";
+assert.equal(clean(ad), page);
+for (const prefix of ["", "www.", "m.", "web."]) {
+    const profile = "https://" + prefix + "facebook.com/profile.php";
+    assert.equal(clean(profile + "?__cft__=a&id=42&__xts__%5B12%5D=b&__eep__=c&x=%2b+#post"),
+        profile + "?id=42&x=%2b+#post");
+}
+const outbound = "https://l.facebook.com/l.php?u=";
+assert.equal(clean(outbound + target + "&h=abc"), result);
+assert.equal(clean(outbound + encodeURIComponent(ad)), page);
+assert.equal(clean(outbound + encodeURIComponent(wrap + target)), wrap + target);
+for (const value of [
+    ad + "&sig=abc", ad.replace("www.", "other."), ad.replace(".com", ".com.example"),
+    base + "?__tn__=a&__cft__[1]=b", page + "?__other__=x&__cft__[x]=a&__tn__[1]=b",
+    outbound + target + "&%75=" + target, outbound + "javascript:alert(1)",
+    outbound + target + "#outer", outbound.replace("l.php", "l.phpx") + target,
+    outbound.replace("l.facebook", "www.facebook") + target, outbound + "https://user@example.org/"
+]) assert.equal(clean(value), value);
 console.log("Clean link checks passed");
