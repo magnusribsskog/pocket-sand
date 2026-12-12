@@ -222,26 +222,38 @@
         host.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;";
         const root = host.attachShadow({ mode: "open" });
         root.innerHTML = `<style>
-            .card { position: fixed; width: 340px; max-height: 70vh; overflow: auto; background: #0f0f0f;
-                    color: #ccc; border: 1px solid #ffd700; border-radius: 6px; padding: 10px 12px;
-                    font: 12px/1.45 monospace; box-shadow: 0 4px 18px rgba(0,0,0,.5); }
-            .h { display: flex; justify-content: space-between; color: #ffd700; font-weight: 700; margin-bottom: 8px; }
-            .x { cursor: pointer; background: none; border: 0; color: #888; font: inherit; }
-            .row { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid #1f1f1f; }
-            .th { width: 56px; height: 56px; flex: none; background: #222 center/contain no-repeat;
-                  border-radius: 3px; }
-            .meta { color: #999; font-size: 11px; word-break: break-word; margin-bottom: 6px; }
-            .btns { display: flex; flex-wrap: wrap; gap: 4px; }
-            .b { cursor: pointer; text-decoration: none; background: none; border: 1px solid #555; color: #ddd; border-radius: 3px;
-                       font: 11px monospace; padding: 2px 6px; }
-            .b:hover { border-color: #ffd700; color: #ffd700; }
-            .b:disabled { opacity: .4; cursor: default; border-color: #444; color: #777; }
-            .msg { font-size: 11px; color: #4fc3f7; min-height: 1em; margin-top: 4px; }
-            .msg.bad { color: #ff4757; }
-            .none, .foot { color: #888; font-size: 11px; }
-            .foot { margin-top: 8px; border-top: 1px solid #1f1f1f; padding-top: 6px; color: #666; }
+            * { box-sizing: border-box; }
+            .card { position: fixed; width: min(368px, 100vw - 16px); max-height: 70vh; overflow: auto;
+                    background: #191c26; color: #f6f6fa; border: 1px solid #555969; border-radius: 14px;
+                    padding: 12px 14px; direction: ltr; text-align: left; letter-spacing: normal; text-transform: none;
+                    font: 13px/1.45 "Segoe UI", system-ui, sans-serif; box-shadow: 0 8px 32px #0005; }
+            .h { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; margin-bottom: 8px; }
+            .h svg { width: 20px; height: 20px; stroke: #ffda65; fill: none; stroke-width: 1.8; }
+            .x { cursor: pointer; background: #292d3b; border: 0; border-radius: 8px;
+                 color: #f6f6fa; font: inherit; width: 28px; height: 28px; margin-left: auto; }
+            .row { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid #373b49; }
+            .th { width: 62px; height: 62px; flex: none; background: #101219 center/contain no-repeat;
+                  border: 1px solid #373b49; border-radius: 8px; display: grid; place-items: center;
+                  font: bold 11px monospace; color: #b3b8ca; }
+            .meta { overflow-wrap: anywhere; margin-bottom: 8px; }
+            .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+            .b { cursor: pointer; text-decoration: none; background: #292d3b; color: #f6f6fa;
+                 border: 1px solid #555969; border-radius: 8px; font: inherit; font-weight: 650; padding: 5px 10px; }
+            button.b:enabled { background: #ffda65; color: #15171f; border-color: transparent; }
+            button.b:enabled:hover { background: #ffe79a; }
+            .x:hover, a:hover { color: #ffda65; }
+            :focus-visible { outline: 2px solid #ffda65; outline-offset: 2px; }
+            .b:disabled { color: #b3b8ca; cursor: default; }
+            .msg { font-size: 12px; color: #73e5be; overflow-wrap: anywhere; }
+            .msg:not(:empty) { margin-top: 6px; }
+            .msg.bad { color: #ff9995; }
+            .none, .foot { color: #b3b8ca; }
+            .foot { border-top: 1px solid #373b49; padding-top: 10px; font-size: 12px; }
+            .none { padding: 6px 0 14px; }
         </style><div class="card" role="dialog" aria-label="Images under the pointer">
-            <div class="h"><span>▣ Images under the pointer</span><button class="x" aria-label="Close">✕</button></div>
+            <div class="h"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/>
+                <circle cx="9" cy="10" r="2"/><path d="m4 18 5-4 3 2 5-6 4 5"/></svg>
+                <span>Images under the pointer</span><button class="x" aria-label="Close">✕</button></div>
             <div class="list"></div>
             <div class="foot">Web images are requested again under this page’s browser permissions · Esc closes</div></div>`;
         const card = root.querySelector(".card");
@@ -264,6 +276,7 @@
             if (c.canvas) { try { thumb = c.canvas.toDataURL("image/png"); } catch (_) { thumb = null; } }
             // CSS.escape-free: the URL goes in through the style property, never as markup.
             if (thumb) th.style.backgroundImage = `url(${JSON.stringify(thumb)})`;
+            else if (webImage(c)) th.textContent = "WEB";
             const body = document.createElement("div");
             body.style.flex = "1";
             const meta = document.createElement("div");
@@ -273,6 +286,7 @@
             btns.className = "btns";
             const msg = document.createElement("div");
             msg.className = "msg";
+            msg.setAttribute("role", "status");
             const canSave = c.canvas || webImage(c) || (c.url && /^(data|blob):/i.test(c.url) && c.kind !== "video frame");
             const save = document.createElement("button");
             save.className = "b";
@@ -313,7 +327,7 @@
         }
 
         document.documentElement.appendChild(host);
-        const w = 340, h = card.offsetHeight;
+        const w = card.offsetWidth, h = card.offsetHeight;
         card.style.left = Math.max(8, Math.min(x + 8, innerWidth - w - 8)) + "px";
         card.style.top = Math.max(8, Math.min(y + 8, innerHeight - h - 8)) + "px";
         addEventListener("keydown", onKey, true);

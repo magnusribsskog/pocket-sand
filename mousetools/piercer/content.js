@@ -100,8 +100,8 @@
         /* Frozen: the ring stops breathing and goes square-shouldered, so
            "held" is legible at a glance without reading a word. */
         .ring.frozen {
-            animation: none; border-radius: 4px; border-color: #ffd700;
-            box-shadow: 0 0 12px rgba(255,215,0,.8);
+            animation: none; border-radius: 4px; border-color: #ffda65;
+            box-shadow: 0 0 12px rgba(255,218,101,.8);
         }
         @keyframes mtp-pulse {
             0%,100% { transform: scale(1);    opacity: 1;  }
@@ -114,21 +114,25 @@
             border: 2px solid #00d2d3; background: rgba(0,210,211,.10);
             border-radius: 2px;
         }
-        .target.frozen { border-color: #ffd700; background: rgba(255,215,0,.10); }
+        .target.frozen { border-color: #ffda65; background: rgba(255,218,101,.10); }
+        @media (prefers-reduced-motion: reduce) { .ring { animation: none; } }
         .hud {
-            position: fixed; left: 10px; bottom: 10px; max-width: 520px;
-            background: #0f0f0f; color: #ccc; border: 1px solid #00d2d3;
-            border-radius: 6px; padding: 7px 10px; font-family: monospace;
-            font-size: 12px; line-height: 1.5; display: none;
-            box-shadow: 0 4px 20px rgba(0,0,0,.7); pointer-events: none;
+            --accent: #00d2d3;
+            position: fixed; left: 10px; bottom: 10px; width: min(420px, 100vw - 20px);
+            max-height: calc(100vh - 20px); overflow: hidden; display: none;
+            background: #191c26; color: #f6f6fa; border: 1px solid #555969;
+            border-top: 3px solid var(--accent); border-radius: 14px; padding: 12px 14px;
+            font: 13px/1.45 "Segoe UI", system-ui, sans-serif; text-align: left; direction: ltr;
+            letter-spacing: normal; text-transform: none; overflow-wrap: anywhere;
+            box-shadow: 0 8px 32px #0005; pointer-events: none;
         }
-        .hud.frozen { border-color: #ffd700; }
-        .hud b { color: #00d2d3; }
-        .hud.frozen b { color: #ffd700; }
-        .hud .idle { color: #666; }
-        .hud .row { white-space: nowrap; overflow: hidden;
-                    text-overflow: ellipsis; }
-        .hud .pierced { color: #ff9f43; }
+        .hud.frozen { --accent: #ffda65; }
+        .hud header { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+        .hud b { color: var(--accent); }
+        .hud small { margin-left: auto; color: #b3b8ca; font-size: 12px; }
+        .hud .row { margin-top: 3px; }
+        .hud .pierced { color: #ffad65; font: 12px/1.4 monospace;
+                        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         /* NOT green. Green is read as a verdict before it is read as a
            colour — the same failure as Inspector's dove, which retired
            affirmative certification and then rendered the null result as
@@ -138,26 +142,32 @@
            not encode approval. (Doctrine 7, earned 2026-07-23 when Magnus
            asked whether we had made awful pages look better than they are.
            We had. It was a hex value.) */
-        .hud .lands   { color: #00d2d3; }
-        .hud.frozen .lands { color: #ffd700; }
-        .hud .stopped { color: #666; }
-        .hud .flash { color: #7aa7ff; }
-        /* Permanent, and deliberately outside the legend so it cannot be
-           switched off: the legend is furniture, this is a limit. */
-        .hud .disclaim { color: #6a6a6a; font-size: 10px; font-style: italic;
-                         margin-bottom: 2px; }
-        .hud .keys { color: #555; font-size: 10px; margin-top: 3px;
-                     border-top: 1px solid #2a2a2a; padding-top: 3px; }
-        .hud .keys kbd { color: #7aa7ff; font-weight: bold; }
-        /* The legend. Default ON: the readout's vocabulary is meaningless
-           cold, and a tool that needs its source read is not explaining
-           itself. Suppressible, because once you know it, it is furniture. */
-        .hud .legend { margin-top: 4px; border-top: 1px solid #2a2a2a;
-                       padding-top: 4px; font-size: 10px; color: #7a7a7a; }
-        .hud .legend .lh { color: #888; text-transform: uppercase;
-                           letter-spacing: 1px; font-size: 9px; }
-        .hud .legend .g { display: inline-block; width: 74px; color: #999; }
-        .hud .legend .sub { color: #555; margin-top: 3px; }
+        .hud .lands { color: var(--accent); font-weight: 650; }
+        .hud .stopped, .hud .disclaim { color: #c1c6d6; font-weight: 400; }
+        .hud .disclaim { margin: 2px 0 8px; }
+        .hud .flash { color: #bbaaff; }
+        .hud .keys, .hud .legend {
+            margin-top: 10px; border-top: 1px solid #3c4050; padding-top: 9px;
+            color: #c1c6d6; font-size: 12px;
+        }
+        .hud .keys { display: flex; flex-wrap: wrap; gap: 6px 13px; }
+        .hud kbd { display: inline-block; min-width: 18px; text-align: center;
+                   border-radius: 4px; background: #35394b; color: white;
+                   padding: 2px 4px; font: bold 12px monospace; }
+        .hud .legend { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; }
+        .hud dt { font-weight: 650; color: #f6f6fa; }
+        .hud .live { color: #00d2d3; }
+        .hud .held { color: #ffda65; }
+        .hud .layer { color: #ffad65; }
+        .hud .sub, .hud .lh { grid-column: 1 / -1; }
+        .hud .lh { margin-top: 5px; color: #bbaaff; font-weight: 700; }
+        /* This panel is click-through. Keep the live readout and keys first
+           since a reader cannot scroll it on a short page. */
+        @media (max-height: 595px), (max-width: 439px) {
+            .hud { padding: 8px 10px; }
+            .hud .legend { gap: 1px 8px; }
+            .hud .extra { display: none; }
+        }
     `;
     root.appendChild(style);
 
@@ -517,38 +527,32 @@
         const d = lastDiag;
         const rows = [];
 
-        // Always first, never suppressible. The tool changes where a click
-        // goes and knows NOTHING about the page's intent — not its scripts,
-        // its frames, its payloads. A user who relaxes because the page
-        // stopped fighting them is more exposed, not less.
-        rows.push(`<div class="disclaim">routes clicks · does not judge this page</div>`);
+        // The running script can outlive a manifest reload. Show its own version.
+        // Keep the limitation visible even when the legend is off.
+        rows.push(`<header><strong>Piercer</strong><b>${frozen ? "❄ Held" : "◎ Live"}</b>` +
+                  `<small>v${VERSION}</small></header>` +
+                  `<div class="disclaim">Routes clicks · does not judge this page</div>`);
 
-        if (frozen) rows.push(`<div class="row"><b>❄ HELD</b> — move freely, the state stays put</div>`);
-
+        // Names and verdicts include page-supplied IDs and classes.
+        const plain = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
         if (!d || !d.armed) {
-            rows.push(`<div class="row"><b>◎ piercing on</b> <span class="idle">— ${d ? d.verdict : "waiting"}</span></div>`);
+            rows.push(`<div class="row">${d ? plain(d.verdict) : "Move the pointer to inspect a layer."}</div>`);
         } else {
-            rows.push(`<div class="row"><b>◎ pierced ${d.run.length} invisible layer${d.run.length > 1 ? "s" : ""}:</b></div>`);
-            for (const n of d.run) rows.push(`<div class="row pierced">✂ ${n}</div>`);
-            rows.push(`<div class="row lands">→ your click lands on ${d.lands.name} <span class="stopped">(${d.lands.size})</span></div>`);
+            rows.push(`<div class="row">Through ${d.run.length} invisible layer${d.run.length > 1 ? "s" : ""}</div>`);
+            // Keep the destination visible even at the twelve-layer limit.
+            for (const n of d.run.slice(0, 2)) rows.push(`<div class="row pierced">✂ ${plain(n)}</div>`);
+            if (d.run.length > 2) rows.push(`<div class="row pierced">+ ${d.run.length - 2} more · C copies all layers</div>`);
+            rows.push(`<div class="row lands">→ Click lands on ${plain(d.lands.name)} <span class="stopped">(${d.lands.size})</span></div>`);
         }
         if (flash) rows.push(`<div class="row flash">${flash}</div>`);
+        // Uppercase L stays distinct from 1. Input remains case-insensitive.
+        rows.push(`<div class="keys"><span><kbd>Esc</kbd> stop</span>` +
+                  `<span><kbd>F</kbd> ${frozen ? "release" : "freeze"}</span>` +
+                  `<span><kbd>H</kbd> ${legendOn ? "hide" : "show"} legend</span>` +
+                  `<span><kbd>C</kbd> copy state</span>` +
+                  `<span><kbd>L</kbd> copy log (${log.length} distinct)</span>` +
+                  `<span><kbd>X</kbd> clear log</span></div>`);
         if (legendOn) rows.push(legendHtml());
-        // Uppercase labels. Lowercase L and the digit 1 are indistinguishable
-        // in most monospace faces, so `l` was instructing some readers to
-        // press 1. Input stays case-insensitive — see the note by the keys.
-        rows.push(`<div class="keys"><kbd>F</kbd> ${frozen ? "release" : "freeze"} · ` +
-                  `<kbd>C</kbd> copy this state · <kbd>L</kbd> copy log (${log.length} distinct) · ` +
-                  `<kbd>X</kbd> clear log · ` +
-                  `<kbd>H</kbd> ${legendOn ? "hide" : "show"} legend · ` +
-                  `<kbd>Esc</kbd> stop` +
-                  // The RUNNING script's version, not the manifest's. Those
-                  // are two different artifacts and they reload separately:
-                  // chrome://extensions reports the manifest the moment you
-                  // hit reload, while an already-open tab keeps executing
-                  // whatever was injected into it until the PAGE reloads.
-                  // Cost us a round trip on 2026-07-23; now it is a glance.
-                  `<span style="float:right;color:#3a3a3a">v${VERSION}</span></div>`);
 
         hud.innerHTML = rows.join("");
         hud.classList.toggle("frozen", frozen);
@@ -561,27 +565,19 @@
     // matters — a pasted diagnosis is read later, by someone (me, in a
     // month) with no HUD in front of them.
     function legendHtml() {
-        return `<div class="legend">` +
-            `<div class="lh">what you're looking at</div>` +
-            `<div><span class="g">◎ teal</span>live — tracking the pointer</div>` +
-            `<div><span class="g">❄ gold</span>held — state frozen, mouse free</div>` +
-            `<div><span class="g">✂ orange</span>a layer made click-through</div>` +
-            `<div><span class="g">→ teal</span>where your click will actually land</div>` +
-            `<div><span class="g">▢ outline</span>the same teal, on the same element, on the page</div>` +
-            `<div class="sub">no colour here means safe — teal means "this one", nothing more</div>` +
-            `<div class="lh" style="margin-top:4px">the log</div>` +
-            `<div><span class="g">L</span>every decision since load — fired AND declined</div>` +
-            `<div><span class="g">X</span>clears it, so one page yields one clean record</div>` +
-            `<div class="sub">keys are shown uppercase to stay legible — press them</div>` +
-            `<div class="sub">plain, no shift. L also answers to 1 and D.</div>` +
-            `<div class="lh" style="margin-top:4px">in a copied state</div>` +
-            `<div><span class="g">pierce</span>invisible &amp; unprotected → made click-through</div>` +
-            `<div><span class="g">STOP visible</span>a human can see this; piercing stops here</div>` +
-            `<div><span class="g">STOP protect</span>a control, or wraps one — never pierced</div>` +
-            `<div><span class="g">below</span>under the stop; not considered</div>` +
-            `<div class="sub">nothing is pierced unless something visible sits beneath it —</div>` +
-            `<div class="sub">and never when the click would land in the same place anyway</div>` +
-            `</div>`;
+        return `<dl class="legend">
+            <dt class="live">◎ Teal</dt><dd>Live · follows the pointer</dd>
+            <dt class="held">❄ Gold</dt><dd>Held · the view stays put as you move</dd>
+            <dt class="layer">✂ Orange</dt><dd>A layer made click-through</dd>
+            <dt>→ Outline</dt><dd>Matches the click target. No colour means safe.</dd>
+            <dt class="lh extra">In a copied state</dt><dd class="sub extra">Piercer needs a visible target and a change in where the click lands.</dd>
+            <dt class="extra">pierce</dt><dd class="extra">Invisible, unprotected layer made click-through</dd>
+            <dt class="extra">STOP visible</dt><dd class="extra">Visible element · piercing stops here</dd>
+            <dt class="extra">STOP protect</dt><dd class="extra">A control or its wrapper · never pierced</dd>
+            <dt class="extra">below</dt><dd class="extra">Under the stop · not considered</dd>
+            <dt class="lh extra">Log since page load</dt>
+            <dd class="sub extra">Includes skipped decisions. X clears the log. Use keys without Shift. The 1 and D keys also copy the log.</dd>
+        </dl>`;
     }
 
     function say(msg) {
