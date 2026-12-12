@@ -27,6 +27,12 @@ chrome.runtime.onInstalled.addListener(() => {
             title: "Image under the pointer…",
             contexts: ["page", "frame", "selection", "link", "image", "video"]
         });
+        chrome.contextMenus.create({
+            id: "mt-cleanlink",
+            title: "Copy clean link",
+            contexts: ["link"],
+            targetUrlPatterns: ["http://*/*", "https://*/*"]
+        });
     });
 });
 

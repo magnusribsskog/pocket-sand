@@ -131,6 +131,20 @@ try {
 
   ok("locked: the page cancels right-click", (await rightClick(70, 60)) === true);
   ok("locked: the page's copy handler runs", (await copy()) === 1);
+  // Exercise the registered handler directly (CDP cannot select a native menu).
+  // Paste via the browser so the extension needs no clipboard read permission.
+  await inPage("document.body.appendChild(document.createElement('textarea')); true");
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await P.send("Input.dispatchMouseEvent", {type, x:70, y:60, button:"right", clickCount:1});
+  }
+  const copied = await ev(`copyCleanLink({menuItemId:"mt-cleanlink", linkUrl:"https://example.org/?a=%2f&utm_source=test&a=+"}, {id:${tabId}})`);
+  ok("Clean link writes the clipboard", copied === true);
+  await inPage("document.querySelector('textarea').focus()");
+  await P.send("Input.dispatchKeyEvent", {type:"rawKeyDown", key:"v", code:"KeyV", windowsVirtualKeyCode:86, modifiers:2, commands:["Paste"]});
+  await P.send("Input.dispatchKeyEvent", {type:"keyUp", key:"v", code:"KeyV", windowsVirtualKeyCode:86});
+  const pasted = await inPage("document.querySelector('textarea').value");
+  ok("Clean link preserves the exact surviving fields", pasted === "https://example.org/?a=%2f&a=+", pasted);
+  await inPage("document.querySelector('textarea').remove()");
 
   await unlockSites([SITE]); await sleep(300);
   ok("switching it on shows the notice", (await inPage("!!document.getElementById('mousetools-unlock-note')")) === true);
