@@ -39,7 +39,15 @@ const BG = png(40, 40, () => [0, 160, 0]);
 
 const listen = (handler) => new Promise(r => { const s = createServer(handler); s.listen(0, "127.0.0.1", () => r(s)); });
 let imageRequests = 0;
+function linkPage(res) {
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end(`<a style="position:fixed;inset:0">link</a><script>
+    document.querySelector("a").href = new URLSearchParams(location.search).get("href");
+    document.oncontextmenu = e => e.preventDefault();
+  </script>`);
+}
 const imgSrv = await listen((req, res) => {
+  if (req.url.startsWith("/link?")) return linkPage(res);
   imageRequests++;
   const path = new URL(req.url, "http://localhost").pathname;
   if (path === "/cors-photo.png") {
@@ -66,7 +74,9 @@ const PAGE_HTML = `<!DOCTYPE html><html><body style="margin:0;user-select:none;-
   document.addEventListener("copy", e => { e.preventDefault(); window.copyBlocked++; });
   const g = document.getElementById("cv").getContext("2d"); g.fillStyle = "#ff00ff"; g.fillRect(0, 0, 60, 40);
 </script></body></html>`;
-const pageSrv = await listen((req, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end(PAGE_HTML); });
+const pageSrv = await listen((req, res) => {
+  if (req.url.startsWith("/link?")) return linkPage(res);
+  res.writeHead(200, { "content-type": "text/html" }); res.end(PAGE_HTML); });
 const SITE = `http://127.0.0.1:${pageSrv.address().port}`;
 
 const PORT = 9300 + Math.floor(Math.random() * 90);
@@ -131,6 +141,42 @@ try {
 
   ok("locked: the page cancels right-click", (await rightClick(70, 60)) === true);
   ok("locked: the page's copy handler runs", (await copy()) === 1);
+  // CDP cannot select a native menu. Right-click a real link, verify focus,
+  // then invoke the worker handler with the clicked frame's ID. Each paste
+  // must return a different value so a stale clipboard cannot pass.
+  for (const [label, origin] of [["cross-origin", IMG], ["same-origin", SITE], ["top", null]]) {
+    const expected = "https://example.org/" + label + "?a=%2f&a=+";
+    const href = expected + "&utm_source=test";
+    const src = origin && origin + "/link?href=" + encodeURIComponent(href);
+    await inPage(`(async () => {
+      const el = document.createElement(${src ? '"iframe"' : '"a"'});
+      el.id = "link-test";
+      el.style.cssText = "position:fixed;inset:0;width:200px;height:100px;border:none;z-index:9999";
+      const loaded = new Promise(resolve => el.onload = () => resolve(true));
+      if (${!!src}) el.src = ${JSON.stringify(src)};
+      else { el.href = ${JSON.stringify(href)}; el.textContent = "link"; }
+      document.body.append(el);
+      return ${!!src} ? loaded : true;
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await P.send("Input.dispatchMouseEvent", {type, x:20, y:20, button:"right", clickCount:1});
+    }
+    const frames = await ev(`chrome.scripting.executeScript({
+      target:{tabId:${tabId}, allFrames:true},
+      func:() => [location.href, document.hasFocus(), document.activeElement.tagName]
+    })`);
+    const frame = frames.find(f => src ? f.result[0] === src : f.frameId === 0);
+    ok(label + " link document has focus", frame?.result[1] && (!src || await inPage("document.activeElement.id === 'link-test'")), JSON.stringify(frames));
+    const info = {menuItemId:"mt-cleanlink", linkUrl:href, frameId:frame.frameId};
+    const copied = await ev(`copyCleanLink(${JSON.stringify(info)}, {id:${tabId}})`);
+    ok(label + " Clean link writes the clipboard", copied === true);
+    await inPage("document.getElementById('link-test').remove(); document.body.appendChild(document.createElement('textarea')).focus()");
+    await P.send("Input.dispatchKeyEvent", {type:"rawKeyDown", key:"v", code:"KeyV", windowsVirtualKeyCode:86, modifiers:2, commands:["Paste"]});
+    await P.send("Input.dispatchKeyEvent", {type:"keyUp", key:"v", code:"KeyV", windowsVirtualKeyCode:86});
+    const pasted = await inPage("document.querySelector('textarea').value");
+    ok(label + " Clean link preserves the exact surviving fields", pasted === expected, pasted);
+    await inPage("document.querySelector('textarea').remove()");
+  }
 
   await unlockSites([SITE]); await sleep(300);
   ok("switching it on shows the notice", (await inPage("!!document.getElementById('mousetools-unlock-note')")) === true);

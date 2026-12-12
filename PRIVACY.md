@@ -13,3 +13,5 @@ Keep Awake asks Chrome to keep the display awake and, for tabs you choose, dispa
 The manifest requests `contextMenus` to create clickers, `storage` for local settings and saved clickers, `scripting` for cross-frame controls and Keep Awake's nudge, `power` to keep the display awake, `alarms` to time the nudge, and access to all URLs so the tools can run wherever you choose to use them. You can restrict this access in Chrome's extension details. The extension includes no external libraries or remotely hosted scripts.
 
 Contact: Magnus Ribsskog, magnus.ribsskog@gmail.com.
+
+Copy clean link processes the link you right-clicked locally and writes it to the clipboard. It does not visit the destination, store the address or read the clipboard.
