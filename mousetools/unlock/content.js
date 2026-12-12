@@ -78,14 +78,14 @@
         const put = () => {
             const host = document.createElement("div");
             host.id = "mousetools-unlock-note";
-            host.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:2147483647;";
+            host.style.cssText = "position:fixed;left:12px;bottom:12px;max-width:calc(100vw - 24px);z-index:2147483647;pointer-events:none;";
             const r = host.attachShadow({ mode: "open" });
             r.innerHTML = `<style>
                 div { font: 14px/1.5 system-ui,sans-serif; color: #f6f6fa; background: #191c26; border: 1px solid #555969; border-left: 4px solid #bbaaff;
-                      border-radius: 4px; padding: 6px 10px; box-shadow: 0 2px 10px rgba(0,0,0,.4);
-                      transition: opacity .4s; }
-                b { color: #c56cf0; font-weight: 700; }</style>
-                <div><b>MouseTools</b> · right-click, select and copy unlocked on this tab</div>`;
+                      border-radius: 10px; padding: 10px 14px; box-shadow: 0 8px 32px #0005;
+                      text-wrap: balance; transition: opacity .4s; }
+                b { color: #bbaaff; font-weight: 700; }</style>
+                <div role="status"><b>MouseTools</b> · Right-click, select and copy unlocked for this site</div>`;
             document.documentElement.appendChild(host);
             setTimeout(() => { r.querySelector("div").style.opacity = "0"; }, 3500);
             setTimeout(() => host.remove(), 4000);

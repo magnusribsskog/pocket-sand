@@ -36,7 +36,7 @@
             infoEl.classList.add("bad");
             infoEl.textContent = e.code === "TOO_LONG"
                 ? `${e.bytes} bytes; at this level the most a QR code holds is ${e.max}. ` +
-                  "Choose a lower damage level or shorten the text."
+                  "Try less error correction or shorten the text."
                 : e.message;
             return;
         }
