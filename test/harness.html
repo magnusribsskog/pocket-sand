@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html>
-<head><meta charset="utf-8"><title>MouseTools AutoClicker — harness</title>
+<head><meta charset="utf-8"><title>Pocket Sand AutoClicker — harness</title>
 <style>
   body { font-family: monospace; background: #111; color: #ccc; }
   #result { white-space: pre-wrap; padding: 12px; }
@@ -52,7 +52,7 @@ document.getElementById("btn-a").addEventListener("mouseup", () => aUp++);
 document.getElementById("btn-b").addEventListener("click", () => bClicks++);
 </script>
 
-<script src="../mousetools/autoclicker/content.js"></script>
+<script src="../pocket-sand/autoclicker/content.js"></script>
 
 <script>
 const lines = [];
@@ -97,7 +97,7 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
     assert("the switch makes it the spot again, at the same place",
         c1.mode === "point" && !c1.pin && c1.x === 115 && c1.y === 110 && c1.preferSpot);
     assert("widget rendered in shadow root",
-        !!document.getElementById("mousetools-root")
+        !!document.getElementById("pocket-sand-root")
               .shadowRoot.querySelector(".clicker"));
     assert("safety valve defaulted on", c1.stopAfterMin === 10);
 
@@ -108,7 +108,7 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
     // it is only the triple combination, and only under virtual time — real
     // browsers have no virtual clock. So: awaited phases run panel-closed,
     // and a dedicated callback-style phase below covers panel-open clicking.
-    const shadow = document.getElementById("mousetools-root").shadowRoot;
+    const shadow = document.getElementById("pocket-sand-root").shadowRoot;
     shadow.querySelector(".b-close").click();
 
     // 2b ── config panel clamps into the viewport (field report: right-edge
@@ -343,7 +343,7 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
         chrome.storage.local._data[key].find(s => s.id === c1.id).intervalMs === 77);
 
     // (iframe support is now native — all_frames + frameId routing. Each
-    // frame runs its own full MouseTools; single-frame harness can't cover
+    // frame runs its own full Pocket Sand; single-frame harness can't cover
     // the routing itself, which is field-verified.)
 
     // SPA route change: re-key, tear down, restore per route

@@ -1,4 +1,4 @@
-// MouseTools — auto-start across reloads, with the REAL extension (2026-09-24).
+// Pocket Sand — auto-start across reloads, with the REAL extension (2026-09-24).
 //
 // Field report, Magnus: "the autostart toggle does nothing, and all clickers
 // pause on reload". The trap detector took the user's own reload or tab
@@ -18,7 +18,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromePath } from "./find-chrome.mjs";
 const B = chromePath();
-const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "mousetools");
+const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "pocket-sand");
 const S = mkdtempSync(join(tmpdir(), "mt-auto-"));
 const PAGE = `file://${S}/page.html`;
 writeFileSync(join(S, "page.html"), `<!DOCTYPE html><html><body style="margin:0">

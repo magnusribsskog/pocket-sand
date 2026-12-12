@@ -1,4 +1,4 @@
-// MouseTools — tab sound, with the REAL extension (2026-09-24, 0.5.21).
+// Pocket Sand — tab sound, with the REAL extension (2026-09-24, 0.5.21).
 //
 // Magnus: suppress the click sounds when the tab is not the one you are
 // looking at, and give sound an on/off switch. An extension can only mute a
@@ -17,7 +17,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromePath } from "./find-chrome.mjs";
 const B = chromePath();
-const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "mousetools");
+const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "pocket-sand");
 const S = mkdtempSync(join(tmpdir(), "mt-sound-"));
 const PAGE = `file://${S}/page.html`;
 writeFileSync(join(S, "page.html"), `<!DOCTYPE html><html><body style="margin:0">

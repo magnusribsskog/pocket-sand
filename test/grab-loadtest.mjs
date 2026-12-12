@@ -1,4 +1,4 @@
-// MouseTools — load test for Unlock and Grab (MouseTools 0.7.0), on the REAL
+// Pocket Sand — load test for Unlock and Grab (Pocket Sand 0.7.0), on the REAL
 // unpacked extension in headless Chromium, against two local origins: the
 // page's, and an image server that allows CORS for only one candidate.
 //
@@ -19,7 +19,7 @@ import { deflateSync } from "node:zlib";
 import { chromePath } from "./find-chrome.mjs";
 
 const B = chromePath();
-const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "mousetools");
+const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "pocket-sand");
 const S = mkdtempSync(join(tmpdir(), "mt-grab-"));
 const downloads = join(S, "downloads");
 mkdirSync(downloads);
@@ -102,7 +102,7 @@ try {
     try { for (const t of (await J("/json/list")).filter(t => t.type === "service_worker" && /\/background\.js$/.test(t.url))) {
       const c = conn(t.webSocketDebuggerUrl); await c.ready;
       const n = val(await c.send("Runtime.evaluate", { expression: "chrome.runtime.getManifest().name", returnByValue: true }));
-      c.close(); if (n === "MouseTools") { sw = t; break; } } } catch {}
+      c.close(); if (n === "Pocket Sand — Browser utilities") { sw = t; break; } } } catch {}
     if (!sw) await sleep(250);
   }
   ok("service worker started", !!sw);
@@ -179,7 +179,7 @@ try {
   }
 
   await unlockSites([SITE]); await sleep(300);
-  ok("switching it on shows the notice", (await inPage("!!document.getElementById('mousetools-unlock-note')")) === true);
+  ok("switching it on shows the notice", (await inPage("!!document.getElementById('pocket-sand-unlock-note')")) === true);
   ok("unlocked: right-click is no longer cancelled", (await rightClick(70, 60)) === false);
   ok("unlocked: the page's copy handler never sees the copy", (await copy()) === 1);
   ok("unlocked: text is selectable again", (await inPage(`getComputedStyle(document.getElementById("txt")).userSelect`)) === "text");
@@ -190,7 +190,7 @@ try {
   let stuck = false;
   for (let i = 0; i < 40 && !stuck; i++) { stuck = await inIso("window.__MTU.on"); if (!stuck) await sleep(100); }
   ok("Unlock stays on for this site through a reload", stuck === true);
-  ok("a remembered site loads quietly: no notice on every page", (await inPage("!!document.getElementById('mousetools-unlock-note')")) === false);
+  ok("a remembered site loads quietly: no notice on every page", (await inPage("!!document.getElementById('pocket-sand-unlock-note')")) === false);
   ok("the site is remembered in storage.local", JSON.stringify(await ev(`chrome.storage.local.get("unlock:sites").then(v => v["unlock:sites"])`)) === JSON.stringify([SITE]));
   ok("and still works after it", (await rightClick(70, 60)) === false);
 
@@ -200,7 +200,7 @@ try {
     await P.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button, clickCount: 1 });
   };
   const grabPoint = (x, y) => pointerClick(x, y, "right");
-  const saveSelector = "document.getElementById('mousetools-grab-root').shadowRoot.querySelector('button.b')";
+  const saveSelector = "document.getElementById('pocket-sand-grab-root').shadowRoot.querySelector('button.b')";
   const save = async () => {
     const [x, y] = await inPage(`(() => { const r = ${saveSelector}.getBoundingClientRect();
         return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
@@ -221,14 +221,14 @@ try {
   const n = await ev(`grabAt(${tabId}, 0)`);
   const found = await inIso("JSON.stringify(window.__MTG.lastFound)");
   ok("Grab finds the photo under the transparent cover", n >= 1 && /photo\.png/.test(found) && /"under":1/.test(found), found);
-  ok("the card is on the page", (await inPage("!!document.getElementById('mousetools-grab-root')")) === true);
+  ok("the card is on the page", (await inPage("!!document.getElementById('pocket-sand-grab-root')")) === true);
   const count = imageRequests;
   await inPage(`${saveSelector}.click()`);
   ok("a synthetic click does not save or request an image",
     !(await inPage(`${saveSelector}.closest(".row").querySelector(".msg").textContent`)) && imageRequests === count);
-  const openSelector = "document.getElementById('mousetools-grab-root').shadowRoot.querySelector('a.b')";
+  const openSelector = "document.getElementById('pocket-sand-grab-root').shadowRoot.querySelector('a.b')";
   ok("Open is a normal browser link", (await inPage(`${openSelector}.target`)) === "_blank");
-  ok("the card offers no tab capture", !(await inPage("document.getElementById('mousetools-grab-root').shadowRoot.textContent.includes('Save as shown')")));
+  ok("the card offers no tab capture", !(await inPage("document.getElementById('pocket-sand-grab-root').shadowRoot.textContent.includes('Save as shown')")));
   await save();
   const blocked = await waitFor(() => inPage(`${saveSelector}.closest(".row").querySelector(".msg.bad")?.textContent`));
   ok("a web image without CORS cannot be read across origins", !!blocked && !existsSync(file("photo.png")), blocked);

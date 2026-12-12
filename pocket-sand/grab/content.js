@@ -1,4 +1,4 @@
-// MouseTools — Grab · page half (injected on demand by grab/background.js)
+// Pocket Sand — Grab · page half (injected on demand by grab/background.js)
 //
 // Finds every image under the last right-click point, through any layers
 // lying on top of it, and shows them on a small card. See background.js for
@@ -11,8 +11,8 @@
     "use strict";
     if (window.__MTG) return;
 
-    const OUR_HOSTS = new Set(["mousetools-root", "mousetools-piercer-root", "mousetools-grab-root",
-                               "mousetools-unlock-note"]);
+    const OUR_HOSTS = new Set(["pocket-sand-root", "pocket-sand-piercer-root", "pocket-sand-grab-root",
+                               "pocket-sand-unlock-note"]);
     const MAX_CANDIDATES = 6;
 
     // ── Finding ─────────────────────────────────────────────────────────────
@@ -218,7 +218,7 @@
     function show(list, x, y) {
         close();
         host = document.createElement("div");
-        host.id = "mousetools-grab-root";
+        host.id = "pocket-sand-grab-root";
         host.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;";
         const root = host.attachShadow({ mode: "open" });
         root.innerHTML = `<style>

@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html>
 <!--
-  MouseTools — the oracle harness: Piercer cross-checked by the Inspector
+  Pocket Sand — the oracle harness: Piercer cross-checked by the Inspector
 
   Run:
     chrome - -headless=new - -no-sandbox - -window-size=1400,1000 \
-      - -virtual-time-budget=10000 - -dump-dom file:///path/to/MouseTools/test/oracle-harness.html
+      - -virtual-time-budget=10000 - -dump-dom file:///path/to/checkout/test/oracle-harness.html
   (flags written with a space here because "double-dash" ends HTML comments)
 
   WHY THIS EXISTS, 2026-09-23. Step 2 of the Inspector's retirement
@@ -30,10 +30,10 @@
   either tool shows up here rather than in the field.
 
   Loads the real Inspector detector (test/instruments/inspector.js, no longer
-  shipped) and mousetools/piercer/content.js.
+  shipped) and pocket-sand/piercer/content.js.
 -->
 <head>
-<meta charset="utf-8"><title>MouseTools — oracle harness</title>
+<meta charset="utf-8"><title>Pocket Sand — oracle harness</title>
 <style>
   body { margin: 0; font: 14px system-ui, sans-serif; }
   .fx { display: none; position: absolute; left: 40px; top: 40px; width: 420px; height: 260px; }
@@ -49,7 +49,7 @@
   };
 </script>
 <script src="instruments/inspector.js"></script>
-<script src="../mousetools/piercer/content.js"></script>
+<script src="../pocket-sand/piercer/content.js"></script>
 </head>
 <body>
 
@@ -184,7 +184,7 @@ for (const fx of document.querySelectorAll(".fx")) {
     if (d.armed)
         lands = document.elementsFromPoint(x, y)
             .find(el => !el.closest("[data-mtp-peel]") && el.getRootNode() === document &&
-                        !/^mtp|mousetools/i.test(el.id || "") && el.parentNode !== document.documentElement) || null;
+                        !/^mtp|pocket-sand/i.test(el.id || "") && el.parentNode !== document.documentElement) || null;
     MTP.stop();
 
     const tag = `${fx.id} (${expect})`;

@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html>
 <!--
-  MouseTools — pick card harness (2026-09-24, v0.5.18)
+  Pocket Sand — pick card harness (2026-09-24, v0.5.18)
 
   Run:
     chrome - -headless=new - -no-sandbox - -window-size=1400,1000 \
       - -virtual-time-budget=5000 \
-      - -dump-dom file:///path/to/MouseTools/test/pick-card-harness.html
+      - -dump-dom file:///path/to/checkout/test/pick-card-harness.html
 
   WHY THIS EXISTS. Magnus's idea: while picking, outline what the cursor
   points at and show the Inspector-like facts right there. The outline shows
@@ -23,7 +23,7 @@
                                         remove() { return Promise.resolve(); } },
                                onChanged: { addListener() {} } } };
 </script>
-<script src="../mousetools/autoclicker/content.js"></script>
+<script src="../pocket-sand/autoclicker/content.js"></script>
 <style>
   body { margin: 0; font: 14px sans-serif; }
   .abs { position: absolute; }
@@ -49,7 +49,7 @@
 let pass = 0, fail = 0; const out = [];
 function assert(name, cond, detail) { cond ? pass++ : fail++; out.push(`${cond ? "PASS" : "FAIL"}  ${name}${cond || !detail ? "" : "  — " + detail}`); }
 const MT = window.__MT;
-const sr = document.getElementById("mousetools-root").shadowRoot;
+const sr = document.getElementById("pocket-sand-root").shadowRoot;
 const hib = sr.querySelector(".hibox"), card = sr.querySelector(".pickcard");
 const hover = (el, altKey = false) => el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, composed: true, altKey }));
 const boxIs = el => { const r = el.getBoundingClientRect();

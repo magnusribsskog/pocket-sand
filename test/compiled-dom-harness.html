@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html>
 <!--
-  MouseTools — compiled-DOM harness
+  Pocket Sand — compiled-DOM harness
 
   Run:
     chrome - -headless=new - -no-sandbox - -virtual-time-budget=10000 \
-      - -dump-dom file:///path/to/MouseTools/test/compiled-dom-harness.html
+      - -dump-dom file:///path/to/checkout/test/compiled-dom-harness.html
   (flags written with a space here because "double-dash" ends HTML comments)
 
   WHY THIS EXISTS, 2026-08-16.
@@ -26,7 +26,7 @@
   left when it is.
 -->
 <head>
-<meta charset="utf-8"><title>MouseTools — compiled DOM harness</title>
+<meta charset="utf-8"><title>Pocket Sand — compiled DOM harness</title>
 <style>
   body { font-family: monospace; background: #111; color: #ccc; margin: 0; }
   #result { white-space: pre-wrap; padding: 12px; position: absolute;
@@ -97,7 +97,7 @@ window.buildFeed = function (mountId) {
 <div id="result">RUNNING…</div>
 
 <script>window.buildFeed("mount_0_0_Qg");</script>
-<script src="../mousetools/autoclicker/content.js"></script>
+<script src="../pocket-sand/autoclicker/content.js"></script>
 <script src="instruments/inspector.js"></script>
 <script>
 (function () {

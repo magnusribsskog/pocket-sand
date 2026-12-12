@@ -1,5 +1,5 @@
 // ============================================================================
-// MouseTools — Piercer · content script  (SPIKE — information, not product)
+// Pocket Sand — Piercer · content script  (SPIKE — information, not product)
 //
 // THE IDEA, in one line: invisible layers stop catching clicks while you
 // point at them, so the click lands on the thing you can actually see.
@@ -81,7 +81,7 @@
 
     // ── Our own UI lives in a shadow root; page CSS cannot touch it ─────────
     const host = document.createElement("div");
-    host.id = "mousetools-piercer-root";
+    host.id = "pocket-sand-piercer-root";
     host.style.cssText =
         "position:absolute;top:0;left:0;width:0;height:0;overflow:visible;" +
         "z-index:2147483647;pointer-events:none;";

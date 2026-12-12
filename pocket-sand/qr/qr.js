@@ -1,4 +1,4 @@
-// MouseTools — QR · the page
+// Pocket Sand — QR · the page
 //
 // Works as an extension page (the popup opens it with ?text=<this tab's URL>)
 // and as a plain file opened from disk: it touches no chrome.* API.

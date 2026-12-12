@@ -1,4 +1,4 @@
-// MouseTools — AutoClicker · background (imported by ../background.js)
+// Pocket Sand — AutoClicker · background (imported by ../background.js)
 //
 // Three jobs: own the context menu, route the global hotkeys, and keep
 // the click-counter badge. The menu API reports WHICH item was clicked
@@ -62,7 +62,7 @@ chrome.runtime.onInstalled.addListener(() => {
 
 function toast(tabId, frameId, text) {
     // Injected fresh from the LIVE extension context, so it runs even when the
-    // page's own MouseTools is orphaned — which is the whole point.
+    // page's own Pocket Sand is orphaned — which is the whole point.
     chrome.scripting.executeScript({
         target: { tabId, frameIds: [frameId] },
         args: [text],
@@ -84,7 +84,7 @@ function toast(tabId, frameId, text) {
     }).catch(() => {
         // Even the toast could not land. Nothing is left but the badge.
         chrome.action.setBadgeText({ tabId, text: "✕" }).catch(() => {});
-        chrome.action.setTitle({ tabId, title: "MouseTools cannot run on this page." })
+        chrome.action.setTitle({ tabId, title: "Pocket Sand cannot run on this page." })
             .catch(() => {});
     });
 }
@@ -112,12 +112,12 @@ async function deliver(tabId, frameId, type) {
     } catch (_) {
         // Cannot reach the page at all. Injecting a toast will fail for the
         // same reason, and its own catch drops to the badge.
-        return toast(tabId, frameId, "MouseTools cannot run on this page.");
+        return toast(tabId, frameId, "Pocket Sand cannot run on this page.");
     }
 
     if (loaded) {
         return toast(tabId, frameId,
-            "MouseTools was reloaded — refresh this page (F5) to use it here.");
+            "Pocket Sand was reloaded — refresh this page (F5) to use it here.");
     }
 
     try {
@@ -128,7 +128,7 @@ async function deliver(tabId, frameId, type) {
         await chrome.tabs.sendMessage(tabId, { type }, { frameId });
     } catch (_) {
         toast(tabId, frameId,
-            "MouseTools could not start here — refresh the page (F5) and try again.");
+            "Pocket Sand could not start here — refresh the page (F5) and try again.");
     }
 }
 

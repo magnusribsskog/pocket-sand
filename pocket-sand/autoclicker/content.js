@@ -1,5 +1,5 @@
 // ============================================================================
-// MouseTools — AutoClicker · content script (the whole product, really)
+// Pocket Sand — AutoClicker · content script (the whole product, really)
 //
 // DESIGN CONSTRAINTS — read before touching:
 //  - The clicker icon IS the interface. Every clicker is a visible object
@@ -79,7 +79,7 @@
 
     // ── Shadow-DOM root (page CSS cannot touch us; we cannot leak) ──────────
     const host = document.createElement("div");
-    host.id = "mousetools-root";
+    host.id = "pocket-sand-root";
     // Absolute at the document origin: children positioned in page
     // coordinates scroll naturally with the content.
     host.style.cssText =
@@ -381,7 +381,7 @@
         lastCtx = { x: e.pageX, y: e.pageY };
     };
     document.addEventListener("contextmenu", noteCtx, true);
-    // Unlock (MouseTools 0.7.0) stops page right-clicks before they reach the
+    // Unlock (Pocket Sand 0.7.0) stops page right-clicks before they reach the
     // document, so it hands each one here instead.
     window.__MT_CTX_FEED = noteCtx;
 
@@ -1349,7 +1349,7 @@
             b.className = "sensorb";
             b.textContent = "👁";
             b.style.setProperty("--mtc", c.color);
-            b.title = `MouseTools sensor for clicker #${c.id} — click to configure`;
+            b.title = `Pocket Sand sensor for clicker #${c.id} — click to configure`;
             
             b.tabIndex = 0;
             b.setAttribute("role", "button");
@@ -2031,7 +2031,7 @@
         // is waiting on; a cover is something unexpected standing in the way,
         // and it belongs in the same class as errors — full size and findable.
         if (c.running && c.covered) i.classList.remove("mini", "tapping");
-        const desc = `MouseTools clicker #${c.id} — ${c.status}` +
+        const desc = `Pocket Sand clicker #${c.id} — ${c.status}` +
             (c.count ? ` · ${c.count} clicks` : "");
         i.title = desc +
             "\nleft-click: pause/resume · right-click: configure · " +

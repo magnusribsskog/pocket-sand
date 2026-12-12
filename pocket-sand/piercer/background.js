@@ -1,4 +1,4 @@
-// MouseTools — Piercer · background (imported by ../background.js)
+// Pocket Sand — Piercer · background (imported by ../background.js)
 //
 // One job: own per-tab on/off and broadcast it to every frame, so an
 // iframe pierces together with the page around it.

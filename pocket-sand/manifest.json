@@ -1,6 +1,7 @@
 {
     "manifest_version": 3,
-    "name": "MouseTools",
+    "name": "Pocket Sand — Browser utilities",
+    "short_name": "Pocket Sand",
     "version": "0.8.0",
     "description": "Tools for what sits under the mouse. AutoClicker: clickers anchored to elements, not coordinates, configured on the page. Piercer: invisible layers stop catching clicks while you point, so the click lands on what you see. Local-only, no analytics.",
     "permissions": ["contextMenus", "storage", "scripting", "power", "alarms"],
@@ -22,7 +23,7 @@
             "match_about_blank": true
         }
     ],
-    "action": { "default_popup": "popup.html", "default_title": "MouseTools" },
+    "action": { "default_popup": "popup.html", "default_title": "Pocket Sand — Browser utilities" },
     "options_ui": { "page": "options.html", "open_in_tab": true },
     "commands": {
         "mt-start-all": {

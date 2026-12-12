@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html>
 <!--
-  MouseTools — aim harness (2026-09-24, v0.5.16)
+  Pocket Sand — aim harness (2026-09-24, v0.5.16)
 
   Run:
     chrome - -headless=new - -no-sandbox - -window-size=1400,1000 \
       - -virtual-time-budget=5000 \
-      - -dump-dom file:///path/to/MouseTools/test/aim-harness.html
+      - -dump-dom file:///path/to/checkout/test/aim-harness.html
 
   WHY THIS EXISTS. "Place Clicker-Icon" used to pin a page coordinate, and a
   resize moved the game out from under it (Magnus, Cookie Clicker). Now a
@@ -25,7 +25,7 @@
                                         remove() { return Promise.resolve(); } },
                                onChanged: { addListener() {} } } };
 </script>
-<script src="../mousetools/autoclicker/content.js"></script>
+<script src="../pocket-sand/autoclicker/content.js"></script>
 <style>
   body { margin: 0; }
   #arena { position: relative; }

@@ -14,8 +14,9 @@ body {
   background: var(--ink); color: #f6f6fa; margin: 0;
   font: 14px/1.45 "Segoe UI", Lato, system-ui, sans-serif;
 }
-.brand { display: flex; gap: 10px; align-items: center; font-weight: 800; font-size: 20px; letter-spacing: -.65px; }
-.brand::before { content: ""; width: 32px; height: 32px; background: url(mark.svg) center/contain no-repeat; }
+.brand { display: grid; grid-template-columns: 32px auto; column-gap: 10px; line-height: 1.15; align-items: center; font-weight: 800; font-size: 20px; letter-spacing: -.65px; }
+.brand small { font-size: 12px; font-weight: 500; letter-spacing: normal; }
+.brand::before { grid-row: 1 / 3; content: ""; width: 32px; height: 32px; background: url(mark.svg) center/contain no-repeat; }
 button, summary { cursor: pointer; font: inherit; font-weight: 650; }
 button {
   color: inherit; background: var(--surface); border: 1px solid var(--edge);
