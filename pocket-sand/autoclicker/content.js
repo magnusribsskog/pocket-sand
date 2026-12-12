@@ -79,7 +79,7 @@
 
     // ── Shadow-DOM root (page CSS cannot touch us; we cannot leak) ──────────
     const host = document.createElement("div");
-    host.id = "mousetools-root";
+    host.id = "pocket-sand-root";
     // Absolute at the document origin: children positioned in page
     // coordinates scroll naturally with the content.
     host.style.cssText =

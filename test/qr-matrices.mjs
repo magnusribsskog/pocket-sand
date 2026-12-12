@@ -6,7 +6,7 @@
 // version and mask, for decoding. Prints JSON.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const QR = require("../mousetools/qr/qrcode.js");
+const QR = require("../pocket-sand/qr/qrcode.js");
 
 const cases = [];
 for (const level of ["L", "M", "Q", "H"]) {
@@ -24,7 +24,7 @@ for (const level of ["L", "M", "Q", "H"]) {
   }
 }
 for (const [text, level] of [
-  ["https://github.com/magnusribsskog/mousetools", "M"],
+  ["https://github.com/magnusribsskog/pocket-sand", "M"],
   ["Blåbærsyltetøy på brødskiva, takk! 🫐", "Q"],
   ["WIFI:T:WPA;S:Kaffe;P:hemmelig;;", "H"],
   ["x", "L"],

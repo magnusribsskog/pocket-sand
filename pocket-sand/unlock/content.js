@@ -38,8 +38,8 @@
     const canStore = typeof chrome !== "undefined" && chrome.storage && chrome.storage.local;
     const SITES_KEY = "unlock:sites";   // chrome.storage.local: the unlocked sites, as origins
     const EVENTS = ["contextmenu", "selectstart", "copy", "cut", "paste", "dragstart"];
-    const OUR_HOSTS = new Set(["mousetools-root", "mousetools-piercer-root", "mousetools-grab-root",
-                               "mousetools-unlock-note"]);
+    const OUR_HOSTS = new Set(["pocket-sand-root", "pocket-sand-piercer-root", "pocket-sand-grab-root",
+                               "pocket-sand-unlock-note"]);
     let on = false;
     // The site this frame belongs to: the top-level page's origin.
     const anc = location.ancestorOrigins;
@@ -63,7 +63,7 @@
     for (const t of EVENTS) addEventListener(t, guard, true);
 
     const css = document.createElement("style");
-    css.id = "mousetools-unlock-css";
+    css.id = "pocket-sand-unlock-css";
     css.textContent =
         "*, *::before, *::after { -webkit-user-select: text !important; user-select: text !important;" +
         " -webkit-touch-callout: default !important; }";
@@ -77,7 +77,7 @@
         if (window !== window.top) return;
         const put = () => {
             const host = document.createElement("div");
-            host.id = "mousetools-unlock-note";
+            host.id = "pocket-sand-unlock-note";
             host.style.cssText = "position:fixed;left:12px;bottom:12px;max-width:calc(100vw - 24px);z-index:2147483647;pointer-events:none;";
             const r = host.attachShadow({ mode: "open" });
             r.innerHTML = `<style>

@@ -18,7 +18,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromePath } from "./find-chrome.mjs";
 const B = chromePath();
-const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "mousetools");
+const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "pocket-sand");
 const S = mkdtempSync(join(tmpdir(), "mt-auto-"));
 const PAGE = `file://${S}/page.html`;
 writeFileSync(join(S, "page.html"), `<!DOCTYPE html><html><body style="margin:0">
