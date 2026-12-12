@@ -1,4 +1,4 @@
-// MouseTools — AutoClicker · the management surface
+// Pocket Sand — AutoClicker · the management surface
 //
 // Kimi named the gap this closes (CONSULTATIONS #12): the popup is a circuit
 // breaker, not a management surface — "you can kill the patient; you cannot
@@ -162,6 +162,7 @@ async function draw() {
 
 function bundle(pages) {
     return {
+        // Keep the original format marker so bundles work across versions.
         mousetools: "autoclicker",
         formatVersion: FORMAT,
         exportedAt: new Date().toISOString(),
@@ -193,7 +194,7 @@ $("im").addEventListener("click", async () => {
     try { data = JSON.parse(io.value); }
     catch (_) { return say("That is not valid JSON.", true); }
     if (!data || data.mousetools !== "autoclicker" || !data.pages)
-        return say("That JSON is not a MouseTools AutoClicker export.", true);
+        return say("That JSON is not a Pocket Sand AutoClicker export.", true);
     if (data.formatVersion !== FORMAT)
         return say(`That bundle is format v${data.formatVersion}; this build reads v${FORMAT}.`, true);
 
@@ -225,7 +226,7 @@ $("im").addEventListener("click", async () => {
     draw();
 });
 
-// ── Unlocked sites (MouseTools 0.7.0) ───────────────────────────────────────
+// ── Unlocked sites (Pocket Sand 0.7.0) ───────────────────────────────────────
 // The list the popup's Unlock switch writes. Forgetting a site here locks it
 // in every open tab at once: each page follows the list through onChanged.
 const UNLOCK_KEY = "unlock:sites";

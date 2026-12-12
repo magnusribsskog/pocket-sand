@@ -1,4 +1,4 @@
-// MouseTools · background service worker (merged 2026-09-23)
+// Pocket Sand · background service worker (merged 2026-09-23)
 //
 // One extension, several tools, and each tool keeps its own worker file so it
 // can be read, and reasoned about, on its own. MV3 allows one service
@@ -11,7 +11,7 @@
 //     now with a Piercer switch). Neither tool listens to action.onClicked.
 //   - the badge is AutoClicker's click counter. Piercer no longer badges:
 //     its on-page announcement (ring, outline, readout) says it is on.
-//   - commands: AutoClicker's alone since MouseTools 0.7.0 (Piercer's chord was dropped).
+//   - commands: AutoClicker's alone since Pocket Sand 0.7.0 (Piercer's chord was dropped).
 //   - storage.session, by prefix: AutoClicker's mute (mute:), Piercer's per-tab
 //     mode (mtp:), Keep Awake (awake:).
 //   - storage.local also holds Unlock's site list (unlock:sites), which the

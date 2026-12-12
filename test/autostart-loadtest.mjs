@@ -1,4 +1,4 @@
-// MouseTools — auto-start across reloads, with the REAL extension (2026-09-24).
+// Pocket Sand — auto-start across reloads, with the REAL extension (2026-09-24).
 //
 // Field report, Magnus: "the autostart toggle does nothing, and all clickers
 // pause on reload". The trap detector took the user's own reload or tab

@@ -1,4 +1,4 @@
-// MouseTools — Grab · page half (injected on demand by grab/background.js)
+// Pocket Sand — Grab · page half (injected on demand by grab/background.js)
 //
 // Finds every image under the last right-click point, through any layers
 // lying on top of it, and shows them on a small card. See background.js for

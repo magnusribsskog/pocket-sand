@@ -1,4 +1,4 @@
-// MouseTools — load test for Unlock and Grab (MouseTools 0.7.0), on the REAL
+// Pocket Sand — load test for Unlock and Grab (Pocket Sand 0.7.0), on the REAL
 // unpacked extension in headless Chromium, against two local origins: the
 // page's, and an image server that allows CORS for only one candidate.
 //
@@ -102,7 +102,7 @@ try {
     try { for (const t of (await J("/json/list")).filter(t => t.type === "service_worker" && /\/background\.js$/.test(t.url))) {
       const c = conn(t.webSocketDebuggerUrl); await c.ready;
       const n = val(await c.send("Runtime.evaluate", { expression: "chrome.runtime.getManifest().name", returnByValue: true }));
-      c.close(); if (n === "MouseTools") { sw = t; break; } } } catch {}
+      c.close(); if (n === "Pocket Sand — Browser utilities") { sw = t; break; } } } catch {}
     if (!sw) await sleep(250);
   }
   ok("service worker started", !!sw);

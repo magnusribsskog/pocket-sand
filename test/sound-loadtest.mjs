@@ -1,4 +1,4 @@
-// MouseTools — tab sound, with the REAL extension (2026-09-24, 0.5.21).
+// Pocket Sand — tab sound, with the REAL extension (2026-09-24, 0.5.21).
 //
 // Magnus: suppress the click sounds when the tab is not the one you are
 // looking at, and give sound an on/off switch. An extension can only mute a

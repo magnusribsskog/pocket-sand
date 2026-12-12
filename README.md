@@ -1,17 +1,17 @@
-# MouseTools
+# Pocket Sand — Browser utilities
 
 A Chrome extension with local tools for what sits under your pointer:
 
 - **AutoClicker 0.5.26** attaches a visible clicker to an element you choose. It can click at an interval, hold a button, or act when a second element meets a condition. It saves the chosen element's fingerprint, re-finds it after a page change, and stops rather than guessing when identity cannot be established. Clickers restore armed but stopped unless you opt into restart on page load.
 - **Piercer 0.8.0** temporarily lets a click reach a visible control when another page layer covers it. A cursor ring, outline, and readout show the proposed recipient and pierced layers. Switch it on from the popup; it stays on in that tab as you move between pages, and only in that tab. Press Esc to turn it off; `f` freezes the current view.
 - **Keep Awake** asks Chrome to keep the display and computer awake while idle. The optional tab nudge sends a synthetic mouse movement about every 30 seconds. Sites can ignore it, desktop apps can still show you as away, and screen-lock policy still applies. Keep Awake ends when you switch it off or close the browser.
-- **Unlock** gives back right-click, text selection, copy and paste on a site that blocks them. Switch it on from the popup for a site: MouseTools remembers it, in every tab and after a restart, until you lock it again. The options page lists every unlocked site. While it is on, the site's own right-click menu and copy and paste handling are off too, so a web editor may misbehave; switch it off there.
+- **Unlock** gives back right-click, text selection, copy and paste on a site that blocks them. Switch it on from the popup for a site: Pocket Sand remembers it, in every tab and after a restart, until you lock it again. The options page lists every unlocked site. While it is on, the site's own right-click menu and copy and paste handling are off too, so a web editor may misbehave; switch it off there.
 - **Copy clean link** (right-click a web link) removes `utm_*`, `fbclid` and `gclid`, plus Facebook’s `__cft__`, `__xts__`, `__tn__` and `__eep__` tracking fields on Facebook pages. It unwraps one Google `/url` or Facebook `l.facebook.com/l.php` redirect with a clear web destination. Recognized signed links are copied unchanged. On pages where the clipboard is unavailable, use the browser’s Copy link address command.
 - **Image under the pointer** (right-click menu) lists up to six candidates at that point, including photos and CSS backgrounds under clear layers. **Save image** requests the listed address again using the page’s ordinary browser permissions. Same-origin requests can use that site’s cookies. Cross-origin saves require CORS, and redirects are refused. **Open** opens a web image normally in a new tab, where you can use the browser’s Save Image command if available. Grab can also export readable canvases as PNG. It does not take tab screenshots or export video frames.
 - **Colour picker** (popup) opens Chrome's own colour picker. Click anywhere to pick, and the hex code is shown and copied. Nothing is added to the page you pick from.
 - **QR code** makes a static QR code from any text, with this tab's address filled in for you. The text itself goes into the pattern: no tracking redirect, no account, nothing that expires or can be switched off later. Export as SVG or PNG, or copy it as an image. It is made in the browser and works offline; `mousetools/qr/qr.html` also works opened straight from disk.
 
-This is the unpacked Manifest V3 build, **MouseTools 0.8.0**. It is not yet on the Chrome Web Store. Everything runs in the browser. There is no analytics or MouseTools server.
+This is the unpacked Manifest V3 build, **Pocket Sand 0.8.0**. It is not yet on the Chrome Web Store. Everything runs in the browser. There is no analytics or Pocket Sand server.
 
 ## AutoClicker: repairs with a boundary
 
@@ -37,7 +37,7 @@ The `test/` folder holds browser fixtures for both tools. The HTML harnesses stu
 ```sh
 chrome --headless=new --no-sandbox --window-size=1400,1000 \
   --virtual-time-budget=120000 \
-  --dump-dom file:///absolute/path/to/MouseTools/test/harness.html
+  --dump-dom file:///absolute/path/to/checkout/test/harness.html
 node test/extension-loadtest.mjs
 node test/qr-matrices.mjs | python3 test/qr-check.py   # pip install segno zxing-cpp pillow
 ```
@@ -67,9 +67,9 @@ Automated fixtures are not a substitute for real sites; report what you find.
 
 The retired Inspector is not part of the extension. It survives only as `test/instruments/inspector.js`, an independent detector the oracle and compiled-DOM harnesses use to cross-check Piercer.
 
-## What MouseTools will not do
+## What Pocket Sand will not do
 
-MouseTools helps you use what a site has already shown you. It will not get you past a site's access controls. That means no bypassing paywalls, sign-in walls or subscription checks, even when the hidden content is sitting in the page. It also means no capturing DRM-protected video or audio, and no getting around a site's authentication. Issues and pull requests asking for these will be closed.
+Pocket Sand helps you use what a site has already shown you. It will not get you past a site's access controls. That means no bypassing paywalls, sign-in walls or subscription checks, even when the hidden content is sitting in the page. It also means no capturing DRM-protected video or audio, and no getting around a site's authentication. Issues and pull requests asking for these will be closed.
 
 ## Licence
 

@@ -1,4 +1,4 @@
-// MouseTools · popup (AutoClicker's circuit breaker, plus Piercer's and Keep Awake's switches, and the QR door)
+// Pocket Sand · popup (AutoClicker's circuit breaker, plus Piercer's and Keep Awake's switches, and the QR door)
 //
 // Two halves, and the split is the point (v0.5.6). The top half talks to the
 // page you are on and needs it to answer. The bottom half — the arm switch
@@ -24,7 +24,7 @@ const PAGE_PFX = "mt:";
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
     // ── The page half ───────────────────────────────────────────────────────
-    // With all_frames, every frame runs its own MouseTools. tabs.sendMessage
+    // With all_frames, every frame runs its own Pocket Sand. tabs.sendMessage
     // broadcast returns only the FIRST frame's response — counts would lie
     // on framed pages. executeScript(allFrames) runs in the same isolated
     // world as the content scripts and reports per frame, honestly.
@@ -45,7 +45,7 @@ const PAGE_PFX = "mt:";
                 args: [op]
             });
             const live = results.map(r => r.result).filter(Boolean);
-            if (!live.length) throw new Error("no MouseTools in any frame");
+            if (!live.length) throw new Error("no Pocket Sand in any frame");
             return live.reduce((a, r) => ({
                 count: a.count + r.count,
                 running: a.running + r.running,
@@ -213,7 +213,7 @@ const PAGE_PFX = "mt:";
         setTimeout(drawPierce, 80);
     });
 
-    // ── Keep Awake (MouseTools 0.7.0) ──────────────────────────────────────────────────
+    // ── Keep Awake (Pocket Sand 0.7.0) ──────────────────────────────────────────────────
     // The worker owns the state (storage.session) and the power request; the
     // popup only asks and tells. Works on any tab, chrome:// pages included,
     // except that a page we cannot script cannot be nudged.
@@ -224,7 +224,7 @@ const PAGE_PFX = "mt:";
     // A worker that does not answer is an old one: Chrome rereads an unpacked
     // extension's popup from disk, but runs the new worker (and grants new
     // permissions) only after a reload. Say that instead of drawing nothing.
-    const STALE = "reload MouseTools in chrome://extensions";
+    const STALE = "reload Pocket Sand in chrome://extensions";
     const ask = (msg) => chrome.runtime.sendMessage(msg).catch(() => null);
     async function drawAwake() {
         const s = await ask({ type: "AWAKE_GET" });
@@ -232,7 +232,7 @@ const PAGE_PFX = "mt:";
             showSwitch(awakeEl, null, STALE);
             nudgeEl.disabled = true;
             nudgeEl.textContent = "—";
-            awakeNoteEl.textContent = "This part of MouseTools was updated but not yet reloaded.";
+            awakeNoteEl.textContent = "This part of Pocket Sand was updated but not yet reloaded.";
             return;
         }
         const nudging = s.tabs.includes(tab.id);
@@ -262,7 +262,7 @@ const PAGE_PFX = "mt:";
         drawAwake();
     });
 
-    // ── QR code (MouseTools 0.7.0) ──────────────────────────────────────────
+    // ── QR code (Pocket Sand 0.7.0) ──────────────────────────────────────────
     // Opens the generator in a tab, with this page's address already in it.
     document.getElementById("qr").addEventListener("click", () => {
         const url = chrome.runtime.getURL("qr/qr.html") +
@@ -271,7 +271,7 @@ const PAGE_PFX = "mt:";
         window.close();
     });
 
-    // ── Unlock (MouseTools 0.7.0) ───────────────────────────────────────────
+    // ── Unlock (Pocket Sand 0.7.0) ───────────────────────────────────────────
     // Per site, remembered in storage.local; every page of the site reads the
     // list itself, so this only writes it. The site is the tab's origin, the
     // same value every frame of the page computes for itself.

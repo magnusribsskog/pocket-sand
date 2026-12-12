@@ -11,10 +11,10 @@ async function grabAt(tabId, frameId) {
             func: () => window.__MTG?.openAtLast()
         });
         if (opened?.result === "no-point")
-            toast(tabId, frameId, "MouseTools was reloaded. Refresh this page (F5) to use it here.");
+            toast(tabId, frameId, "Pocket Sand was reloaded. Refresh this page (F5) to use it here.");
         return opened?.result;
     } catch (_) {
-        toast(tabId, frameId, "MouseTools cannot run on this page.");
+        toast(tabId, frameId, "Pocket Sand cannot run on this page.");
         return "unreachable";
     }
 }
