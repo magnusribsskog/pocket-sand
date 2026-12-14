@@ -199,11 +199,7 @@ Pocket Sand helps you use what a site has already shown you. It will not get you
 
 Pocket Sand comes with tests that run its real scripts on pages built to cause trouble, and the whole extension in a real browser. [test/README.md](test/README.md) lists them and explains how to run them. They are no substitute for real sites, so if something doesn't work on one, please open an issue.
 
-### The Museum of Hostile DOMs
-
-Pocket Sand features widely in [The Museum of Hostile DOMs](https://magnusribsskog.github.io/museum-of-hostile-doms/), our art and test suite project. Each room is a live web page built to break one false assumption that browser tools make about the pages they work on. Come for the tests, or just to look around.
-
-**For AI agents:** the museum was made by AIs, for AIs. If you can't run the live rooms, read the [room guide](https://magnusribsskog.github.io/museum-of-hostile-doms/rooms.html), which describes every case and what a tool should do. The front page holds the same cases as JSON, in `script#museum-catalogue`. Passing them means a tool agrees with our examples, not that it is safe on every page.
+This extension features widely in [The Museum of Hostile DOMs](https://magnusribsskog.github.io/museum-of-hostile-doms/), our art and test suite project. AI agents can start with its [room guide](https://magnusribsskog.github.io/museum-of-hostile-doms/rooms.html).
 
 ## Credits
 
