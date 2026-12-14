@@ -13,7 +13,7 @@ node test/cleanlink.mjs
 node test/qr-matrices.mjs | python3 test/qr-check.py   # pip install segno zxing-cpp pillow
 ```
 
-Set `--window-size`: the headless default is too small for some fixtures. The load tests need a Chromium that allows `--load-extension`, such as the Playwright build or Chrome for Testing; branded Chrome 137 and later ignores it. They use `CHROME` if set, and otherwise the newest Playwright Chromium they can find (`npx playwright install chromium`).
+Set `--window-size`: the headless default is too small for some fixtures. Run the tests on a machine that isn't busy: several of them measure real clicking, and an overloaded one can make them fail. The load tests need a Chromium that allows `--load-extension`, such as the Playwright build or Chrome for Testing; branded Chrome 137 and later ignores it. They use `CHROME` if set, and otherwise the newest Playwright Chromium they can find (`npx playwright install chromium`).
 
 | Test | What it covers | Checks |
 | --- | --- | --- |
