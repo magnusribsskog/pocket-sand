@@ -1,36 +1,100 @@
 # Pocket Sand — Browser utilities
 
-A Chrome extension with local tools for what sits under your pointer:
+Useful browser tools that usually come badly made, or bundled with things you didn't ask for. These are made carefully, and come with nothing else.
 
-- **AutoClicker 0.5.26** attaches a visible clicker to an element you choose. It can click at an interval, hold a button, or act when a second element meets a condition. It saves the chosen element's fingerprint, re-finds it after a page change, and stops rather than guessing when identity cannot be established. Clickers restore armed but stopped unless you opt into restart on page load.
-- **Piercer 0.8.0** temporarily lets a click reach a visible control when another page layer covers it. A cursor ring, outline, and readout show the proposed recipient and pierced layers. Switch it on from the popup; it stays on in that tab as you move between pages, and only in that tab. Press Esc to turn it off; `f` freezes the current view.
-- **Keep Awake** asks Chrome to keep the display and computer awake while idle. The optional tab nudge sends a synthetic mouse movement about every 30 seconds. Sites can ignore it, desktop apps can still show you as away, and screen-lock policy still applies. Keep Awake ends when you switch it off or close the browser.
-- **Unlock** gives back right-click, text selection, copy and paste on a site that blocks them. Switch it on from the popup for a site: Pocket Sand remembers it, in every tab and after a restart, until you lock it again. The options page lists every unlocked site. While it is on, the site's own right-click menu and copy and paste handling are off too, so a web editor may misbehave; switch it off there.
-- **Copy clean link** (right-click a web link) removes `utm_*`, `fbclid` and `gclid`, plus Facebook’s `__cft__`, `__xts__`, `__tn__` and `__eep__` tracking fields on Facebook pages. It unwraps one Google `/url` or Facebook `l.facebook.com/l.php` redirect with a clear web destination. Recognized signed links are copied unchanged. On pages where the clipboard is unavailable, use the browser’s Copy link address command.
-- **Image under the pointer** (right-click menu) lists up to six candidates at that point, including photos and CSS backgrounds under clear layers. **Save image** requests the listed address again using the page’s ordinary browser permissions. Same-origin requests can use that site’s cookies. Cross-origin saves require CORS, and redirects are refused. **Open** opens a web image normally in a new tab, where you can use the browser’s Save Image command if available. Grab can also export readable canvases as PNG. It does not take tab screenshots or export video frames.
-- **Colour picker** (popup) opens Chrome's own colour picker. Click anywhere to pick, and the hex code is shown and copied. Nothing is added to the page you pick from.
-- **QR code** makes a static QR code from any text, with this tab's address filled in for you. The text itself goes into the pattern: no tracking redirect, no account, nothing that expires or can be switched off later. Export as SVG or PNG, or copy it as an image. It is made in the browser and works offline; `pocket-sand/qr/qr.html` also works opened straight from disk.
+Pocket Sand will never contain telemetry. All user configuration is stored locally in your browser. We deliberately avoid external libraries and keep the memory footprint of the entire suite small.
 
-This is the unpacked Manifest V3 build, **Pocket Sand 0.8.0**. It is not yet on the Chrome Web Store. Everything runs in the browser. There is no analytics or Pocket Sand server.
+## The toolbox
+
+- **AutoClicker** clicks a button for you, at an interval, held down, or when something else on the page changes. You attach it to the button itself rather than to a spot on the screen, so it can find the button again after the page changes. If it can't tell which button is the right one, it stops instead of guessing.
+- **Piercer** lets you click what you can see when an invisible layer is in the way. It outlines whatever will receive the click. Switch it on from the popup for one tab; Esc turns it off.
+- **Keep Awake** asks Chrome to keep your screen and computer awake until you switch it off or close the browser. It can also nudge a tab with a small mouse movement about every 30 seconds. Some sites ignore that, and it won't change your status in desktop apps or override a screen-lock policy.
+- **Unlock** gives back right-click, text selection, copy and paste on sites that block them. You choose the sites, and it remembers them until you lock them again. While it is on, the site's own right-click menu and clipboard handling are off, so a web editor may misbehave.
+- **Copy clean link** copies a link without common tracking tags from Google, Facebook and marketing campaigns, and unwraps Google and Facebook redirect links. If it recognises a signed link, which would break if changed, it copies it as it is.
+- **Image under the pointer** finds the images where you right-click, including ones under a clear layer, and lets you save or open them. Some sites don't allow the direct save; you can still open the image in a new tab and save it from there.
+- **Colour picker** picks a colour from the page and copies its hex code, using Chrome's own picker.
+- **QR code** turns any text or address into a QR code, saved as SVG or PNG. The text goes directly into the code, so there is no redirect, no account and nothing that expires. It works offline.
+
+We expect the toolbox to grow without compromising the properties described on this page.
+
+## Install
+
+Pocket Sand is not on the Chrome Web Store yet, so for now you load it by hand:
+
+1. Download or clone this repository.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Choose **Load unpacked** and select the `pocket-sand/` folder inside it.
+
+To use it only on certain sites, open the extension's **Details** and change **Site access**.
+
+To update, replace the contents of the folder Chrome already loads, then reload the extension. Loading it from a new folder can create a second copy with empty settings, and removing the extension deletes its settings and saved clickers.
+
+## Dependencies
+
+As of version 0.8.0:
+
+| Dependency | Shipped with Pocket Sand |
+|---|---|
+| External JavaScript libraries | None |
+| CSS frameworks | None |
+| External fonts | None |
+| npm packages | None |
+| Vendored third-party libraries | None |
+| Remote scripts or CDNs | None |
+| Backend services | None |
+| Analytics or telemetry | None |
+| Native companion applications | None |
+| Build system | None |
+
+### Browser dependencies
+
+Pocket Sand uses Chrome's Manifest V3 extension platform and the following APIs:
+
+- `action`
+- `alarms`
+- `commands`
+- `contextMenus`
+- `power`
+- `runtime`
+- `scripting`
+- `storage`
+- `tabs`
+
+It also uses two ordinary web features: the EyeDropper API for the colour picker, and the Clipboard API for copying.
+
+## Size and memory
+
+Eight utilities, 316 KiB unpacked.
+
+We estimate that Pocket Sand adds about 26 MiB of memory with one tab open and 43 MiB with ten, or 20 and 36 MiB if you already run another extension. We measured this with simple test pages in headless Chromium on Linux. Your numbers will vary with your pages and the tools you use.
+
+## Privacy and permissions
+
+No accounts, no ads, no telemetry.
+
+Pocket Sand requests access to every website you visit. You should not have to take our word for what it does with that access.
+
+The source code and tests are available in this repository, and [PRIVACY.md](PRIVACY.md) documents what Pocket Sand stores and which permissions it requests. [Site access](docs/SITE-ACCESS.md) explains why it needs them and how to limit them.
+
+## Who pays?
+
+Not you, probably.
+
+Pocket Sand is free for personal use, hobby projects, schools, nonprofits and companies of up to 10 people.
+
+For larger businesses, we'd like to be paid: **magnus.ribsskog@gmail.com**.
+
+The full terms are in [LICENSE](LICENSE): the PolyForm Noncommercial License 1.0.0, plus the small-organisation permission stated at its top.
+
+## What Pocket Sand will not do
+
+Pocket Sand helps you use what a site has already shown you. It will not get you past a site's access controls. That means no bypassing paywalls, sign-in walls or subscription checks, even when the hidden content is sitting in the page. It also means no capturing DRM-protected video or audio, and no getting around a site's authentication. Issues and pull requests asking for these will be closed.
 
 ## AutoClicker: repairs with a boundary
 
 Right-click a page and choose **Pick element to auto-click**, then select the control. The clicker records identifying evidence such as a declared id, text, surrounding link, classes, and position. If the page replaces or moves the element, a candidate must clear the match threshold without a tie. Accepted repairs are announced and saved; the original fingerprint remains as a baseline so repeated small repairs cannot wander indefinitely. A changed direct `aria-label` stops a click instead of silently adopting a new action name. The tool cannot prove the effect of an unlabelled button from the page's markup alone; use stop-after limits and review the target on consequential pages.
 
 A fresh clicker stops after ten minutes unless you change the setting. STOP ALL is available in the popup and with `Alt+Shift+S`. The extension dispatches synthetic clicks, which some sites ignore (`isTrusted: false`).
-
-## Install locally
-
-1. Open `chrome://extensions` and enable **Developer mode**.
-2. Select **Load unpacked** and choose this repository's `pocket-sand/` directory.
-3. Open the popup to see the AutoClicker, Piercer and Keep Awake controls.
-4. Under the extension's **Details → Site access**, choose specific sites if you do not want it available on every permitted site.
-
-**Updating an existing unpacked installation?** Copy the contents of `pocket-sand/` into the directory Chrome already loads and reload the extension there. Loading a new path may create a separate extension with empty settings. Older clicker exports still import.
-
-Reload the extension after updating its files. Reinstalling removes Chrome's local storage for that extension ID, including saved clickers.
-
-The manifest requests `contextMenus`, `storage`, `scripting`, `power` (Keep Awake), `alarms` (the 30-second nudge), and access to all URLs. AutoClicker can operate in frames; Piercer inspects the visible page layers while enabled. Chrome's site-access control can narrow where either tool runs. See [PRIVACY.md](PRIVACY.md) and [site access](docs/SITE-ACCESS.md).
 
 ## Test the code
 
@@ -68,19 +132,6 @@ Before the Grab changes, the 8 December 2026 run passed 429 browser checks and 3
 Automated fixtures are not a substitute for real sites; report what you find.
 
 The retired Inspector is not part of the extension. It survives only as `test/instruments/inspector.js`, an independent detector the oracle and compiled-DOM harnesses use to cross-check Piercer.
-
-## What Pocket Sand will not do
-
-Pocket Sand helps you use what a site has already shown you. It will not get you past a site's access controls. That means no bypassing paywalls, sign-in walls or subscription checks, even when the hidden content is sitting in the page. It also means no capturing DRM-protected video or audio, and no getting around a site's authentication. Issues and pull requests asking for these will be closed.
-
-## Licence
-
-Free for personal use, hobby projects, research, education and nonprofits,
-and for commercial use by organisations of up to 10 people. Larger
-organisations need a commercial licence: contact **magnus.ribsskog@gmail.com**.
-
-The full terms are in [LICENSE](LICENSE): the PolyForm Noncommercial License
-1.0.0, plus the small-organisation permission stated at its top.
 
 ## Credits
 
