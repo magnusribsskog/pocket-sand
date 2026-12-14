@@ -22,7 +22,7 @@ Open a tool to read more about it.
 
 Left-click the icon to pause or resume, and right-drag to move it. **Stop all** in the popup, or `Alt+Shift+S`, stops every clicker on the tab.
 
-**Finding the button again.** Pages often rebuild themselves and replace their buttons. The clicker remembers what its button looked like: its id, its text, the link around it and its position. If the button is replaced, the new one has to be a clear match, with no equally good candidate. Otherwise the clicker stops. It tells you when it has found its button again, and it keeps the original description, so a series of small changes can't lead it to a different button.
+**Finding the button again.** Pages often rebuild themselves and replace their buttons. The clicker remembers what its button looked like: its id, its text, the link around it and its position. If the button is replaced, the new one has to be a clear match, with no equally good candidate. Otherwise the clicker stops. It tells you when it has found its button again, and it always compares with the original description, which makes it much harder for a series of small changes to lead it to the wrong button.
 
 **Limits.** Some sites ignore clicks made by an extension. The clicker also can't know what an unlabelled button does, so check the target and set a limit where a wrong click would matter.
 
@@ -55,24 +55,24 @@ You can also nudge a tab. About every 30 seconds, the page is told that the mous
 <details>
 <summary><strong>Unlock</strong>: gives back right-click, text selection, copy and paste on sites that block them.</summary>
 
-Sites usually block these by catching the event before your browser can act on it. Unlock loads before the page's own scripts, so on the sites you choose, it gets there first and your browser behaves as normal.
+Sites usually block these by catching the event before your browser can act on it. Unlock loads before the page's own scripts, so on the sites you choose, it can get there first and keep the page from stepping in.
 
-Switch it on from the popup. It applies to that site in every tab, also after a restart, until you switch it off. The settings page lists every site you have unlocked.
+Switch it on from the popup. It applies to that site in every tab, also after a restart, until you switch it off. A subdomain, such as `shop.example.com`, counts as a separate site. The settings page lists every site you have unlocked.
 
 **Limits.** While it is on, the site's own right-click menu and its copy and paste handling are off too. That can upset web editors, so switch it off there. It only gives you normal use of what the page already shows. It doesn't reveal anything hidden.
 
 </details>
 
 <details>
-<summary><strong>Copy clean link</strong>: copies a link without the tracking.</summary>
+<summary><strong>Copy clean link</strong>: copies a link without common tracking tags.</summary>
 
 Right-click a web link and choose **Copy clean link**. It edits the address on your computer and never visits it.
 
 - It removes `utm_*`, `fbclid` and `gclid` everywhere, and `__cft__`, `__xts__`, `__tn__` and `__eep__` on Facebook links.
-- It unwraps Google's `/url` and Facebook's `l.facebook.com` redirects, so you get the address they lead to.
-- Everything else in the link stays exactly as it was.
+- It unwraps Google's `/url` and Facebook's `l.facebook.com` redirects when it's clear where they lead, so you get the real address.
+- When it removes a tag, the rest of the address stays exactly as it was.
 
-**Limits.** It only removes tracking tags it knows, because removing the wrong one can break a link. Some links are signed and can stop working if they're edited, so it leaves the ones it recognises alone. On pages where it can't reach the clipboard, it tells you to use Chrome's own **Copy link address**.
+**Limits.** It only removes tracking tags it knows, because removing the wrong one can break a link. Some links are signed and can stop working if they're edited, so it leaves the ones it recognises alone. If it can't copy on a page, use Chrome's own **Copy link address**.
 
 </details>
 
@@ -100,7 +100,7 @@ It uses the colour picker that is already built into Chrome, so nothing is added
 <details>
 <summary><strong>QR code</strong>: turns text or an address into a QR code.</summary>
 
-Open it from the popup, and the current tab's address is already filled in. You can replace it with any other text, including phone numbers, email addresses and Wi-Fi details. Choose the error correction and size, then copy the code as an image or download it as SVG or PNG.
+Open it from the popup, and the current tab's address is filled in if it has one. You can replace it with any other text, including phone numbers, email addresses and Wi-Fi details. Choose the error correction and size, then copy the code as an image or download it as SVG or PNG.
 
 The text goes directly into the code, with no redirect and no account. The code is made on your computer and works offline. It never expires, though a link inside it can.
 
