@@ -6,14 +6,107 @@ Pocket Sand will never contain telemetry. All user configuration is stored local
 
 ## The toolbox
 
-- **AutoClicker** clicks a button for you, at an interval, held down, or when something else on the page changes. You attach it to the button itself rather than to a spot on the screen, so it can find the button again after the page changes. If it can't tell which button is the right one, it stops instead of guessing.
-- **Piercer** lets you click what you can see when an invisible layer is in the way. It outlines whatever will receive the click. Switch it on from the popup for one tab; Esc turns it off.
-- **Keep Awake** asks Chrome to keep your screen and computer awake until you switch it off or close the browser. It can also nudge a tab with a small mouse movement about every 30 seconds. Some sites ignore that, and it won't change your status in desktop apps or override a screen-lock policy.
-- **Unlock** gives back right-click, text selection, copy and paste on sites that block them. You choose the sites, and it remembers them until you lock them again. While it is on, the site's own right-click menu and clipboard handling are off, so a web editor may misbehave.
-- **Copy clean link** removes common tracking tags and unwraps some Google and Facebook redirects. Some links are signed and can stop working if they're edited, so it leaves the ones it recognises alone.
-- **Image under the pointer** finds the images where you right-click, including ones under a clear layer, and lets you save or open them. If the site blocks a direct save, try opening the image in a new tab.
-- **Colour picker** picks a colour from the page and copies its hex code, using Chrome's own picker.
-- **QR code** turns text or an address into a QR code, saved as SVG or PNG. The text goes directly into the code, with no redirect and no account. The code itself never expires, though a link inside it can. It works offline.
+Open a tool to read more about it.
+
+<details>
+<summary><strong>AutoClicker</strong>: clicks a button for you, and keeps track of which button it is.</summary>
+
+**Getting started.** Right-click a button, choose **Place Clicker-Icon**, then press **START**. You can also choose **Pick element to auto-click** and then select the target. The clicker attaches to the button itself, so it still works if the button moves. On something without buttons, such as a game drawn on a canvas, it attaches to the spot you chose.
+
+**Settings.** Right-click the icon to change them.
+
+- Click at an interval, with some random variation if you want it, or hold the button down.
+- Stop after a number of clicks or minutes. A new clicker stops after ten minutes unless you change that.
+- Watch a second element, and click only when it reads a certain value, contains certain text, or changes.
+- Start again when the page loads. Clickers are saved, but they come back stopped unless you turn this on for the clicker and allow auto-start in the popup.
+
+Left-click the icon to pause or resume, and right-drag to move it. **Stop all** in the popup, or `Alt+Shift+S`, stops every clicker on the tab.
+
+**Finding the button again.** Pages often rebuild themselves and replace their buttons. The clicker remembers what its button looked like: its id, its text, the link around it and its position. If the button is replaced, the new one has to be a clear match, with no equally good candidate. Otherwise the clicker stops. It tells you when it has found its button again, and it always compares with the original description, which makes it much harder for a series of small changes to lead it to the wrong button.
+
+**Limits.** Some sites ignore clicks made by an extension. The clicker also can't know what an unlabelled button does, so check the target and set a limit where a wrong click would matter.
+
+</details>
+
+<details>
+<summary><strong>Piercer</strong>: lets you click what you can see when an invisible layer is in the way.</summary>
+
+Some pages put a transparent layer over a button or a video, so your click goes somewhere you didn't intend. While Piercer is on, invisible layers under the pointer stop catching clicks. The click that follows is your own, so the page treats it like any other.
+
+It always shows what it is doing. A ring follows the pointer, the element that will receive your click is outlined, and a readout lists the layers it goes through. Press `F` to freeze the view and read it, `C` to copy it, and `Esc` to turn Piercer off.
+
+Switch it on from the popup. It stays on in that tab as you move between pages, never spreads to other tabs, and ends when you close the browser.
+
+**Limits.** It leaves alone anything that looks like a real control, such as an invisible checkbox over a styled one. Some pages use an invisible layer on purpose, for example to close a menu when you click outside it, and Piercer can go through that too.
+
+</details>
+
+<details>
+<summary><strong>Keep Awake</strong>: keeps your screen and computer from going to sleep.</summary>
+
+It asks Chrome to keep the display and the computer awake, until you switch it off or close the browser. It never comes back on by itself after a restart.
+
+You can also nudge a tab. About every 30 seconds, the page is told that the mouse has moved very slightly. Your real pointer doesn't move and nothing is clicked.
+
+**Limits.** Sites can ignore the nudge. Desktop apps can still show you as away, and a screen-lock policy on a work computer still applies.
+
+</details>
+
+<details>
+<summary><strong>Unlock</strong>: gives back right-click, text selection, copy and paste on sites that block them.</summary>
+
+Sites usually block these by catching the event before your browser can act on it. Unlock loads before the page's own scripts, so on the sites you choose, it can get there first and keep the page from stepping in.
+
+Switch it on from the popup. It applies to that site in every tab, also after a restart, until you switch it off. A subdomain, such as `shop.example.com`, counts as a separate site. The settings page lists every site you have unlocked.
+
+**Limits.** While it is on, the site's own right-click menu and its copy and paste handling are off too. That can upset web editors, so switch it off there. It only gives you normal use of what the page already shows. It doesn't reveal anything hidden.
+
+</details>
+
+<details>
+<summary><strong>Copy clean link</strong>: copies a link without common tracking tags.</summary>
+
+Right-click a web link and choose **Copy clean link**. It edits the address on your computer and never visits it.
+
+- It removes `utm_*`, `fbclid` and `gclid` everywhere, and `__cft__`, `__xts__`, `__tn__` and `__eep__` on Facebook links.
+- It unwraps Google's `/url` and Facebook's `l.facebook.com` redirects when it's clear where they lead, so you get the real address.
+- When it removes a tag, the rest of the address stays exactly as it was.
+
+**Limits.** It only removes tracking tags it knows, because removing the wrong one can break a link. Some links are signed and can stop working if they're edited, so it leaves the ones it recognises alone. If it can't copy on a page, use Chrome's own **Copy link address**.
+
+</details>
+
+<details>
+<summary><strong>Image under the pointer</strong>: finds the picture you right-clicked, even under a clear layer.</summary>
+
+Right-click a picture and choose **Image under the pointer**. A small card lists up to six images at that spot, including background images and ones covered by a transparent layer.
+
+- **Save image** downloads the image file from its own address. If the picture is drawn on a canvas, it can be exported as a PNG when the page allows it.
+- **Open** shows the image in a new tab.
+
+**Limits.** Many sites keep their images on another server, which can refuse the direct save. If that happens, try opening the image in a new tab. It doesn't take screenshots or save video.
+
+</details>
+
+<details>
+<summary><strong>Colour picker</strong>: picks a colour from the page and copies its hex code.</summary>
+
+Open the popup, choose **Pick a colour**, and click anywhere on the page. You get a swatch and the hex code, which is copied for you. Click the code to copy it again, or press `Esc` while picking to cancel.
+
+It uses the colour picker that is already built into Chrome, so nothing is added to the page.
+
+</details>
+
+<details>
+<summary><strong>QR code</strong>: turns text or an address into a QR code.</summary>
+
+Open it from the popup, and the current tab's address is filled in if it has one. You can replace it with any other text, including phone numbers, email addresses and Wi-Fi details. Choose the error correction and size, then copy the code as an image or download it as SVG or PNG.
+
+The text goes directly into the code, with no redirect and no account. The code is made on your computer and works offline. It never expires, though a link inside it can.
+
+**Limits.** A QR code can only hold so much, and more text makes a denser pattern. Anyone who can scan a Wi-Fi code can read the password in it.
+
+</details>
 
 We expect the toolbox to grow without compromising the properties described on this page.
 
@@ -27,9 +120,14 @@ Pocket Sand is not on the Chrome Web Store yet, so for now you load it by hand:
 
 To try it, right-click a button on a regular web page, choose **Place Clicker-Icon**, then press **START**. The other tools are in the right-click menu and in the popup on the toolbar.
 
+<details>
+<summary>Updating, and limiting it to certain sites</summary>
+
 To use it only on certain sites, open the extension's **Details** and change **Site access**.
 
 To update, replace the contents of the folder Chrome already loads, then reload the extension. Loading it from a new folder can create a second copy with empty settings, and removing the extension deletes its settings and saved clickers.
+
+</details>
 
 ## Dependencies
 
@@ -48,7 +146,8 @@ As of version 0.8.0:
 | Native companion applications | None |
 | Build system | None |
 
-### Browser dependencies
+<details>
+<summary>Browser dependencies</summary>
 
 Pocket Sand uses Chrome's Manifest V3 extension platform and the following APIs:
 
@@ -64,6 +163,8 @@ Pocket Sand uses Chrome's Manifest V3 extension platform and the following APIs:
 
 It also uses two ordinary web features: the EyeDropper API for the colour picker, and the Clipboard API for copying.
 
+</details>
+
 ## Size and memory
 
 Eight utilities, 316 KiB unpacked.
@@ -74,7 +175,9 @@ In our Chromium tests, Pocket Sand added approximately 26 MiB of RAM with one ta
 
 No accounts, no ads, no telemetry.
 
-Pocket Sand requests access to every website you visit. You should not have to take our word for what it does with that access.
+Pocket Sand requests access to every website you visit so its early-load script can run before single-page apps (SPAs) take over the page. Restricting access to specific sites on demand forces a grant-and-reload loop on every new site, which breaks the flow and trains people to rubber-stamp permission prompts out of habit.
+
+You should not have to take our word for what it does with that access.
 
 The source code and tests are available in this repository, and [PRIVACY.md](PRIVACY.md) documents what Pocket Sand stores and which permissions it requests. [Site access](docs/SITE-ACCESS.md) explains why it needs them and how to limit them.
 
@@ -92,15 +195,11 @@ The full terms are in [LICENSE](LICENSE): the PolyForm Noncommercial License 1.0
 
 Pocket Sand helps you use what a site has already shown you. It will not get you past a site's access controls. That means no bypassing paywalls, sign-in walls or subscription checks, even when the hidden content is sitting in the page. It also means no capturing DRM-protected video or audio, and no getting around a site's authentication. Issues and pull requests asking for these will be closed.
 
-## AutoClicker: repairs with a boundary
-
-Right-click a page and choose **Pick element to auto-click**, then select the control. The clicker records identifying evidence such as a declared id, text, surrounding link, classes, and position. If the page replaces or moves the element, a candidate must clear the match threshold without a tie. Accepted repairs are announced and saved; the original fingerprint remains as a baseline so repeated small repairs cannot wander indefinitely. A changed direct `aria-label` stops a click instead of silently adopting a new action name. The tool cannot prove the effect of an unlabelled button from the page's markup alone; use stop-after limits and review the target on consequential pages.
-
-A fresh clicker stops after ten minutes unless you change the setting. STOP ALL is available in the popup and with `Alt+Shift+S`. The extension dispatches synthetic clicks, which some sites ignore (`isTrusted: false`).
-
 ## Test the code
 
 Pocket Sand comes with tests that run its real scripts on pages built to cause trouble, and the whole extension in a real browser. [test/README.md](test/README.md) lists them and explains how to run them. They are no substitute for real sites, so if something doesn't work on one, please open an issue.
+
+This extension features widely in [The Museum of Hostile DOMs](https://magnusribsskog.github.io/museum-of-hostile-doms/), our art and test suite project. AI agents can start with its [room guide](https://magnusribsskog.github.io/museum-of-hostile-doms/rooms.html).
 
 ## Credits
 
