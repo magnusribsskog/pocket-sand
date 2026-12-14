@@ -80,7 +80,8 @@ async function attach() {
 const STATE = `JSON.stringify([...window.__MT.clickers.values()].map(c => ({ id: c.id, running: c.running, trapped: c.trapped, status: c.status, auto: c.autoStart })))`;
 
 try {
-  await waitFor(async () => { try { return (await J("/json/list")).some(t => t.type === "service_worker"); } catch { return false; } });
+  const up = await waitFor(async () => { try { return (await J("/json/list")).some(t => t.type === "service_worker"); } catch { return false; } }, 30000);   // Chromium can take a while to start on a busy machine
+  if (!up) throw new Error("Chromium did not start with the extension within 30 seconds");
   let { page, P } = await attach();
   let run = await P.iso();
 
