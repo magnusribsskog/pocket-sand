@@ -1,6 +1,6 @@
 # Pocket Sand — Browser utilities
 
-Useful tools for Chrome that usually come badly made, or bundled with things you didn't ask for. These are made carefully, and come with nothing else.
+A collection of useful browser tools that are often poorly implemented or bundled with unwanted functionality, implemented carefully and cleanly.
 
 Pocket Sand will never contain telemetry. All user configuration is stored locally in your browser. We deliberately avoid external libraries and keep the memory footprint of the entire suite small.
 
@@ -10,7 +10,7 @@ Pocket Sand will never contain telemetry. All user configuration is stored local
 - **Piercer** lets you click what you can see when an invisible layer is in the way. It outlines whatever will receive the click. Switch it on from the popup for one tab; Esc turns it off.
 - **Keep Awake** asks Chrome to keep your screen and computer awake until you switch it off or close the browser. It can also nudge a tab with a small mouse movement about every 30 seconds. Some sites ignore that, and it won't change your status in desktop apps or override a screen-lock policy.
 - **Unlock** gives back right-click, text selection, copy and paste on sites that block them. You choose the sites, and it remembers them until you lock them again. While it is on, the site's own right-click menu and clipboard handling are off, so a web editor may misbehave.
-- **Copy clean link** removes common tracking tags and unwraps some Google and Facebook redirects. It leaves links with recognised signature parameters alone, because editing them can invalidate the signature.
+- **Copy clean link** removes common tracking tags and unwraps some Google and Facebook redirects. Some links are signed and can stop working if they're edited, so it leaves the ones it recognises alone.
 - **Image under the pointer** finds the images where you right-click, including ones under a clear layer, and lets you save or open them. If the site blocks a direct save, try opening the image in a new tab.
 - **Colour picker** picks a colour from the page and copies its hex code, using Chrome's own picker.
 - **QR code** turns text or an address into a QR code, saved as SVG or PNG. The text goes directly into the code, with no redirect and no account. The code itself never expires, though a link inside it can. It works offline.
@@ -68,7 +68,7 @@ It also uses two ordinary web features: the EyeDropper API for the colour picker
 
 Eight utilities, 316 KiB unpacked.
 
-On simple test pages in headless Chromium 160 on Linux, Pocket Sand added about 26 MiB of memory with one tab open and 43 MiB with ten. With a small test extension already installed, it added 20 and 36 MiB. None of the tools were in use, so treat these as estimates: your numbers will vary with your pages and the tools you use.
+In our Chromium tests, Pocket Sand added approximately 26 MiB of RAM with one tab open and 43 MiB with ten, or 20 and 36 MiB in a browser already running another extension. Actual usage varies with pages and active tools.
 
 ## Privacy and permissions
 
