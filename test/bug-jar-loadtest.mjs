@@ -1,7 +1,7 @@
 // Pocket Sand Bug Jar: the card, the basket and the shipped file, in a real Chromium
 // with the extension loaded.
 //
-//   node test/reports-loadtest.mjs          (CHROME=/path/to/chromium to override; see find-chrome.mjs)
+//   node test/bug-jar-loadtest.mjs          (CHROME=/path/to/chromium to override; see find-chrome.mjs)
 //
 // Reports are armed from the panel and picked with one click, as a person
 // does. The page is served over HTTP so it has a real address with a private
@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { chromePath } from "./find-chrome.mjs";
 
 const B = chromePath();
-const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "pocket-sand");
+const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "extension");
 const S = mkdtempSync(join(tmpdir(), "bug-jar-test-"));
 const DL = join(S, "downloads");
 const SECRET = "tok3n-SECRET", TYPED = "typed-SECRET", EDITED = "edited-SECRET", HIDDEN = "HIDDEN-MARK";
@@ -344,7 +344,7 @@ try {
 
   // ---- A page cannot open the card itself by its address.
   ok("the page cannot load the card from its fixed address",
-    (await inPage(`fetch("chrome-extension://${extId}/reports/card.html").then(() => "loaded", () => "refused")`)) === "refused");
+    (await inPage(`fetch("chrome-extension://${extId}/bug-jar/card.html").then(() => "loaded", () => "refused")`)) === "refused");
 
   // ---- Ship from the panel, into Downloads.
   const version = await J("/json/version");

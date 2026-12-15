@@ -329,7 +329,7 @@ const ReportKit = (() => {
         bar.append(title, x0);
 
         const frame = document.createElement('iframe');
-        frame.src = chrome.runtime.getURL('reports/card.html') + (scale !== 1 ? '?s=' + scale : '') + '#' + token;
+        frame.src = chrome.runtime.getURL('bug-jar/card.html') + (scale !== 1 ? '?s=' + scale : '') + '#' + token;
         frame.title = 'Bug Jar';
         // Focus follows the card, so the person can type straight away.
         frame.addEventListener('load', () => { if (card && card.token === token) frame.focus(); });

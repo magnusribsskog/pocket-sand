@@ -22,4 +22,4 @@
 //   - toast() lives in autoclicker/background.js; Grab and Clean Link use it too.
 importScripts("autoclicker/background.js", "piercer/background.js", "awake/background.js",
               "grab/background.js", "cleanlink/background.js");
-importScripts("reports/background.js");
+importScripts("bug-jar/background.js");

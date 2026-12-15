@@ -19,7 +19,7 @@ import { deflateSync } from "node:zlib";
 import { chromePath } from "./find-chrome.mjs";
 
 const B = chromePath();
-const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "pocket-sand");
+const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "extension");
 const S = mkdtempSync(join(tmpdir(), "mt-grab-"));
 const downloads = join(S, "downloads");
 mkdirSync(downloads);

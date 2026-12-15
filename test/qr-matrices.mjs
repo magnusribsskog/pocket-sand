@@ -6,7 +6,7 @@
 // version and mask, for decoding. Prints JSON.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const QR = require("../pocket-sand/qr/qrcode.js");
+const QR = require("../extension/qr/qrcode.js");
 
 const cases = [];
 for (const level of ["L", "M", "Q", "H"]) {

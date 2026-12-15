@@ -1,6 +1,6 @@
 // Bug Jar: the .org writer, in plain Node (no browser).
 //
-//   node test/reports-org.mjs
+//   node test/bug-jar-org.mjs
 //
 // If Emacs is installed, Org itself also reads the file back and the test
 // checks what Org sees: the headings and blocks we wrote, and nothing a
@@ -13,7 +13,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const { orgReport } = require(join(dirname(fileURLToPath(import.meta.url)), "..", "pocket-sand", "reports", "report-org.js"));
+const { orgReport } = require(join(dirname(fileURLToPath(import.meta.url)), "..", "extension", "bug-jar", "report-org.js"));
 
 const out = [];
 const ok = (name, cond, detail = "") => out.push(`${cond ? "PASS" : "FAIL"}  ${name}${cond ? "" : "  — " + detail}`);
