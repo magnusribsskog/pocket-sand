@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Bug Jar</title>
+<link rel="stylesheet" href="../ui.css">
+<script src="card-scale.js"></script>
+<script src="../resize.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { box-sizing: border-box; display: flex; flex-direction: column;
+         font: 16px/1.4 system-ui, sans-serif; color: #fafaff; background: var(--ink);
+         border: 2px solid var(--gold); border-top: 0; border-radius: 0 0 10px 10px; overflow: hidden; }
+  main { flex: 1; overflow: auto; overflow-wrap: anywhere; padding: 10px 12px; }
+  .label { font-size: 14px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 8px 0 2px; }
+  pre { white-space: pre-wrap; word-break: break-word; margin: 0; padding: 4px 6px;
+        background: var(--surface); border-radius: 4px; font: 15px/1.35 ui-monospace, monospace; }
+  ul { margin: 0; padding-left: 18px; }
+  li { font: 15px ui-monospace, monospace; }
+  details { margin-top: 8px; }
+  summary { font-size: 14px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); cursor: pointer; }
+  .choices { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+  .choice { font: 15px ui-monospace, monospace; cursor: pointer; }
+  label.full { display: block; font-size: 15px; color: var(--muted); margin-top: 4px; }
+  textarea { box-sizing: border-box; width: 100%; min-height: 90px; font: 16px system-ui;
+             background: var(--surface); color: white; padding: 6px; border: 1px solid var(--edge); border-radius: 4px; resize: vertical; }
+  .status { color: var(--muted); font-size: 15px; }
+  footer { display: flex; gap: 6px; align-items: center; padding: 8px 10px 10px 26px; flex-wrap: wrap;
+           border-top: 1px solid var(--edge); }
+  footer button { font: 600 15px system-ui; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+                  border: 1px solid var(--gold); background: var(--gold); color: var(--ink); }
+  footer button.plain { background: var(--surface); color: white; border-color: var(--edge); }
+  .choice { padding: 3px; }
+  .choice:has(:checked) { color: var(--gold); }
+  input { accent-color: var(--gold); }
+  footer button { padding: 7px 9px; }
+  #status { overflow-wrap: anywhere; max-height: 56px; overflow: auto; }
+</style></head>
+<body>
+  <main id="box"></main>
+  <footer>
+    <button type="button" id="add" disabled>Add to jar</button>
+    <button type="button" id="close" class="plain">Close</button>
+    <span class="status" id="status" role="status"></span>
+  </footer>
+  <script src="basket.js"></script>
+  <script src="card.js"></script>
+</body></html>

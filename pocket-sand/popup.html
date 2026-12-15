@@ -6,8 +6,10 @@
 <link rel="stylesheet" href="ui.css">
 <link rel="stylesheet" href="popup.css">
 <script src="resize.js"></script>
+<link rel="stylesheet" href="reports/panel.css">
 </head>
 <body>
+<div id="toolbox">
 <header><div class="brand">Pocket Sand <small>— Browser utilities</small></div><button id="manage">Settings ↗</button></header>
 <section id="autoclicker-box">
   <div class="line"><strong>AutoClicker</strong><button id="arm" aria-describedby="arm-note">Auto-start</button></div>
@@ -29,6 +31,11 @@
 </div>
 <div id="eye-out"><span id="eye-swatch"></span><button id="eye-hex" title="Copy again"></button></div>
 <div id="eye-note" role="status"></div>
+<div class="pair" id="report-actions">
+  <button class="tool" id="report-pick"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="7" width="12" height="14" rx="6"/><path d="M9 7V6a3 3 0 0 1 6 0v1M6 12h12m-6 0v9M3 8l3 2m12 0 3-2M3 15h3m12 0h3M4 21l3-3m10 0 3 3"/></svg>Catch a bug</button>
+  <button class="tool" id="report-open">Bug Jar <span id="report-total">0</span> ›</button>
+</div>
+<div class="note" id="pick-status" role="status"></div>
 <div class="rows">
   <div id="pierce-box"><svg viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg>
     <div>Piercer<small>Click through invisible layers in this tab</small></div><button id="pierce" role="switch" aria-label="Piercer" aria-checked="false" aria-describedby="pierce-note" disabled></button></div>
@@ -53,6 +60,28 @@
   <p>Right-click the page to place a clicker or pick an element. Right-click its icon to configure, right-drag to move, or left-click to pause and resume.</p>
   <p>Right-click a link to copy a clean address, or a picture to find the image under the pointer.</p>
 </details>
+</div>
+<div id="reports" hidden>
+  <header><strong>Bug Jar</strong><button id="report-back">‹ All tools</button></header>
+  <p class="note">Saved on this device. Nothing is sent.</p>
+  <button id="report-update" hidden>Findings changed · Refresh list</button>
+  <div id="report-empty">Use <b>Catch a bug</b>, then click the problem on the page with either mouse button.</div>
+  <div id="report-review" hidden>
+    <select id="report-site" aria-label="Site"></select>
+    <div id="report-list"></div>
+    <div class="pair"><button id="report-copy">Copy site</button><button id="report-export">Download all</button></div>
+    <p class="note">Copy site covers this site only. Download all takes every site in the jar as one .org file, with technical details, and moves them to Last download.</p>
+    <button id="report-clear" class="danger">Discard this site’s findings</button>
+  </div>
+  <p class="note" id="report-status" role="status"></p>
+  <div id="report-last" hidden>
+    <small id="report-last-label"></small>
+    <div class="line"><button id="report-again">Download again</button><button id="report-forget" class="danger">Forget copy</button></div>
+  </div>
+</div>
+<script src="reports/basket.js"></script>
+<script src="reports/report-org.js"></script>
+<script src="reports/panel.js"></script>
 <script src="popup.js"></script>
 <script src="eyedropper.js"></script>
 </body>

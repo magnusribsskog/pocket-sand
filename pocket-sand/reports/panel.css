@@ -1,0 +1,20 @@
+#report-actions { margin-top: 8px; }
+#report-pick svg { color: var(--danger); }
+#report-total { font-variant-numeric: tabular-nums; color: var(--gold); }
+#reports { font-size: 16px; overflow-wrap: anywhere; }
+#reports header strong { font-size: 21px; }
+#reports .note { margin: 8px 0; font-size: 14px; }
+#reports button { font-size: 16px; }
+#report-site { box-sizing: border-box; width: 100%; padding: 8px; color: var(--gold); background: var(--surface); border: 1px solid var(--edge); border-radius: 9px; font: inherit; }
+#report-list { max-height: 235px; overflow: auto; margin: 8px 0; scrollbar-width: thin; }
+#report-list article, #report-empty { background: var(--surface); border-radius: 10px; padding: 10px 12px; margin: 0 0 6px; }
+#report-list p { margin: 0 0 5px; white-space: pre-wrap; }
+#report-list small { display: block; font-size: 14px; }
+#report-list summary { font-size: 14px; color: var(--gold); }
+#report-list pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#reports .pair button { flex: 1; }
+#report-copy { background: var(--gold); color: var(--ink); }
+#report-last { border-top: 1px solid var(--edge); padding: 9px 0; }
+#report-last small { display:block; margin-bottom: 7px; }
+#report-status { color: var(--live); }
+#report-list .line button { padding: 4px 9px; }
