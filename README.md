@@ -108,6 +108,21 @@ The text goes directly into the code, with no redirect and no account. The code 
 
 </details>
 
+<details>
+<summary><strong>Bug Jar</strong>: catches a bug on any web page and writes it down for whoever should fix it.</summary>
+
+Open the popup and choose **Catch a bug**. The pointer turns into a ladybird, and an outline shows what a click would pick. Click the thing that's wrong, with either mouse button. The page never gets that click, so you can catch a **Buy** button without buying anything. A card asks what the report is about and what happened, and **Add to jar** keeps it.
+
+Click empty space, or **The whole page** at the top of the page, for something that's missing rather than wrong. If something lies on top of what you meant, such as a cookie banner over a button, the card lists both and you choose.
+
+Bugs from any number of sites collect in the jar. Open **Bug Jar** in the popup to read them by site, copy them as plain text, or remove the ones you don't want. **Download all** saves every bug in the jar as one `.org` file in your Downloads folder, ready to attach to an issue or give to an AI assistant.
+
+**What goes in a report.** Your words; what you picked, by its kind and label, such as `button "Add files and more"`; whether it was disabled and what was covering it; where it was on the screen; the window size, the browser and the time; and the page address without its `?` and `#` parts. The card shows all of it before it goes in the jar. Nothing typed into the page goes in, nor hidden text, the page's code or a screenshot. Nothing is sent anywhere: the file is yours.
+
+**Limits.** The address alone can sometimes be private, such as the id of a chat, so read the file before you share it. Menus that only open on hover close when you start catching. It can't see inside a frame from another site, and names the site the frame comes from instead. The page can tell that the pointer moved while you were catching.
+
+</details>
+
 We expect the toolbox to grow without compromising the properties described on this page.
 
 ## Install
@@ -131,7 +146,7 @@ To update, replace the contents of the folder Chrome already loads, then reload 
 
 ## Dependencies
 
-As of version 0.8.0:
+As of version 0.9.0:
 
 | Dependency | Shipped with Pocket Sand |
 |---|---|
@@ -161,7 +176,7 @@ Pocket Sand uses Chrome's Manifest V3 extension platform and the following APIs:
 - `storage`
 - `tabs`
 
-It also uses two ordinary web features: the EyeDropper API for the colour picker, and the Clipboard API for copying.
+It also uses three ordinary web features: the EyeDropper API for the colour picker, the Clipboard API for copying, and the Web Locks API, so that Bug Jar's card and popup take turns with the jar.
 
 </details>
 
@@ -179,7 +194,7 @@ Pocket Sand requests access to every website you visit so its early-load script 
 
 You should not have to take our word for what it does with that access.
 
-The source code and tests are available in this repository, and [PRIVACY.md](PRIVACY.md) documents what Pocket Sand stores and which permissions it requests. [Site access](docs/SITE-ACCESS.md) explains why it needs them and how to limit them.
+The source code and tests are available in this repository, and [PRIVACY.md](PRIVACY.md) documents what Pocket Sand stores and which permissions it requests. The bugs you catch with Bug Jar stay on this device until you download or remove them; nothing is sent. [Site access](docs/SITE-ACCESS.md) explains why it needs them and how to limit them.
 
 ## Who pays?
 
