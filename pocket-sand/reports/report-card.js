@@ -1,5 +1,5 @@
 /*
- * Report Kit: the page side.
+ * Bug Jar: the page side.
  * ==========================
  *
  * Reporting is rare, so it is armed first: the panel sends report-arm, and a
@@ -32,7 +32,7 @@
  * goes to it through the extension's worker (background.js), in memory only.
  *
  * Load this script at document_start: its click listeners must be the first
- * on the window. Our elements on the page are marked data-report-kit-ui; a
+ * on the window. Our elements on the page are marked data-bug-jar-ui; a
  * tool that scans the page should skip that mark.
  */
 
@@ -40,7 +40,7 @@ const ReportKit = (() => {
     'use strict';
 
     const MAX_TEXT = 2000;
-    const UI = 'data-report-kit-ui';
+    const UI = 'data-bug-jar-ui';
 
     let card = null;   // { host, token }
     let opening = 0;   // only the newest open() may show a card

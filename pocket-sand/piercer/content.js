@@ -354,7 +354,7 @@
         if (wasPeeling) document.documentElement.appendChild(peelStyle);
 
         // Bug Jar deliberately intercepts the next click, even over a frame.
-        return stack.filter(el => el !== host && !el.closest("[data-report-kit-ui]") &&
+        return stack.filter(el => el !== host && !el.closest("[data-bug-jar-ui]") &&
                                   el !== document.documentElement &&
                                   el !== document.body);
     }

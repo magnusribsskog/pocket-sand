@@ -1,6 +1,6 @@
 (() => {
 /*
- * Report Kit: the hand-over from the page side to its card, in memory only.
+ * Bug Jar: the hand-over from the page side to its card, in memory only.
  * ========================================================================
  *
  * The page side (report-card.js) offers a finding; the worker keeps it in

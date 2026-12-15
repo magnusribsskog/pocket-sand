@@ -1,4 +1,4 @@
-// Report Kit: the .org writer, in plain Node (no browser).
+// Bug Jar: the .org writer, in plain Node (no browser).
 //
 //   node test/reports-org.mjs
 //
@@ -71,7 +71,7 @@ ok("no words becomes '(nothing written)'", text.includes("    (nothing written)"
 let emacs = null;
 try { execFileSync("emacs", ["--version"], { stdio: "ignore" }); emacs = "emacs"; } catch {}
 if (emacs) {
-  const dir = mkdtempSync(join(tmpdir(), "report-kit-org-"));
+  const dir = mkdtempSync(join(tmpdir(), "bug-jar-org-"));
   const file = join(dir, "r.org");
   writeFileSync(file, text);
   const lisp = `(progn (require 'org) (require 'org-element)

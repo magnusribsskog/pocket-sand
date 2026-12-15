@@ -1,5 +1,5 @@
 /*
- * Report Kit: the card, an extension page in its own frame.
+ * Bug Jar: the card, an extension page in its own frame.
  *
  * It claims what the page side (report-card.js) described at the moment of
  * the click, from the extension's worker, once. The person says what the

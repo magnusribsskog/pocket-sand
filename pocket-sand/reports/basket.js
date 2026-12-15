@@ -1,5 +1,5 @@
 /*
- * Report Kit: the basket, kept by the extension's own pages only.
+ * Bug Jar: the basket, kept by the extension's own pages only.
  * ==============================================================
  *
  * Findings collect in chrome.storage.local under reportBasket. Every change,
@@ -16,7 +16,7 @@ const Basket = (() => {
 
     const KEY = 'reportBasket';
     const LAST = 'reportLastShipped';
-    const LOCK = 'report-kit-basket';
+    const LOCK = 'bug-jar-basket';
     const MAX = 200;
 
     const locked = fn => navigator.locks.request(LOCK, fn);

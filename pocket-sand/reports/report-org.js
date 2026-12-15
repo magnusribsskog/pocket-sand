@@ -1,5 +1,5 @@
 /*
- * Report Kit: findings to one .org file.
+ * Bug Jar: findings to one .org file.
  * ======================================
  *
  * Pure: no page, no chrome.*. It runs in the extension's panel, and in Node

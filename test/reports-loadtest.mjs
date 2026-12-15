@@ -19,7 +19,7 @@ import { chromePath } from "./find-chrome.mjs";
 
 const B = chromePath();
 const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "pocket-sand");
-const S = mkdtempSync(join(tmpdir(), "report-kit-"));
+const S = mkdtempSync(join(tmpdir(), "bug-jar-test-"));
 const DL = join(S, "downloads");
 const SECRET = "tok3n-SECRET", TYPED = "typed-SECRET", EDITED = "edited-SECRET", HIDDEN = "HIDDEN-MARK";
 const NOTE = "First line\n* not a heading\n#+end_quote";
@@ -135,8 +135,8 @@ try {
     return c;
   }
   // While armed, the shield is on the page; a card is a frame host. Both carry the mark.
-  const cardShown = () => inIso(`[...document.querySelectorAll("[data-report-kit-ui]")].some(h => chrome.dom.openOrClosedShadowRoot(h)?.querySelector("iframe"))`);
-  const SHIELD = `[...document.querySelectorAll("[data-report-kit-ui]")].map(h => chrome.dom.openOrClosedShadowRoot(h)).find(r => r && r.querySelector(".shield"))`;
+  const cardShown = () => inIso(`[...document.querySelectorAll("[data-bug-jar-ui]")].some(h => chrome.dom.openOrClosedShadowRoot(h)?.querySelector("iframe"))`);
+  const SHIELD = `[...document.querySelectorAll("[data-bug-jar-ui]")].map(h => chrome.dom.openOrClosedShadowRoot(h)).find(r => r && r.querySelector(".shield"))`;
   const inShield = js => inIso(`(() => { const r = ${SHIELD}; return r ? (${js})(r) : null; })()`);
   // Read through the content script, which outlives every card.
   const basket = () => inIso(`chrome.storage.local.get("reportBasket").then(s => s.reportBasket || [])`);
@@ -185,7 +185,7 @@ try {
     const o = await waitFor(() => inShield(`r => { const s = r.querySelector(".outline").style; return s.display === "block" ? [parseFloat(s.left), parseFloat(s.top), parseFloat(s.width), parseFloat(s.height)] : null; }`), 3000);
     ok("the outline shows what a click would pick", !!o && o.every((v, i) => Math.abs(v - p[i + 2]) < 1), JSON.stringify([o, p.slice(2)]));
   }
-  ok("and a notice says what to do", (await inIso(`[...document.querySelectorAll("[data-report-kit-ui]")].some(h => (chrome.dom.openOrClosedShadowRoot(h)?.textContent || "").includes("Click what is wrong"))`)) === true);
+  ok("and a notice says what to do", (await inIso(`[...document.querySelectorAll("[data-bug-jar-ui]")].some(h => (chrome.dom.openOrClosedShadowRoot(h)?.textContent || "").includes("Click what is wrong"))`)) === true);
   await key("Escape", "Escape", 27);
   ok("Escape disarms", (await inIso(`ReportKit.armed`)) === false);
   ok("and takes the shield away", (await inIso(`${SHIELD}`)) == null);
@@ -204,7 +204,7 @@ try {
   const point = await inPage('document.querySelector("#b").getBoundingClientRect().toJSON()');
   await P.send("Input.dispatchMouseEvent", {type:"mouseMoved",x:point.x+8,y:point.y+8});
   await inPage('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))');
-  ok("Piercer leaves the picker in front", await inPage(`document.elementFromPoint(${point.x+8},${point.y+8})?.matches("[data-report-kit-ui]:not([data-mtp-peel])")`));
+  ok("Piercer leaves the picker in front", await inPage(`document.elementFromPoint(${point.x+8},${point.y+8})?.matches("[data-bug-jar-ui]:not([data-mtp-peel])")`));
   await click("#b", "left");
   const picked = await card();
   ok("a left click with Piercer picks Buy without pressing it", !!picked &&
@@ -232,7 +232,7 @@ try {
   C = await card();
   ok("a pick opens the card, as an extension page in a frame", !!C);
   if (!C) throw new Error("no card frame appeared");
-  ok("the page cannot reach into the card's host", (await inPage(`document.querySelector("[data-report-kit-ui]").shadowRoot`)) === null);
+  ok("the page cannot reach into the card's host", (await inPage(`document.querySelector("[data-bug-jar-ui]").shadowRoot`)) === null);
   const text1 = await C.eval(`document.body.innerText`);
   ok("the card shows the paragraph's visible words", /Visible words\s+more words/.test(text1), text1);
   ok("the card leaves out what was typed into the form", !text1.includes(TYPED));
@@ -299,12 +299,12 @@ try {
   const tab2Id = (await inPop(`chrome.tabs.query({}).then(ts => ts.map(t => t.id))`)).find(id => id !== popTabId && id !== pageTabId);
   await P2.send("Page.bringToFront");
   await pick("#b", "left", tab2Id, P2, inPage2);
-  ok("a card opens in a second tab", !!(await waitFor(async () => await inPage2(`!!document.querySelector("[data-report-kit-ui]")`), 8000)));
+  ok("a card opens in a second tab", !!(await waitFor(async () => await inPage2(`!!document.querySelector("[data-bug-jar-ui]")`), 8000)));
   await P.send("Page.bringToFront");
   await C.eval(`document.getElementById("add").click(), true`);     // the first tab's card adds and closes
   await waitFor(async () => !(await cardShown()), 4000);
   await sleep(500);
-  ok("finishing a card in one tab leaves the other tab's card open", (await inPage2(`!!document.querySelector("[data-report-kit-ui]")`)) === true);
+  ok("finishing a card in one tab leaves the other tab's card open", (await inPage2(`!!document.querySelector("[data-bug-jar-ui]")`)) === true);
   await P2.send("Page.close").catch(() => {}); P2.close();
   await waitFor(async () => (await basket()).length === 4, 5000);
   prev = C.target.id; C.close();
@@ -313,7 +313,7 @@ try {
 
   // ---- The card moves by its title bar, and resizes by its grip, remembered.
   {
-    const hostRect = () => inIso(`(() => { const h = [...document.querySelectorAll("[data-report-kit-ui]")].find(h => chrome.dom.openOrClosedShadowRoot(h)?.querySelector("iframe")); const r = h.getBoundingClientRect(); return [r.left, r.top, r.width, r.right]; })()`);
+    const hostRect = () => inIso(`(() => { const h = [...document.querySelectorAll("[data-bug-jar-ui]")].find(h => chrome.dom.openOrClosedShadowRoot(h)?.querySelector("iframe")); const r = h.getBoundingClientRect(); return [r.left, r.top, r.width, r.right]; })()`);
     const before = await hostRect();
     const from = [before[0] + 60, before[1] + 15];
     await P.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
@@ -321,7 +321,7 @@ try {
     await P.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + 30, y: from[1] + 40, button: "left", buttons: 1 });
     await P.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: from[0] + 30, y: from[1] + 40, button: "left", buttons: 0, clickCount: 1 });
     const moved = await hostRect();
-    ok("the frame takes the pointer again after the drag", (await inIso(`getComputedStyle(chrome.dom.openOrClosedShadowRoot([...document.querySelectorAll("[data-report-kit-ui]")].find(h => chrome.dom.openOrClosedShadowRoot(h)?.querySelector("iframe"))).querySelector("iframe")).pointerEvents`)) === "auto");
+    ok("the frame takes the pointer again after the drag", (await inIso(`getComputedStyle(chrome.dom.openOrClosedShadowRoot([...document.querySelectorAll("[data-bug-jar-ui]")].find(h => chrome.dom.openOrClosedShadowRoot(h)?.querySelector("iframe"))).querySelector("iframe")).pointerEvents`)) === "auto");
     ok("dragging the title bar moves the card", Math.abs(moved[0] - (before[0] + 30)) < 2 && Math.abs(moved[1] - (before[1] + 40)) < 2, JSON.stringify([before, moved]));
     ok("the card's text is 16 px", (await C.eval(`getComputedStyle(document.body).fontSize`)) === "16px");
     await C.eval(`(() => { const g = document.getElementById("ui-resize-grip"); g.focus(); g.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); g.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); return true; })()`);
@@ -452,7 +452,7 @@ try {
   await P.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 640, deviceScaleFactor: 1, mobile: false });
   await pick("#b");
   R = await card();
-  const box = await inIso(`(() => { const r = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-report-kit-ui]")).querySelector("iframe").getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom, innerWidth, innerHeight]; })()`);
+  const box = await inIso(`(() => { const r = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-bug-jar-ui]")).querySelector("iframe").getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom, innerWidth, innerHeight]; })()`);
   await inPop(`armTab(${pageTabId})`);
   const notice = await inShield(`r => { const q = r.querySelector(".notice").getBoundingClientRect(); return [q.left, q.right, innerWidth]; }`);
   ok("in a narrow window the notice fits too", notice && notice[0] >= 0 && notice[1] <= notice[2], JSON.stringify(notice));
@@ -550,7 +550,7 @@ try {
   //      private address and all, must not be left behind.
   await inIso(`window.__said = []; { const send = chrome.runtime.sendMessage.bind(chrome.runtime);
       chrome.runtime.sendMessage = (m, ...a) => { __said.push(m && m.type); return send(m, ...a); }; } true`);
-  await inPage(`new MutationObserver(() => document.querySelector("[data-report-kit-ui]")?.remove()).observe(document.body, { childList: true }), true`);
+  await inPage(`new MutationObserver(() => document.querySelector("[data-bug-jar-ui]")?.remove()).observe(document.body, { childList: true }), true`);
   await pick("#b");
   await sleep(1500);
   const keys = await inIso(`chrome.storage.local.get(null).then(s => Object.keys(s))`);
