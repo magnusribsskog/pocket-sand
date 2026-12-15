@@ -69,7 +69,7 @@
             action(copy, () => copyText([f]));
             action(remove, async () => {
                 await Basket.remove([f]);
-                await refresh();
+                await removed([f]);
             });
             buttons.append(copy, remove);
             article.append(node('p', f.note || 'No observation'), node('small', describe(f)),
@@ -80,13 +80,15 @@
         action(byId('report-clear'), async () => {
             if (!confirm('Discard these ' + list.length + ' findings for ' + group(list[0]) + '?')) return;
             await Basket.remove(list);
-            await refresh();
+            await removed(list);
         });
         // The download is the whole jar, every site (Magnus): the list reviewed
         // when the panel opened, never anything added since.
         action(byId('report-export'), async () => {
-            download(await Basket.remove(snapshot, true));
-            await refresh();
+            const taken = await Basket.remove(snapshot, true);
+            download(taken);
+            last = await Basket.last();
+            await removed(taken);
         });
     }
 
@@ -95,15 +97,24 @@
         status.textContent = 'Copied as plain text. The findings are still here.';
     }
 
+    // The reviewed list is the panel's own: only the Refresh notice reloads it
+    // from the jar. Removing, discarding and downloading take findings out of
+    // it; anything caught since stays out until the person asks for it
+    // (Sophie's review: a removal must not quietly let a late finding in).
     async function refresh(preferred = site.value) {
         const turn = ++revision;
         const [all, retained] = await Promise.all([Basket.all(), Basket.last()]);
         if (turn !== revision) return;
-        byId('report-total').textContent = all.length;
-        byId('report-export').textContent = 'Download all (' + all.length + ')';
         byId('report-update').hidden = true;
         snapshot = all;
         last = retained;
+        render(preferred);
+    }
+
+    function render(preferred = site.value) {
+        const all = snapshot, retained = last;
+        byId('report-total').textContent = all.length;
+        byId('report-export').textContent = 'Download all (' + all.length + ')';
         const counts = new Map();
         for (const f of all) counts.set(group(f), (counts.get(group(f)) || 0) + 1);
         site.replaceChildren(...Array.from(counts, ([key, n]) => new Option(key + ' (' + n + ')', key)));
@@ -115,6 +126,20 @@
         byId('report-last-label').textContent = retained.length
             ? 'Last download · ' + (lastSites === 1 ? group(retained[0]) : lastSites + ' sites') + ' (' + retained.length + ')' : '';
         draw();
+    }
+
+    // Takes findings out of the reviewed list, then says whether the jar holds
+    // anything the list does not.
+    async function removed(list) {
+        const ids = new Set(list.map(f => f.id));
+        snapshot = snapshot.filter(f => !ids.has(f.id));
+        render();
+        await checkChanged();
+    }
+    async function checkChanged() {
+        const ids = new Set(snapshot.map(f => f.id));
+        const all = await Basket.all();
+        byId('report-update').hidden = !all.some(f => !ids.has(f.id));
     }
 
     byId('report-pick').onclick = async () => {
@@ -140,15 +165,14 @@
     action(byId('report-again'), () => download(last));
     action(byId('report-forget'), async () => {
         await Basket.clearLast(last);
-        await refresh();
+        last = await Basket.last();
+        render();
     });
     chrome.storage.onChanged.addListener((changes, area) => {
         if (area !== 'local' || !(changes.reportBasket || changes.reportLastShipped)) return;
         if (reports.hidden) refresh();
-        else {
-            // Do not redraw underneath a review or overwrite a download receipt.
-            byId('report-update').hidden = false;
-        }
+        // Do not redraw underneath a review or overwrite a download receipt.
+        else checkChanged();
     });
     refresh();
 })();

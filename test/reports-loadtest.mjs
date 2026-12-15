@@ -351,11 +351,21 @@ try {
   const Br = conn(version.webSocketDebuggerUrl); await Br.ready;
   await Br.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: DL });
   // A bug caught on another site waits in the same jar: the download takes every site (Magnus).
-  await inPop(`Basket.add({ id: crypto.randomUUID(), kind: "page", note: "from another site", found: new Date().toISOString(),
-      url: "https://other.example/x", host: "other.example", route: "/x", version: "t", browser: "t", viewport: [1, 1], target: null, coveredBy: [] })`);
+  const other = (note, url = "https://other.example/x") => `Basket.add({ id: crypto.randomUUID(), kind: "page", note: ${JSON.stringify(note)}, found: new Date().toISOString(),
+      url: ${JSON.stringify(url)}, host: new URL(${JSON.stringify(url)}).hostname, route: "/x", version: "t", browser: "t", viewport: [1, 1], target: null, coveredBy: [] })`;
+  await inPop(other("from another site"));
+  await inPop(other("remove me"));
   await inPop('document.querySelector("#report-open").click(),true');
-  ok("five findings in the jar, from two sites", !!await waitFor(()=>inPop('document.querySelector("#report-total").textContent==="5" && document.querySelector("#report-site").options.length===2')));
-  ok("the download button says it takes them all", (await inPop('document.querySelector("#report-export").textContent')) === "Download all (5)");
+  ok("six findings in the jar, from two sites", !!await waitFor(()=>inPop('document.querySelector("#report-total").textContent==="6" && document.querySelector("#report-site").options.length===2')));
+  // Sophie's review: a bug caught while the panel is open waits; removing one must not let it in.
+  await inPop(other("LATE", "https://private.test/x"));
+  ok("a late catch shows the Refresh notice", !!await waitFor(()=>inPop('!document.querySelector("#report-update").hidden')));
+  await inPop('(() => { const s = document.querySelector("#report-site"); s.value = "https://other.example"; s.dispatchEvent(new Event("change")); return true; })()');
+  await inPop('[...document.querySelectorAll("#report-list article")].find(a => a.textContent.includes("remove me")).querySelector(".danger").click(), true');
+  await waitFor(()=>inPop('![...document.querySelectorAll("#report-list article")].some(a => a.textContent.includes("remove me"))'));
+  ok("after a removal the notice is still there", (await inPop('!document.querySelector("#report-update").hidden')) === true);
+  ok("and the download counts the reviewed list, every site", (await inPop('document.querySelector("#report-export").textContent')) === "Download all (5)",
+    await inPop('document.querySelector("#report-export").textContent'));
   await inPop('document.querySelector("#report-export").click(),true');
 
   const orgs = () => { try { return readdirSync(DL).filter(n => n.endsWith(".org")); } catch { return []; } };
@@ -364,8 +374,9 @@ try {
   if (got) {
     const file = readFileSync(join(DL, got[0]), "utf8");
     ok("the file is named as an .org report", /^bug-jar-\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d\.org$/.test(got[0]), got[0]);
-    ok("it holds all five findings, from both sites", (file.match(/^\*\*\* TODO /gm) || []).length === 5 && file.includes("\n* other.example\n") && file.includes("\n* 127.0.0.1\n"),
+    ok("it holds the five reviewed findings, from both sites", (file.match(/^\*\*\* TODO /gm) || []).length === 5 && file.includes("\n* other.example\n") && file.includes("\n* 127.0.0.1\n"),
       String((file.match(/^\*\*\* TODO /gm) || []).length));
+    ok("not the one removed, nor the late one", !file.includes("remove me") && !file.includes("LATE"));
     ok("the private code appears only where it was opted in", (file.match(new RegExp(SECRET, "g")) || []).length === 2 && file.includes(`:URL:      ${URL0}`),
       `${(file.match(new RegExp(SECRET, "g")) || []).length} times`);
     ok("nothing typed into the page's form is in it", !file.includes(TYPED));
@@ -374,7 +385,8 @@ try {
     ok("the reporter's words are in it, made safe", file.includes("    First line") && file.includes("    ,* not a heading") && file.includes("    ,#+end_quoteq"));
     writeFileSync(join(S, "shipped.org"), file);
   }
-  ok("the basket is empty after shipping", (await inPop(`Basket.all().then(b => b.length)`)) === 0);
+  ok("only the late catch is left in the jar", (await inPop(`Basket.all().then(b => b.map(f => f.note).join())`)) === "LATE");
+  await inPop(`Basket.all().then(b => Basket.remove(b))`);
   ok("download receipt", !!await waitFor(()=>inPop('document.querySelector("#report-status").textContent.includes("Download requested")')));
   await sleep(1100);   // the file name has seconds in it
   await inPop(`document.getElementById("report-again").click(), true`);
