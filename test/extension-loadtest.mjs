@@ -17,7 +17,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromePath } from "./find-chrome.mjs";
 const B = chromePath();
-const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "pocket-sand");
+const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "extension");
 const S = mkdtempSync(join(tmpdir(), "mt-load-"));
 writeFileSync(join(S, "page.html"), `<!DOCTYPE html><html><body style="margin:0">
 <button id="b" style="position:absolute;left:40px;top:40px;width:120px;height:36px">Buy</button>
@@ -56,7 +56,7 @@ try {
   // Poll, don't guess: the worker's chrome.* binds a moment after the target appears.
   for (let i = 0; i < 40; i++) { if ((await ev(W, "typeof chrome.runtime")).result.value === "object") break; await sleep(125); }
   const man = await ev(W, "chrome.runtime.getManifest().name + ' ' + chrome.runtime.getManifest().version");
-  ok("manifest is Pocket Sand — Browser utilities 0.9.0", man.result.value === "Pocket Sand — Browser utilities 0.9.0", JSON.stringify(man));
+  ok("manifest is Pocket Sand — Browser utilities 0.9.1", man.result.value === "Pocket Sand — Browser utilities 0.9.1", JSON.stringify(man));
   const cmds = await ev(W, "chrome.commands.getAll().then(c => c.map(x => x.name).sort().join(','))");
   ok("AutoClicker's two commands registered, and no Piercer chord", cmds.result.value === "_execute_action,mt-start-all,mt-stop-all" || cmds.result.value === "mt-start-all,mt-stop-all", cmds.result.value);
   const fns = await ev(W, "[typeof deliver, typeof setMode, typeof modeOf, typeof tabCounts, typeof setAwake, typeof nudgeTick].join(',')");

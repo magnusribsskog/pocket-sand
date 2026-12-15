@@ -8,7 +8,7 @@ const local = {
     set: async values => Object.assign(state, structuredClone(values)),
     remove: async key => delete state[key],
 };
-const basket = runInNewContext(readFileSync(new URL('../pocket-sand/reports/basket.js', import.meta.url), 'utf8') + '\nBasket',
+const basket = runInNewContext(readFileSync(new URL('../extension/bug-jar/basket.js', import.meta.url), 'utf8') + '\nBasket',
     {chrome: {storage: {local}}, navigator: {locks: {request: (_, fn) => fn()}}});
 const first = {id:'a', host:'one.test'}, other = {id:'b', host:'two.test'};
 await basket.add(first);

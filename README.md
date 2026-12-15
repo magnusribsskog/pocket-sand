@@ -131,7 +131,7 @@ Pocket Sand is not on the Chrome Web Store yet, so for now you load it by hand:
 
 1. Download and unzip this repository, or clone it.
 2. Open `chrome://extensions` and turn on **Developer mode**.
-3. Choose **Load unpacked** and select the `pocket-sand/` folder inside it.
+3. Choose **Load unpacked** and select the `extension/` folder inside it.
 
 To try it, right-click a button on a regular web page, choose **Place Clicker-Icon**, then press **START**. The other tools are in the right-click menu and in the popup on the toolbar.
 

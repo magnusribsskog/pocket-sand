@@ -26,7 +26,7 @@ function newToken() {
 }
 
 // Only the card page may claim; content scripts send from the page's address.
-const fromCard = sender => !!sender.tab && /^chrome-extension:\/\/[^/]+\/reports\/card\.html(\?[^#]*)?(#|$)/.test(sender.url || '');
+const fromCard = sender => !!sender.tab && /^chrome-extension:\/\/[^/]+\/bug-jar\/card\.html(\?[^#]*)?(#|$)/.test(sender.url || '');
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     sweep();

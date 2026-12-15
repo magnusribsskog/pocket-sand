@@ -9,9 +9,9 @@ chrome --headless=new --window-size=1400,1000 \
   --virtual-time-budget=120000 \
   --dump-dom file:///absolute/path/to/checkout/test/harness.html
 node test/extension-loadtest.mjs
-node test/reports-loadtest.mjs
-node test/reports-basket.mjs
-node test/reports-org.mjs
+node test/bug-jar-loadtest.mjs
+node test/bug-jar-basket.mjs
+node test/bug-jar-org.mjs
 node test/cleanlink.mjs
 node test/qr-matrices.mjs | python3 test/qr-check.py   # pip install segno zxing-cpp pillow
 ```

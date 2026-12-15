@@ -13,7 +13,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const { orgReport } = require(join(dirname(fileURLToPath(import.meta.url)), "..", "pocket-sand", "reports", "report-org.js"));
+const { orgReport } = require(join(dirname(fileURLToPath(import.meta.url)), "..", "extension", "bug-jar", "report-org.js"));
 
 const out = [];
 const ok = (name, cond, detail = "") => out.push(`${cond ? "PASS" : "FAIL"}  ${name}${cond ? "" : "  — " + detail}`);

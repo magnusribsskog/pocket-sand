@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 
 let handler;
 const chrome = { contextMenus: { onClicked: { addListener(fn) { handler = fn; } } } };
-const clean = runInNewContext(readFileSync(new URL("../pocket-sand/cleanlink/background.js", import.meta.url), "utf8") + "\ncleanLink", { chrome, URL });
+const clean = runInNewContext(readFileSync(new URL("../extension/cleanlink/background.js", import.meta.url), "utf8") + "\ncleanLink", { chrome, URL });
 const base = "https://example.org/p";
 const query = "?a=%2f+%20&UTM_source=x&a=~&&flag&%67clid=z#x?fbclid=y";
 const result = base + "?a=%2f+%20&a=~&&flag#x?fbclid=y";
