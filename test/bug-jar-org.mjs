@@ -43,6 +43,11 @@ const findings = [
 const text = orgReport(findings, { product: "Test", issues: "https://example.org/issues", now: new Date("2026-12-15T21:00:00Z") });
 const lines = text.split("\n");
 
+const longURL = "https://example.org/" + "x".repeat(600) + "?q=one#two";
+const longReport = orgReport([{ ...findings[0], url: longURL }]);
+const json = longReport.match(/#\+begin_src json\n([\s\S]*?)\n\s*#\+end_src/)[1];
+ok("the JSON preserves the complete stored address beyond the short property", JSON.parse(json).url === longURL);
+
 const headings = lines.filter(l => /^\*+ /.test(l));
 ok("one heading per site, page and finding (3 sites + 4 pages + 7 findings)", headings.length === 14, headings.join(" | "));
 ok("sites in order", headings.filter(l => /^\* /.test(l)).map(l => l.slice(2)).join(",") === "example.org,other.net,www.reddit.com");
