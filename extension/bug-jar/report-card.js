@@ -497,6 +497,16 @@ const ReportKit = (() => {
             if (!armed && Date.now() > swallow) return;
             e.preventDefault();
             e.stopImmediatePropagation();
+            // Native Enter and Space activation has no pointerdown. At the
+            // window the closed shadow retargets the click to its host.
+            if (armed && type === 'click' && e.detail === 0 && e.target === armed.host) {
+                const { pageButton, cancelButton, notice } = armed;
+                const button = notice.getRootNode().activeElement;
+                if (button === pageButton || button === cancelButton) {
+                    disarm();
+                    if (button === pageButton) open([], true);
+                }
+            }
             // click or auxclick comes last; contextmenu can come before the button is let go.
             if (type === 'click' || type === 'auxclick') swallow = 0;
         }, true);

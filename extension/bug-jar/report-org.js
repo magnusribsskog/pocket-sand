@@ -98,7 +98,7 @@
                     block(out, '#+begin_quote', '#+end_quote',
                         f.note ? String(f.note).split(/\r?\n/) : ['(nothing written)']);
                     block(out, '#+begin_src json', '#+end_src',
-                        JSON.stringify({ target: t ?? null, coveredBy: f.coveredBy || [], viewport: f.viewport ?? null }, null, 2).split('\n'));
+                        JSON.stringify({ url: f.url, target: t ?? null, coveredBy: f.coveredBy || [], viewport: f.viewport ?? null }, null, 2).split('\n'));
                     out.push('');
                 }
             }

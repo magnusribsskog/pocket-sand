@@ -157,7 +157,7 @@ try {
     await click(sel, button, page, evalIn);
   }
   async function key(k, code, vk) {
-    await P.send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, text: k.length === 1 ? k : undefined });
+    await P.send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, text: k === "Enter" ? "\r" : k.length === 1 ? k : undefined });
     // Sent, not awaited: when the key-down closed the card, the key-up goes to a
     // frame that is gone, and Chromium never confirms it. A keyboard does not wait either.
     const up = P.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk }).catch(() => {});
@@ -238,6 +238,7 @@ try {
   ok("the card leaves out what was typed into the form", !text1.includes(TYPED));
   ok("the card leaves out the editable area", !text1.includes(EDITED));
   ok("the card leaves out hidden text, all four ways", !text1.includes(HIDDEN), text1.match(/HIDDEN-MARK-\w/g)?.join(" "));
+  ok("the note is labelled by the question", await C.eval(`document.querySelector("#note").labels[0]?.textContent === "What happened, and what did you expect?"`));
   ok("the card shows the address without ?query and #part", text1.includes(`${ORIGIN}/shop/page.html`) && !text1.includes(SECRET), text1);
   ok("the card offers to include the rest of the address", text1.includes("Include the rest of the address"));
   ok("the card shows the exact data", (await C.eval(`document.getElementById("exact").textContent`)).includes('"tag": "p"'));
@@ -377,7 +378,7 @@ try {
     ok("it holds the five reviewed findings, from both sites", (file.match(/^\*\*\* TODO /gm) || []).length === 5 && file.includes("\n* other.example\n") && file.includes("\n* 127.0.0.1\n"),
       String((file.match(/^\*\*\* TODO /gm) || []).length));
     ok("not the one removed, nor the late one", !file.includes("remove me") && !file.includes("LATE"));
-    ok("the private code appears only where it was opted in", (file.match(new RegExp(SECRET, "g")) || []).length === 2 && file.includes(`:URL:      ${URL0}`),
+    ok("the private code appears only where it was opted in", (file.match(new RegExp(SECRET, "g")) || []).length === 4 && file.includes(`:URL:      ${URL0}`) && file.includes(JSON.stringify(URL0)),
       `${(file.match(new RegExp(SECRET, "g")) || []).length} times`);
     ok("nothing typed into the page's form is in it", !file.includes(TYPED));
     ok("nothing from the editable area is in it", !file.includes(EDITED));
@@ -545,6 +546,23 @@ try {
   await noticeButton("Cancel");
   await sleep(500);
   ok("Cancel disarms and opens nothing", (await inIso(`ReportKit.armed`)) === false && (await cardShown()) === false);
+
+  // Real keyboard activation generates a click without any pointerdown.
+  await inPage('window.pageClicks.length = 0');
+  for (const keys of [["Enter", "Enter", 13], [" ", "Space", 32]]) {
+    for (const whole of [true, false]) {
+      await inPop(`armTab(${pageTabId})`);
+      await inShield(`r => r.querySelectorAll(".notice button")[${whole ? 0 : 1}].focus()`);
+      await key(...keys);
+      const acted = await waitFor(() => inIso('!ReportKit.armed'), 1500);
+      const opened = acted && whole ? await card() : null;
+      ok(keys[1] + (whole ? " reports the whole page" : " cancels picking"),
+        acted && (whole ? opened && await opened.eval('document.querySelector("#choices input:checked").value === "-1"') : !(await cardShown())));
+      if (opened) await shut(opened);
+      if (!acted) await inIso('ReportKit.disarm()');
+    }
+  }
+  ok("the page heard no keyboard clicks", await inPage("window.pageClicks.length === 0"));
 
   // ---- Sophie's rerender: a page that removes the card before it loads. The finding,
   //      private address and all, must not be left behind.

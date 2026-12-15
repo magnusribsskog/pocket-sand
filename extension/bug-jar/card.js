@@ -106,7 +106,7 @@ async function show() {
     const exact = el('pre', { id: 'exact' });
     details.append(el('summary', {}, 'Technical details'), exact);
 
-    box.append(el('div', { className: 'label' }, 'What happened, and what did you expect?'));
+    box.append(el('label', { className: 'label', htmlFor: 'note' }, 'What happened, and what did you expect?'));
     const note = el('textarea', { id: 'note', maxLength: MAX_NOTE,
         placeholder: 'For example: the basket stays empty after I press Buy.' });
     const count = el('div', { className: 'status', id: 'count' });

@@ -146,7 +146,7 @@ To update, replace the contents of the folder Chrome already loads, then reload 
 
 ## Dependencies
 
-As of version 0.9.1:
+As of version 0.9.2:
 
 | Dependency | Shipped with Pocket Sand |
 |---|---|
