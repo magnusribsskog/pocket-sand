@@ -1,4 +1,4 @@
-// Run with node test/reports-basket.mjs. Use isolated storage, no actual reports.
+// Run with node test/bug-jar-basket.mjs. Use isolated storage, no actual reports.
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';

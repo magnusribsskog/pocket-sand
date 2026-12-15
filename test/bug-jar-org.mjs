@@ -1,6 +1,6 @@
 // Bug Jar: the .org writer, in plain Node (no browser).
 //
-//   node test/reports-org.mjs
+//   node test/bug-jar-org.mjs
 //
 // If Emacs is installed, Org itself also reads the file back and the test
 // checks what Org sees: the headings and blocks we wrote, and nothing a

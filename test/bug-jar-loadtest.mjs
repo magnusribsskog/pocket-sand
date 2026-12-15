@@ -1,7 +1,7 @@
 // Pocket Sand Bug Jar: the card, the basket and the shipped file, in a real Chromium
 // with the extension loaded.
 //
-//   node test/reports-loadtest.mjs          (CHROME=/path/to/chromium to override; see find-chrome.mjs)
+//   node test/bug-jar-loadtest.mjs          (CHROME=/path/to/chromium to override; see find-chrome.mjs)
 //
 // Reports are armed from the panel and picked with one click, as a person
 // does. The page is served over HTTP so it has a real address with a private
