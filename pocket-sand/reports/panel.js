@@ -82,8 +82,10 @@
             await Basket.remove(list);
             await refresh();
         });
+        // The download is the whole jar, every site (Magnus): the list reviewed
+        // when the panel opened, never anything added since.
         action(byId('report-export'), async () => {
-            download(await Basket.remove(list, true));
+            download(await Basket.remove(snapshot, true));
             await refresh();
         });
     }
@@ -98,6 +100,7 @@
         const [all, retained] = await Promise.all([Basket.all(), Basket.last()]);
         if (turn !== revision) return;
         byId('report-total').textContent = all.length;
+        byId('report-export').textContent = 'Download all (' + all.length + ')';
         byId('report-update').hidden = true;
         snapshot = all;
         last = retained;
@@ -108,8 +111,9 @@
         byId('report-review').hidden = !all.length;
         byId('report-empty').hidden = !!all.length;
         byId('report-last').hidden = !retained.length;
+        const lastSites = new Set(retained.map(group)).size;
         byId('report-last-label').textContent = retained.length
-            ? 'Last download · ' + group(retained[0]) + ' (' + retained.length + ')' : '';
+            ? 'Last download · ' + (lastSites === 1 ? group(retained[0]) : lastSites + ' sites') + ' (' + retained.length + ')' : '';
         draw();
     }
 

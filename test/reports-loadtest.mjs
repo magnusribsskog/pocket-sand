@@ -350,8 +350,12 @@ try {
   const version = await J("/json/version");
   const Br = conn(version.webSocketDebuggerUrl); await Br.ready;
   await Br.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: DL });
+  // A bug caught on another site waits in the same jar: the download takes every site (Magnus).
+  await inPop(`Basket.add({ id: crypto.randomUUID(), kind: "page", note: "from another site", found: new Date().toISOString(),
+      url: "https://other.example/x", host: "other.example", route: "/x", version: "t", browser: "t", viewport: [1, 1], target: null, coveredBy: [] })`);
   await inPop('document.querySelector("#report-open").click(),true');
-  ok("four findings reviewed", !!await waitFor(()=>inPop('document.querySelectorAll("#report-list article").length===4')));
+  ok("five findings in the jar, from two sites", !!await waitFor(()=>inPop('document.querySelector("#report-total").textContent==="5" && document.querySelector("#report-site").options.length===2')));
+  ok("the download button says it takes them all", (await inPop('document.querySelector("#report-export").textContent')) === "Download all (5)");
   await inPop('document.querySelector("#report-export").click(),true');
 
   const orgs = () => { try { return readdirSync(DL).filter(n => n.endsWith(".org")); } catch { return []; } };
@@ -360,7 +364,8 @@ try {
   if (got) {
     const file = readFileSync(join(DL, got[0]), "utf8");
     ok("the file is named as an .org report", /^bug-jar-\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d\.org$/.test(got[0]), got[0]);
-    ok("it holds all four findings", (file.match(/^\*\*\* TODO /gm) || []).length === 4);
+    ok("it holds all five findings, from both sites", (file.match(/^\*\*\* TODO /gm) || []).length === 5 && file.includes("\n* other.example\n") && file.includes("\n* 127.0.0.1\n"),
+      String((file.match(/^\*\*\* TODO /gm) || []).length));
     ok("the private code appears only where it was opted in", (file.match(new RegExp(SECRET, "g")) || []).length === 2 && file.includes(`:URL:      ${URL0}`),
       `${(file.match(new RegExp(SECRET, "g")) || []).length} times`);
     ok("nothing typed into the page's form is in it", !file.includes(TYPED));
