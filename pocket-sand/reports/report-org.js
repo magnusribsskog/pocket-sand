@@ -1,0 +1,112 @@
+/*
+ * Report Kit: findings to one .org file.
+ * ======================================
+ *
+ * Pure: no page, no chrome.*. It runs in the extension's panel, and in Node
+ * for the tests (test/org.test.mjs).
+ *
+ * One heading per site, one per page under it, one entry per finding: the
+ * reporter's own words first, then the exact data as JSON. A maintainer reads
+ * the words; an AI assistant can work from the data without a follow-up
+ * question.
+ *
+ * Org reads some lines as structure wherever they appear: a line starting
+ * with "*" is a heading, one starting with "#+" can end a block, and "# "
+ * hides the line as a comment. Text from a page or from the reporter must
+ * never do any of that, so every such line gets Org's own escape, a leading
+ * comma (guard below).
+ */
+
+(function (root) {
+    'use strict';
+
+    const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+    function stamp(d) {
+        const p = n => String(n).padStart(2, '0');
+        return `[${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${DAYS[d.getDay()]} ${p(d.getHours())}:${p(d.getMinutes())}]`;
+    }
+
+    // For headings and property values, which must stay on one line.
+    function oneLine(text, max = 72) {
+        const s = String(text ?? '').replace(/\s+/g, ' ').trim();
+        return s.length > max ? s.slice(0, max) + '…' : s;
+    }
+
+    // Org's escape: a comma before "*", "#+", or an already escaped ",*" / ",#+";
+    // and before "#" that would make a comment line.
+    function guard(line) {
+        return /^\s*(,*(\*|#\+)|#(\s|$))/.test(line) ? line.replace(/^(\s*)/, '$1,') : line;
+    }
+
+    function block(out, begin, end, lines) {
+        out.push('    ' + begin);
+        for (const line of lines) out.push('    ' + guard(line));
+        out.push('    ' + end);
+    }
+
+    /*
+     * findings: what the card put in the basket (see report-card.js).
+     * meta:     { product, issues, now }; issues is where to file a report.
+     */
+    function orgReport(findings, meta = {}) {
+        const product = oneLine(meta.product || 'this extension', 60);
+        const now = meta.now || new Date();
+        const out = [
+            `#+TITLE: ${product} bug report ${stamp(now)}`,
+            '#+STARTUP: overview',
+            `# A bug report from ${product}: one entry per finding, the reporter's`,
+            '# words first, then the exact data.',
+        ];
+        if (meta.issues) out.push('# To send it: attach this file to an issue at', `#   ${oneLine(meta.issues, 200)}`,
+            "# or give it to your AI assistant together with the extension's source.");
+        out.push('# It holds what each card showed and the addresses of the pages;',
+            '# read it through before you share it.', '');
+
+        const bySite = new Map();
+        for (const f of findings) {
+            if (!bySite.has(f.host)) bySite.set(f.host, new Map());
+            const routes = bySite.get(f.host);
+            if (!routes.has(f.route)) routes.set(f.route, []);
+            routes.get(f.route).push(f);
+        }
+        for (const [host, routes] of bySite) {
+            out.push(`* ${oneLine(host, 120) || '(local file)'}`);
+            for (const [route, list] of routes) {
+                out.push(`** ${oneLine(route, 120) || '/'}`);
+                for (const f of list) {
+                    const t = f.target;
+                    const what = t ? `${t.role} "${t.name || t.tag}"` : 'the whole page';
+                    out.push(`*** TODO ${oneLine(f.note) || oneLine(what) || 'Report'}`,
+                        '    :PROPERTIES:',
+                        `    :ID:       ${oneLine(f.id, 60)}`,
+                        `    :FOUND:    ${f.found ? stamp(new Date(f.found)) : '-'}`,
+                        `    :URL:      ${oneLine(f.url, 500)}`,
+                        `    :KIND:     ${oneLine(f.kind, 20)}`,
+                        `    :TARGET:   ${oneLine(what, 200)}`);
+                    if (t && t.disabled) out.push('    :DISABLED: yes');
+                    if (t && t.frame) out.push(`    :FRAME:    ${oneLine(t.frame, 200)}`);
+                    if (f.coveredBy && f.coveredBy.length) {
+                        out.push(`    :COVERED_BY: ${oneLine(f.coveredBy.map(c => `${c.role} "${c.name || c.tag}"`).join(', then '), 300)}`);
+                    }
+                    if (t && Array.isArray(t.box)) out.push(`    :POSITION: ${oneLine(`${t.box[0]}, ${t.box[1]} · ${t.box[2]}×${t.box[3]} px`, 60)}`);
+                    if (Array.isArray(f.viewport)) out.push(`    :VIEWPORT: ${oneLine(`${f.viewport[0]}×${f.viewport[1]} px`, 40)}`);
+                    out.push(`    :BROWSER:  ${oneLine(f.browser, 80) || '-'}`,
+                        `    :VERSION:  ${oneLine(f.version, 40) || '-'}`,
+                        `    :DOM:      ${oneLine(t && t.dom, 300) || '-'}`,
+                        '    :END:');
+                    block(out, '#+begin_quote', '#+end_quote',
+                        f.note ? String(f.note).split(/\r?\n/) : ['(nothing written)']);
+                    block(out, '#+begin_src json', '#+end_src',
+                        JSON.stringify({ target: t ?? null, coveredBy: f.coveredBy || [], viewport: f.viewport ?? null }, null, 2).split('\n'));
+                    out.push('');
+                }
+            }
+        }
+        return out.join('\n') + '\n';
+    }
+
+    const ReportOrg = { orgReport, stamp, oneLine, guard };
+    if (typeof module === 'object' && module.exports) module.exports = ReportOrg;
+    else root.ReportOrg = ReportOrg;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

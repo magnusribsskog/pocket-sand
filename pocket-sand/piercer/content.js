@@ -353,7 +353,8 @@
         if (wasHost) host.style.display = "";
         if (wasPeeling) document.documentElement.appendChild(peelStyle);
 
-        return stack.filter(el => el !== host &&
+        // Bug Jar deliberately intercepts the next click, even over a frame.
+        return stack.filter(el => el !== host && !el.closest("[data-report-kit-ui]") &&
                                   el !== document.documentElement &&
                                   el !== document.body);
     }

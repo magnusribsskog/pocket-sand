@@ -1,6 +1,6 @@
 # Testing Pocket Sand
 
-The HTML harnesses replace `chrome.*` with stand-ins and run the real content scripts. The four load tests start the unpacked extension in headless Chromium and drive it over the DevTools protocol.
+The HTML harnesses replace `chrome.*` with stand-ins and run the real content scripts. The browser load tests start the unpacked extension in headless Chromium and drive it over the DevTools protocol.
 
 Run these from the top of the repository:
 
@@ -9,6 +9,9 @@ chrome --headless=new --window-size=1400,1000 \
   --virtual-time-budget=120000 \
   --dump-dom file:///absolute/path/to/checkout/test/harness.html
 node test/extension-loadtest.mjs
+node test/reports-loadtest.mjs
+node test/reports-basket.mjs
+node test/reports-org.mjs
 node test/cleanlink.mjs
 node test/qr-matrices.mjs | python3 test/qr-check.py   # pip install segno zxing-cpp pillow
 ```

@@ -1,0 +1,76 @@
+(() => {
+/*
+ * Report Kit: the hand-over from the page side to its card, in memory only.
+ * ========================================================================
+ *
+ * The page side (report-card.js) offers a finding; the worker keeps it in
+ * memory under a fresh token, bound to the tab that offered it. The card,
+ * an extension page framed into that same tab, claims it once. A finding
+ * nobody claims (the page removed the card, the tab closed) is forgotten
+ * after 30 seconds, and all of it goes when the worker stops. Nothing here
+ * is ever written to storage: a private address must not outlive the card.
+ *
+ * The card says it is done through here too, and only its own tab hears it.
+ */
+'use strict';
+
+const TTL = 30000;
+const pending = new Map();   // token -> { tabId, payload, expires }
+
+function sweep(now = Date.now()) {
+    for (const [token, p] of pending) if (p.expires <= now) pending.delete(token);
+}
+
+function newToken() {
+    return [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Only the card page may claim; content scripts send from the page's address.
+const fromCard = sender => !!sender.tab && /^chrome-extension:\/\/[^/]+\/reports\/card\.html(\?[^#]*)?(#|$)/.test(sender.url || '');
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    sweep();
+    const tabId = sender.tab && sender.tab.id;
+    switch (msg && msg.type) {
+        case 'report-offer': {
+            if (tabId == null || fromCard(sender)) return;
+            const token = newToken();
+            pending.set(token, { tabId, payload: msg.payload, expires: Date.now() + TTL });
+            setTimeout(sweep, TTL + 1000);
+            reply({ token });
+            return;
+        }
+        case 'report-claim': {
+            const p = pending.get(msg.token);
+            if (!p || !fromCard(sender) || p.tabId !== tabId) { reply(null); return; }
+            pending.delete(msg.token);   // once
+            reply(p.payload);
+            return;
+        }
+        case 'report-drop': {
+            const p = pending.get(msg.token);
+            if (p && p.tabId === tabId) pending.delete(msg.token);
+            return;
+        }
+        case 'report-scale': {
+            if (tabId == null || !fromCard(sender)) return;
+            const scale = Number(msg.scale);
+            if (!(scale > 0)) return;
+            chrome.tabs.sendMessage(tabId, { type: 'report-scale', token: msg.token, scale }, { frameId: 0 }).catch(() => {});
+            return;
+        }
+        case 'report-done': {
+            if (tabId == null || !fromCard(sender)) return;
+            chrome.tabs.sendMessage(tabId, { type: 'report-done', token: msg.token }, { frameId: 0 }).catch(() => {});
+            return;
+        }
+    }
+});
+
+// Version 0.2.0 handed findings over through storage; take away anything it left.
+chrome.runtime.onInstalled.addListener(async () => {
+    const all = await chrome.storage.local.get(null);
+    const stale = Object.keys(all).filter(k => k.startsWith('reportPending:') || k === 'reportCardDone');
+    if (stale.length) await chrome.storage.local.remove(stale);
+});
+})();

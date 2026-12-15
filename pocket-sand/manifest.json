@@ -8,6 +8,7 @@
     "host_permissions": ["<all_urls>"],
     "background": { "service_worker": "background.js" },
     "content_scripts": [
+        { "matches": ["<all_urls>"], "js": ["reports/report-card.js"], "run_at": "document_start" },
         {
             "matches": ["<all_urls>"],
             "js": ["unlock/content.js"],
@@ -23,6 +24,7 @@
             "match_about_blank": true
         }
     ],
+    "web_accessible_resources": [{ "resources": ["reports/card.html"], "matches": ["<all_urls>"], "use_dynamic_url": true }],
     "action": { "default_popup": "popup.html", "default_title": "Pocket Sand — Browser utilities" },
     "options_ui": { "page": "options.html", "open_in_tab": true },
     "commands": {

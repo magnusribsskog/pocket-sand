@@ -29,7 +29,10 @@
 
     let scale = 1;
     try { scale = clamp(parseFloat(localStorage.getItem(KEY)) || 1); } catch (_) {}
-    const apply = (s) => { document.documentElement.style.zoom = s === 1 ? "" : String(s); };
+    const apply = (s) => {
+        document.documentElement.style.setProperty("--popup-scale", String(s));
+        document.documentElement.style.zoom = s === 1 ? "" : String(s);
+    };
     apply(scale);
 
     function grip() {
