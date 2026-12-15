@@ -146,7 +146,7 @@ To update, replace the contents of the folder Chrome already loads, then reload 
 
 ## Dependencies
 
-As of version 0.9.0:
+As of version 0.9.1:
 
 | Dependency | Shipped with Pocket Sand |
 |---|---|
@@ -182,9 +182,9 @@ It also uses three ordinary web features: the EyeDropper API for the colour pick
 
 ## Size and memory
 
-Eight utilities, 316 KiB unpacked.
+Nine utilities, about 375 KiB unpacked.
 
-In our Chromium tests, Pocket Sand added approximately 26 MiB of RAM with one tab open and 43 MiB with ten, or 20 and 36 MiB in a browser already running another extension. Actual usage varies with pages and active tools.
+Measured with version 0.8.0, before Bug Jar: in our Chromium tests, Pocket Sand added approximately 26 MiB of RAM with one tab open and 43 MiB with ten, or 20 and 36 MiB in a browser already running another extension. Actual usage varies with pages and active tools.
 
 ## Privacy and permissions
 
