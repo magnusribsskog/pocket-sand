@@ -26,17 +26,19 @@ Pocket Sand will never contain telemetry. All user configuration is stored local
 </details>
 
 <details>
-<summary><strong>Bug Jar</strong>: catches a bug on any web page and writes it down for whoever should fix it.</summary>
+<summary><strong>Bug Jar</strong>: point-and-click bug reports from any web page, for people who don't write bug reports.</summary>
 
-Open the popup and choose **Catch a bug**. The pointer turns into a ladybird, and an outline shows what a click would pick. Click the thing that's wrong, with either mouse button. The page never gets that click, so you can catch a **Buy** button without buying anything. A card asks what the report is about and what happened, and **Add to jar** keeps it.
+Designed for extreme ease of use by non-technical staff who need to communicate issues in any web interface. The flow guides them through structuring a bug report, and the tool captures the relevant page information and integrates it with what they wrote.
 
-Click empty space, or **The whole page** at the top of the page, for something that's missing rather than wrong. If something lies on top of what you meant, such as a cookie banner over a button, the card lists both and you choose.
+- **Capture.** Pick an element or report the whole page. The click is intercepted before the page's own handlers, so reporting a **Buy** button doesn't buy anything. Details are recorded at the moment of the click, so later changes to the page don't affect them.
+- **Layers.** Lists up to four layers under the pointer, so a button can be reported along with the overlay covering it.
+- **Recorded.** Your description, the element's role, label, visible text, DOM path, size, position and disabled state, what covered it, viewport, browser, extension version, time and URL. Query strings and fragments are left out unless you include them.
+- **Never recorded.** Form values, editable text, hidden text, HTML or screenshots.
+- **Review.** Everything is shown before it's saved. The report card runs in an isolated extension frame, so the page can't read what you type.
+- **Collection.** Holds up to 200 reports from any number of sites, in local storage. Sorted by site, and can be copied or removed individually.
+- **Export.** One `.org` file, grouped by site and page. Each entry has your description first, then the exact data as JSON, ready for a maintainer or an AI assistant. Nothing is sent anywhere.
 
-Bugs from any number of sites collect in the jar. Open **Bug Jar** in the popup to read them by site, copy them as plain text, or remove the ones you don't want. **Download all** saves every bug in the jar as one `.org` file in your Downloads folder, ready to attach to an issue or give to an AI assistant.
-
-**What goes in a report.** Your words; what you picked, by its kind and label, such as `button "Add files and more"`; whether it was disabled and what was covering it; where it was on the screen; the window size, the browser and the time; and the page address without its `?` and `#` parts. The card shows all of it before it goes in the jar. Nothing typed into the page goes in, nor hidden text, the page's code or a screenshot. Nothing is sent anywhere: the file is yours.
-
-**Limits.** The address alone can sometimes be private, such as the id of a chat, so read the file before you share it. Menus that only open on hover close when you start catching. It can't see inside a frame from another site, and names the site the frame comes from instead. The page can tell that the pointer moved while you were catching.
+**Limits.** A URL path or visible text can itself be private, so read the file before sharing it. Hover menus close when capture starts. Frames from other sites are identified by origin only. The page can still see pointer movement during capture.
 
 </details>
 
