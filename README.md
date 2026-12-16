@@ -9,22 +9,19 @@ Pocket Sand will never contain telemetry. All user configuration is stored local
 ### Featured tools
 
 <details>
-<summary><strong>AutoClicker</strong>: clicks a button for you, and keeps track of which button it is.</summary>
+<summary><strong>AutoClicker</strong>: element-bound auto-clicking with self-healing targets and conditional triggers.</summary>
 
-**Getting started.** Right-click a button, choose **Place Clicker-Icon**, then press **START**. You can also choose **Pick element to auto-click** and then select the target. The clicker attaches to the button itself, so it still works if the button moves. On something without buttons, such as a game drawn on a canvas, it attaches to the spot you chose.
+- **Targeting.** Binds to an element by id, test id, link path, text, ARIA label, classes, position and the row it belongs to. Framework-generated ids are ignored. Works in open shadow roots. Canvas and video targets use a spot relative to the element, so it survives resizing.
+- **Self-healing.** A replaced element is found again by scoring candidates on those properties. Ties are rejected, as are matches on appearance and position alone. Each repair is checked against the original target, not the previous repair.
+- **Conditions.** Gate clicking on a second element: `≥`, `≤`, `=`, contains, or changes. Parses K/M/B/T suffixes.
+- **Timing.** 30 ms minimum interval, optional ± jitter, or press and hold. Multiple clickers per page, with staggered starts when they share an interval.
+- **Events.** Dispatches the full pointer and mouse sequence without moving the cursor. Waits while the target is covered.
+- **Iframes.** Supported natively. Games and sites that check `isTrusted` to refuse scripted clicks are respected, not bypassed.
+- **Navigation.** Links can be clicked once, after the page settles. Auto-start is off by default, has a 3-second grace period, and is refused if the clicker navigated away from the page last time.
+- **Persistence.** Clickers are kept in local storage, with JSON export and import. They survive resizing, navigation, closing the tab and closing the browser, and can be removed from the clicker icon or the popup.
+- **Stopping.** By click count or time, 10 minutes by default. Every stop states its reason. `Alt+Shift+S` stops all clickers in the tab.
 
-**Settings.** Right-click the icon to change them.
-
-- Click at an interval, with some random variation if you want it, or hold the button down.
-- Stop after a number of clicks or minutes. A new clicker stops after ten minutes unless you change that.
-- Watch a second element, and click only when it reads a certain value, contains certain text, or changes.
-- Start again when the page loads. Clickers are saved, but they come back stopped unless you turn this on for the clicker and allow auto-start in the popup.
-
-Left-click the icon to pause or resume, and right-drag to move it. **Stop all** in the popup, or `Alt+Shift+S`, stops every clicker on the tab.
-
-**Finding the button again.** Pages often rebuild themselves and replace their buttons. The clicker remembers what its button looked like: its id, its text, the link around it and its position. If the button is replaced, the new one has to be a clear match, with no equally good candidate. Otherwise the clicker stops. It tells you when it has found its button again, and it always compares with the original description, which makes it much harder for a series of small changes to lead it to the wrong button.
-
-**Limits.** Some sites ignore clicks made by an extension. The clicker also can't know what an unlabelled button does, so check the target and set a limit where a wrong click would matter.
+**Limits.** Chrome throttles timers in background tabs. Rows that differ only by a number can't be told apart by the row check.
 
 </details>
 
