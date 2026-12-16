@@ -26,7 +26,7 @@ Pocket Sand will never contain telemetry. All user configuration is stored local
 </details>
 
 <details>
-<summary><strong>Bug Jar</strong>: point-and-click bug reports from any web page, for people who don't write bug reports.</summary>
+<summary><strong>Bug Jar</strong>: intuitive point-and-click bug reporting on any web page.</summary>
 
 Designed for extreme ease of use by non-technical staff who need to communicate issues in any web interface. The flow guides them through structuring a bug report, and the tool captures the relevant page information and integrates it with what they wrote.
 
