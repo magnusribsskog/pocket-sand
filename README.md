@@ -4,9 +4,9 @@ A collection of useful browser tools that are often poorly implemented or bundle
 
 Pocket Sand will never contain telemetry. All user configuration is stored locally in your browser. We deliberately avoid external libraries and keep the memory footprint of the entire suite small.
 
-## The toolbox
+## Toolbox
 
-Open a tool to read more about it.
+### Featured tools
 
 <details>
 <summary><strong>AutoClicker</strong>: clicks a button for you, and keeps track of which button it is.</summary>
@@ -27,6 +27,23 @@ Left-click the icon to pause or resume, and right-drag to move it. **Stop all** 
 **Limits.** Some sites ignore clicks made by an extension. The clicker also can't know what an unlabelled button does, so check the target and set a limit where a wrong click would matter.
 
 </details>
+
+<details>
+<summary><strong>Bug Jar</strong>: catches a bug on any web page and writes it down for whoever should fix it.</summary>
+
+Open the popup and choose **Catch a bug**. The pointer turns into a ladybird, and an outline shows what a click would pick. Click the thing that's wrong, with either mouse button. The page never gets that click, so you can catch a **Buy** button without buying anything. A card asks what the report is about and what happened, and **Add to jar** keeps it.
+
+Click empty space, or **The whole page** at the top of the page, for something that's missing rather than wrong. If something lies on top of what you meant, such as a cookie banner over a button, the card lists both and you choose.
+
+Bugs from any number of sites collect in the jar. Open **Bug Jar** in the popup to read them by site, copy them as plain text, or remove the ones you don't want. **Download all** saves every bug in the jar as one `.org` file in your Downloads folder, ready to attach to an issue or give to an AI assistant.
+
+**What goes in a report.** Your words; what you picked, by its kind and label, such as `button "Add files and more"`; whether it was disabled and what was covering it; where it was on the screen; the window size, the browser and the time; and the page address without its `?` and `#` parts. The card shows all of it before it goes in the jar. Nothing typed into the page goes in, nor hidden text, the page's code or a screenshot. Nothing is sent anywhere: the file is yours.
+
+**Limits.** The address alone can sometimes be private, such as the id of a chat, so read the file before you share it. Menus that only open on hover close when you start catching. It can't see inside a frame from another site, and names the site the frame comes from instead. The page can tell that the pointer moved while you were catching.
+
+</details>
+
+### More tools
 
 <details>
 <summary><strong>Piercer</strong>: lets you click what you can see when an invisible layer is in the way.</summary>
@@ -105,21 +122,6 @@ Open it from the popup, and the current tab's address is filled in if it has one
 The text goes directly into the code, with no redirect and no account. The code is made on your computer and works offline. It never expires, though a link inside it can.
 
 **Limits.** A QR code can only hold so much, and more text makes a denser pattern. Anyone who can scan a Wi-Fi code can read the password in it.
-
-</details>
-
-<details>
-<summary><strong>Bug Jar</strong>: catches a bug on any web page and writes it down for whoever should fix it.</summary>
-
-Open the popup and choose **Catch a bug**. The pointer turns into a ladybird, and an outline shows what a click would pick. Click the thing that's wrong, with either mouse button. The page never gets that click, so you can catch a **Buy** button without buying anything. A card asks what the report is about and what happened, and **Add to jar** keeps it.
-
-Click empty space, or **The whole page** at the top of the page, for something that's missing rather than wrong. If something lies on top of what you meant, such as a cookie banner over a button, the card lists both and you choose.
-
-Bugs from any number of sites collect in the jar. Open **Bug Jar** in the popup to read them by site, copy them as plain text, or remove the ones you don't want. **Download all** saves every bug in the jar as one `.org` file in your Downloads folder, ready to attach to an issue or give to an AI assistant.
-
-**What goes in a report.** Your words; what you picked, by its kind and label, such as `button "Add files and more"`; whether it was disabled and what was covering it; where it was on the screen; the window size, the browser and the time; and the page address without its `?` and `#` parts. The card shows all of it before it goes in the jar. Nothing typed into the page goes in, nor hidden text, the page's code or a screenshot. Nothing is sent anywhere: the file is yours.
-
-**Limits.** The address alone can sometimes be private, such as the id of a chat, so read the file before you share it. Menus that only open on hover close when you start catching. It can't see inside a frame from another site, and names the site the frame comes from instead. The page can tell that the pointer moved while you were catching.
 
 </details>
 
