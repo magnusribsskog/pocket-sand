@@ -260,6 +260,70 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
         ptClicks >= 1 && !cd.sensorBroken, `ptClicks=${ptClicks}`);
     MT.stop(cd, "harness stop");
 
+    // 4b ── Damaged comparison operators (Florence's cond-probe cases + runtime eval)
+    counter.textContent = "Score 12";
+    const fpScore12 = MT.fingerprint(counter);
+    const badConds = [
+        ["missing cond", { fp: structuredClone(fpScore12), value: "5" }],
+        ["unknown cond ('between')", { fp: structuredClone(fpScore12), cond: "between", value: "12" }],
+        ["numeric cond (7)", { fp: structuredClone(fpScore12), cond: 7, value: "12" }]
+    ];
+    for (let idx = 0; idx < badConds.length; idx++) {
+        const [label, spec] = badConds[idx];
+        const path = "/damaged-cond-" + idx;
+        const k = "mt:" + location.origin + path;
+        S[k] = [{
+            id: 12 + idx, mode: "element", fp: structuredClone(fp1), x: 180, y: 120,
+            autoStart: true, stopAfterN: 1, intervalMs: 50, stopAfterMin: 0, sensor: spec
+        }];
+        b1Clicks = 0;
+        MT._routeChange(path);
+        await wait(3600);
+        const bc = MT.clickers.get(12 + idx);
+        const autoClicks = b1Clicks;
+        MT.start(bc);
+        await wait(120);
+        assert(`damaged operator (${label}): zero clicks on auto-start and manual start, raw kept`,
+            autoClicks === 0 && b1Clicks === 0 && !!bc && bc.sensorBroken && !bc.running && bc.sad &&
+            JSON.stringify(bc.sensorRaw) === JSON.stringify(spec),
+            `auto=${autoClicks}, manual=${b1Clicks}, broken=${bc && bc.sensorBroken}, status="${bc && bc.status}"`);
+    }
+    // Runtime unknown operator rejected in evalSensor / tick too.
+    b1Clicks = 0;
+    const rtBad = MT.makeClicker({
+        mode: "element", fp: structuredClone(fp1), x: 180, y: 120,
+        intervalMs: 50, stopAfterMin: 0,
+        sensor: { fp: structuredClone(fpScore12), cond: "gte", value: "12" }
+    });
+    rtBad.sensor.cond = "between";
+    MT.start(rtBad);
+    await wait(120);
+    assert("runtime unknown operator: rejected in evaluation with zero clicks",
+        b1Clicks === 0 && !rtBad.running && rtBad.sad && /unknown operator/i.test(rtBad.status),
+        `clicks=${b1Clicks}, running=${rtBad.running}, status="${rtBad.status}"`);
+    MT.removeClicker(rtBad);
+    // 'changes' continues to work without a threshold value.
+    b1Clicks = 0;
+    const chgKey = "mt:" + location.origin + "/changes-no-threshold";
+    S[chgKey] = [{
+        id: 19, mode: "element", fp: structuredClone(fp1), x: 180, y: 120,
+        intervalMs: 50, stopAfterMin: 0,
+        sensor: { fp: structuredClone(fpScore12), cond: "changes" }
+    }];
+    MT._routeChange("/changes-no-threshold");
+    await wait(150);
+    const chg = MT.clickers.get(19);
+    MT.start(chg);
+    await wait(120);
+    const beforeChange = b1Clicks;
+    counter.textContent = "Score 13";
+    await wait(150);
+    assert("changes operator: works without threshold, fires only after change",
+        !!chg && !chg.sensorBroken && beforeChange === 0 && b1Clicks >= 1,
+        `broken=${chg && chg.sensorBroken}, before=${beforeChange}, after=${b1Clicks}`);
+    MT.stop(chg, "harness stop");
+    counter.textContent = "150";
+
     // 5 ── Skipped records preserved, IDs reserved, visible & recoverable (Sophie #2)
     const origRect = Element.prototype.getBoundingClientRect;
     let bombArmed = false;
