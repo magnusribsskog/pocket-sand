@@ -404,6 +404,7 @@
             if (c.graceTimer) { clearInterval(c.graceTimer); c.graceTimer = null; }
         }
         clickers.clear();
+        pendingByRoute.clear();
         clearTimeout(saveTimer); clearTimeout(badgeTimer);
         if (picking) exitPickMode();
         host.remove();
@@ -2788,6 +2789,7 @@
     let restoreSeq = 0, editGen = 0, restoreSlots = 0;
     let unsaved = false, storeErr = null, saveErr = null, noticeHidden = false;
     let skipped = [];   // { raw, id, slot, reason }
+    const pendingByRoute = new Map();   // routeKey → serialized local clickers awaiting read
 
     function syncNotice() {
         const showFailed = storeState === "failed";
@@ -3062,6 +3064,7 @@
             lc.color = PALETTE[(lc.id - 1) % PALETTE.length];
             clickers.set(lc.id, lc);
             rebuildWidget(lc);
+            if (lc.sensorBadge) { lc.sensorBadge.remove(); lc.sensorBadge = null; }
             syncSensorBadge(lc);
         }
         nextId = Math.max(nextId, maxId + 1);
@@ -3136,12 +3139,31 @@
         const path = forcedPath ?? location.pathname;
         if (path === currentPath) return;
         const flush = unsaved || !!saveTimer || [...clickers.values()].some(c => c.count);
-        if (flush && storeState === "ready") saveNow();   // pending edits belong to the OLD key
+        if (flush && storeState === "ready") {
+            saveNow();                   // pending edits belong to the OLD key
+        } else if (storeState !== "ready" && unsaved && clickers.size) {
+            // Leaving before this route's read completed: retain unpersisted
+            // clickers keyed to the old route so returning reconciles them,
+            // and never flush them onto the new route.
+            pendingByRoute.set(storeKey, [...clickers.values()].map(serializeClicker));
+        } else if (storeState !== "ready") {
+            pendingByRoute.delete(storeKey);
+        }
         currentPath = path;
         teardownWidgets();
         storeKey = "mt:" + location.origin + path;
         storeState = hasChrome ? "pending" : "ready";
         storeErr = null; saveErr = null; unsaved = false; noticeHidden = false;
+        const stashed = pendingByRoute.get(storeKey);
+        if (stashed && stashed.length) {
+            pendingByRoute.delete(storeKey);
+            for (const cfg of stashed) {
+                const res = restoreRecord(cfg, Infinity, false, false);
+                if (!res.ok) skipped.push(res);
+            }
+            editGen++;
+            unsaved = true;
+        }
         syncNotice();
         restore();
     }

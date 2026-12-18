@@ -540,6 +540,73 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
         Array.isArray(S[nonArrKey]) && S[nonArrKey].map(x => x.id).join(",") === "23",
         `${JSON.stringify(MT._storeState())} | ${JSON.stringify(S[nonArrKey])}`);
 
+    // 6f: pending route edits across A -> B -> A with delayed AND rejected reads (Sophie #3).
+    for (const rejectFirst of [false, true]) {
+        const tag = rejectFirst ? "rejected" : "delayed";
+        const pKeyA = "mt:" + location.origin + "/pend-" + tag + "-a";
+        const pKeyB = "mt:" + location.origin + "/pend-" + tag + "-b";
+        S[pKeyA] = [{ id: 40, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0 }];
+        delete S[pKeyB];
+        let releaseA = null, rejectA = null, holdA = true;
+        window.__getHook = (keys, data) => {
+            const snap = {};
+            for (const k of [].concat(keys)) if (data[k] !== undefined) snap[k] = data[k];
+            if (holdA && [].concat(keys).includes(pKeyA)) {
+                holdA = false;
+                return new Promise((ok, no) => { releaseA = () => ok(snap); rejectA = () => no(new Error("get failed")); });
+            }
+            return Promise.resolve(snap);
+        };
+        MT._routeChange("/pend-" + tag + "-a");
+        const created = MT.makeClicker({ id: 41, mode: "point", x: 300, y: 300, stopAfterMin: 0 });
+        MT._routeChange("/pend-" + tag + "-b");
+        await wait(60);
+        if (rejectFirst) rejectA(); else releaseA();
+        await wait(250);
+        const storedBWhileOnB = S[pKeyB];
+        MT._routeChange("/pend-" + tag + "-a");
+        await wait(300);
+        const liveBack = [...MT.clickers.keys()].sort((a, b) => a - b);
+        const storedBack = (S[pKeyA] || []).map(x => x.id).sort((a, b) => a - b);
+        assert(`pending edits A->B->A (${tag}): #${created.id} reconciled with [40] on return, B never touched`,
+            liveBack.join(",") === "40,41" && storedBack.join(",") === "40,41" &&
+            storedBWhileOnB === undefined && S[pKeyB] === undefined,
+            `live=[${liveBack}], storedA=[${storedBack}], storedB=${JSON.stringify(S[pKeyB])}`);
+        window.__getHook = null;
+    }
+
+    // 6g: if return to A ALSO fails get, pending clicker remains visible & unsaved until Retry.
+    const rKeyA = "mt:" + location.origin + "/pend-both-fail-a";
+    const rKeyB = "mt:" + location.origin + "/pend-both-fail-b";
+    S[rKeyA] = [{ id: 40, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0 }];
+    delete S[rKeyB];
+    let failA = true;
+    window.__getHook = async (keys, data) => {
+        if (failA && [].concat(keys).includes(rKeyA)) throw new Error("A offline");
+        const snap = {};
+        for (const k of [].concat(keys)) if (data[k] !== undefined) snap[k] = data[k];
+        return snap;
+    };
+    MT._routeChange("/pend-both-fail-a");
+    await wait(60);
+    MT.makeClicker({ id: 41, mode: "point", x: 300, y: 300, stopAfterMin: 0 });
+    MT._routeChange("/pend-both-fail-b");
+    await wait(60);
+    MT._routeChange("/pend-both-fail-a");
+    await wait(100);
+    assert("pending edits A->B->A (still failing): #41 stays visible, [40] untouched, unsaved surfaced",
+        [...MT.clickers.keys()].join(",") === "41" && (S[rKeyA] || []).map(x => x.id).join(",") === "40" &&
+        S[rKeyB] === undefined && MT._storeState().unsaved === true && noteEl.style.display !== "none",
+        `live=[${[...MT.clickers.keys()]}], storedA=${JSON.stringify(S[rKeyA])}, state=${JSON.stringify(MT._storeState())}`);
+    failA = false;
+    shadow.querySelector(".sn-retry").click();
+    await wait(150);
+    assert("pending edits A->B->A (still failing -> retry): reconciles [40, 41] on Retry",
+        [...MT.clickers.keys()].sort((a, b) => a - b).join(",") === "40,41" &&
+        (S[rKeyA] || []).map(x => x.id).sort((a, b) => a - b).join(",") === "40,41",
+        `live=[${[...MT.clickers.keys()]}], storedA=${JSON.stringify(S[rKeyA])}`);
+    window.__getHook = null;
+
     MT.removeAll();
     document.getElementById("result").textContent =
         (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + lines.join("\n");
