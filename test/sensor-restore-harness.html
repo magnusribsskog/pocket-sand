@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html>
+<!--
+  Pocket Sand AutoClicker — sensor re-anchor & safe-restore harness
+
+  Run:
+    CHROME=/opt/ms-playwright/chromium-1255/chrome-linux64/chrome
+    $CHROME - -headless=new - -no-sandbox - -window-size=1400,1000 \
+      - -virtual-time-budget=20000 \
+      - -dump-dom file:///path/to/checkout/test/sensor-restore-harness.html
+  (flags written with a space here because double-dash ends HTML comments)
+-->
+<head><meta charset="utf-8"><title>Pocket Sand — sensor &amp; restore regression harness</title>
+<style>
+  body { font-family: monospace; background: #111; color: #ccc; margin: 0; }
+  button { position: absolute; width: 90px; height: 30px; }
+  #counter { position: absolute; left: 400px; top: 100px; width: 80px; height: 24px; }
+  #result { white-space: pre-wrap; padding: 12px; position: absolute; top: 320px; }
+</style>
+</head>
+<body>
+
+<button id="btn-1" style="left:80px;top:80px">BUTTON 1</button>
+<button id="btn-2" style="left:80px;top:160px">BUTTON 2</button>
+<div id="point-target" style="position:absolute;left:220px;top:80px;width:80px;height:40px">POINT TARGET</div>
+<div id="counter">42</div>
+<div id="stranger-host" style="position:absolute;left:400px;top:200px">
+  <span class="beta-sensor">999</span>
+</div>
+<div id="result">RUNNING…</div>
+
+<script>
+window.chrome = {
+    storage: {
+        local: {
+            _data: {},
+            async get(keys) {
+                if (keys == null) return { ...this._data };
+                const out = {};
+                for (const k of [].concat(keys))
+                    if (this._data[k] !== undefined) out[k] = this._data[k];
+                return out;
+            },
+            async set(obj) { Object.assign(this._data, obj); },
+            async remove(key) { delete this._data[key]; }
+        },
+        onChanged: { addListener() {} }
+    },
+    runtime: {
+        id: "harness",
+        onMessage: { addListener() {} },
+        sendMessage() { return Promise.resolve(); }
+    }
+};
+
+let b1Clicks = 0, ptClicks = 0;
+document.getElementById("btn-1").addEventListener("click", () => b1Clicks++);
+document.getElementById("point-target").addEventListener("click", () => ptClicks++);
+</script>
+
+<script src="../extension/autoclicker/content.js"></script>
+
+<script>
+const lines = [];
+let pass = 0, fail = 0;
+window.addEventListener("error", (e) => {
+    document.getElementById("result").textContent =
+        `HARNESS ERROR: ${e.message} @ ${e.filename}:${e.lineno}\n\n` + lines.join("\n");
+});
+window.addEventListener("unhandledrejection", (e) => {
+    document.getElementById("result").textContent =
+        `HARNESS REJECTION: ${e.reason && e.reason.stack || e.reason}\n\n` + lines.join("\n");
+});
+function assert(name, cond, detail) {
+    lines.push(`${cond ? "PASS" : "FAIL"}  ${name}${cond || !detail ? "" : "  — " + detail}`);
+    cond ? pass++ : fail++;
+    document.getElementById("result").textContent = "IN PROGRESS…\n\n" + lines.join("\n");
+}
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+
+(async () => {
+    const MT = window.__MT;
+    const S = chrome.storage.local._data;
+    const btn1 = document.getElementById("btn-1");
+    const btn2 = document.getElementById("btn-2");
+    const counter = document.getElementById("counter");
+    const fp1 = MT.fingerprint(btn1);
+    const fp2 = MT.fingerprint(btn2);
+    const fpCounter = MT.fingerprint(counter);
+
+    // 0 ── defensive guard in agreement()
+    let agrErr = null, agrVal = null;
+    try { agrVal = MT._agreement(null, btn1); } catch (e) { agrErr = e; }
+    assert("agreement(null, el) returns 0 without throwing", !agrErr && agrVal === 0,
+        agrErr ? String(agrErr) : String(agrVal));
+
+    // 1 ── THE REPORTED REPRO: 3 clickers on a page, middle one is a point
+    // clicker watching a number. After reload (restore), all 3 must survive on
+    // the page AND in storage.
+    const reproKey = "mt:" + location.origin + "/repro-point-sensor";
+    S[reproKey] = [
+        { id: 1, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0 },
+        { id: 2, mode: "point", x: 250, y: 100, intervalMs: 50, stopAfterMin: 0,
+          sensor: { fp: structuredClone(fpCounter), cond: "gte", value: "100" } },
+        { id: 3, mode: "element", fp: structuredClone(fp2), x: 180, y: 200, intervalMs: 50, stopAfterMin: 0 }
+    ];
+    MT._routeChange("/repro-point-sensor");
+    await wait(450);
+
+    const liveIds1 = [...MT.clickers.keys()].sort((a, b) => a - b);
+    const storedIds1 = (S[reproKey] || []).map(x => x.id).sort((a, b) => a - b);
+    assert("point+sensor repro: all 3 clickers restored to the page",
+        liveIds1.join(",") === "1,2,3", `live=[${liveIds1}]`);
+    assert("point+sensor repro: all 3 clickers still in storage after debounce",
+        storedIds1.join(",") === "1,2,3", `stored=[${storedIds1}]`);
+    const c2 = MT.clickers.get(2);
+    assert("point+sensor repro: sensor badge resolved to #counter",
+        !!(c2 && c2.sensorEl === counter), `sensorEl=${c2 && c2.sensorEl && c2.sensorEl.id}`);
+    assert("point+sensor repro: point clicker still gates and clicks when opened", await (async () => {
+        if (!c2) return false;
+        ptClicks = 0;
+        MT.start(c2);
+        await wait(120);
+        const gatedOk = c2.running && c2.gated && ptClicks === 0;
+        counter.textContent = "150";
+        await wait(150);
+        const firedOk = c2.running && !c2.gated && ptClicks >= 1;
+        MT.stop(c2, "harness stop");
+        return gatedOk && firedOk;
+    })(), `ptClicks=${ptClicks}`);
+
+    // 2 ── Element clicker + sensor: restoring or healing the sensor must NOT
+    // corrupt the target clicker's baseline (ringFull), ring, or trust.
+    counter.textContent = "150";
+    const fpCounter150 = MT.fingerprint(counter);
+    const elemKey = "mt:" + location.origin + "/elem-sensor-ring";
+    S[elemKey] = [
+        { id: 10, mode: "element", fp: structuredClone(fp1), x: 180, y: 120,
+          intervalMs: 60, stopAfterMin: 0,
+          sensor: { fp: structuredClone(fpCounter150), cond: "gte", value: "100" } }
+    ];
+    MT._routeChange("/elem-sensor-ring");
+    await wait(150);
+    const ce = MT.clickers.get(10);
+    assert("elem+sensor: restoring sensor does not poison ringFull or ring",
+        !!ce && ce.ringFull === null && ce.ring === null && !ce.iconEl.classList.contains("debt"),
+        ce ? `ringFull=${ce.ringFull}, ring=${ce.ring}, debt=${ce.iconEl.classList.contains("debt")}` : "missing");
+
+    MT.start(ce);
+    await wait(150);
+    const fullAfterTarget = ce.ringFull;
+    const trustAfterTarget = ce.trust;
+    assert("elem+sensor: target sets healthy baseline and shows no debt",
+        fullAfterTarget >= 2 && ce.ring === 1 && !ce.iconEl.classList.contains("debt"),
+        `ringFull=${fullAfterTarget}, ring=${ce.ring}, debt=${ce.iconEl.classList.contains("debt")}`);
+
+    const counter2 = counter.cloneNode(true);
+    counter2.id = "counter-healed";
+    counter.replaceWith(counter2);
+    await wait(200);
+    assert("elem+sensor: sensor healed onto replacement node",
+        ce.sensor.fp.css.includes("counter-healed") && ce.heals >= 1,
+        `css=${ce.sensor.fp.css}, heals=${ce.heals}`);
+    assert("elem+sensor: sensor heal did not clobber target ring or trust",
+        ce.ring === 1 && !ce.iconEl.classList.contains("debt") && ce.trust === trustAfterTarget,
+        `ring=${ce.ring}, debt=${ce.iconEl.classList.contains("debt")}, trust=${ce.trust} vs ${trustAfterTarget}`);
+    MT.stop(ce, "harness stop");
+    counter2.replaceWith(counter);
+
+    // 3 ── Sensor identity exhaustion: tick() must stop immediately with the
+    // exhaustion reason rather than retrying 20 times and reporting "lost".
+    b1Clicks = 0;
+    const stranger = document.querySelector("#stranger-host .beta-sensor");
+    const strangerFp = MT.fingerprint(stranger);
+    const deadSensorBaseline = {
+        css: "span#long-gone-sensor", tag: "SPAN", id: "long-gone-sensor",
+        tid: null, text: "Alpha", classes: ["alpha-sensor"], cx: 10, cy: 10
+    };
+    const cs = MT.makeClicker({
+        mode: "element", fp: structuredClone(fp1), x: 180, y: 120,
+        intervalMs: 60, jitterMs: 0, stopAfterMin: 0,
+        sensor: {
+            fp: { css: "#dead-sensor", tag: "SPAN", id: null, tid: null,
+                  text: "999", classes: ["beta-sensor"], cx: strangerFp.cx, cy: strangerFp.cy },
+            fp0: deadSensorBaseline,
+            cond: "gte", value: "1"
+        }
+    });
+    const preTrust = cs.trust;
+    MT.start(cs);
+    await wait(150);
+    assert("sensor F4: exhausted sensor stops immediately, does not retry 5s",
+        cs.running === false && cs.sad === true,
+        `running=${cs.running}, sad=${cs.sad}, status="${cs.status}"`);
+    assert("sensor F4: stop reason says identity exhausted for sensor",
+        /identity exhausted/.test(cs.status) && /sensor/.test(cs.status),
+        `status="${cs.status}"`);
+    assert("sensor F4: target was never clicked on an exhausted sensor", b1Clicks === 0,
+        `b1Clicks=${b1Clicks}`);
+    assert("sensor F4: rejected sensor walk was not committed",
+        cs.sensor.fp.css === "#dead-sensor" && (cs.heals || 0) === 0,
+        `css=${cs.sensor.fp.css}, heals=${cs.heals}`);
+    assert("sensor F4: target trust was not overwritten by sensor exhaustion",
+        cs.trust === preTrust, `trust=${cs.trust} vs ${preTrust}`);
+    cs.sensor = { fp: structuredClone(fpCounter), fp0: structuredClone(fpCounter), cond: "gte", value: "100" };
+    cs.sensorEl = null;
+    counter.textContent = "150";
+    MT.start(cs);
+    await wait(120);
+    assert("sensor F4: restarting after fixing sensor works cleanly",
+        cs.running === true && b1Clicks >= 1, `running=${cs.running}, b1Clicks=${b1Clicks}, status="${cs.status}"`);
+    MT.removeClicker(cs);
+
+    document.getElementById("result").textContent =
+        (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + lines.join("\n");
+})();
+</script>
+</body>
+</html>

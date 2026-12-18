@@ -1136,7 +1136,7 @@
     // same scale refindScored uses. Unlike re-finding, this asks "is this
     // still the thing I was pointed at" of one specific element (F4).
     function agreement(fp, el, withPlace = true) {
-        if (!el || el.tagName !== fp.tag) return 0;
+        if (!fp || !el || el.tagName !== fp.tag) return 0;
         let pts = 0;
         // Same rule as re-finding: a changed item is not drift, it is a
         // different target, and nothing else about the face can make it up.
@@ -1208,11 +1208,13 @@
     // leaves position out: a resize moves an element without making it any
     // less itself.
     function setBaseline(c, el) {
-        if (c.ringFull == null && el) c.ringFull = Math.max(1, agreement(c.fp0 || c.fp, el, false));
+        const fp = c.fp0 || c.fp;
+        if (c.ringFull == null && el && fp) c.ringFull = Math.max(1, agreement(fp, el, false));
     }
     function ringOf(c, el) {
-        if (c.ringFull == null || !el) return null;
-        return Math.min(1, agreement(c.fp0 || c.fp, el, false) / c.ringFull);
+        const fp = c.fp0 || c.fp;
+        if (c.ringFull == null || !el || !fp) return null;
+        return Math.min(1, agreement(fp, el, false) / c.ringFull);
     }
 
     function refind(fp) { return refindScored(fp).el; }
@@ -1222,6 +1224,8 @@
     // the status says so. fp0 is the untouched baseline, tried when the
     // live fingerprint fails outright.
     function reanchor(c, fp, fp0, what) {
+        if (!fp) return null;
+        const isTarget = what === "target";
         let r = refindScored(fp);
         let why = r.healed ? `${r.score} facets agree` : null;
         if (!r.el && fp0 && fp0.css !== fp.css) {
@@ -1238,25 +1242,33 @@
             // from the last place we drifted to (F4).
             const trust = trustOf(c, fp0 || fp, r.el);
             if (trust < TRUST_FLOOR) {
-                c.trust = trust;
+                if (isTarget) { c.trust = trust; save(); }
                 c.exhausted = `identity exhausted — ${what} no longer resembles ` +
                               `what you picked (${trust}/${TRUST_FULL} against the original)`;
-                save();
                 return null;      // tick() stops on this, and says why
             }
-            c.trust = trust;
-            c.ring = ringOf(c, r.el);
+            if (isTarget) {
+                c.trust = trust;
+                c.ring = ringOf(c, r.el);
+            }
+            c.exhausted = null;
             Object.assign(fp, fingerprint(r.el));
             c.heals = (c.heals || 0) + 1;
             c.status = `re-anchored ${what} — fingerprint healed (${why})` +
                        (trust < TRUST_FULL ? ` · trust ${trust}/${TRUST_FULL}` : "");
             save();
         } else if (r.el) {
-            c.trust = trustOf(c, fp0 || fp, r.el);
-            // Confirmed, not healed: this is the element as it was picked,
-            // as far as anything can tell. First time seen, it sets the mark.
-            setBaseline(c, r.el);
-            c.ring = ringOf(c, r.el);
+            // Trust, baseline and drift ring belong to the click target, not
+            // to a watched sensor element: scoring a sensor against c.fp0
+            // clobbered element clickers' rings and threw on point clickers.
+            if (isTarget) {
+                c.trust = trustOf(c, fp0 || fp, r.el);
+                // Confirmed, not healed: this is the element as it was picked,
+                // as far as anything can tell. First time seen, it sets the mark.
+                setBaseline(c, r.el);
+                c.ring = ringOf(c, r.el);
+            }
+            c.exhausted = null;
         } else {
             // A saved pre-0.5.24 fingerprint cannot know whether a newly
             // labelled occupant is still the picked action. Say why the
@@ -1590,6 +1602,11 @@
         let act = true;
         if (c.sensor) {
             const s = evalSensor(c);
+            if (s.lost && c.exhausted) {
+                if (c.sensorBadge) c.sensorBadge.style.display = "none";
+                const why = c.exhausted; c.exhausted = null;
+                return stop(c, why, true);
+            }
             syncSensorBadge(c);          // watched element may have moved
             if (s.lost) {
                 // A missing sensor is a fault, not a wait: the gate cannot
@@ -1699,7 +1716,7 @@
     function startNavOnce(c, statusMsg) {
         c.lifetime = (c.lifetime || 0) + (c.count || 0);
         c.running = true; c.count = 0; c.misses = 0; c.startedAt = Date.now();
-        c.sad = false; c.gated = false;
+        c.sad = false; c.gated = false; c.exhausted = null;
         c._sensorLast = undefined;
         if (c.sensor && c.sensor.cond === "changes") evalSensor(c);
         c.status = statusMsg
@@ -1758,6 +1775,7 @@
         // seen the reason and overridden it, so the mark is spent. It will be
         // set again on the next unload if the loop is real.
         c.trapped = false;
+        c.exhausted = null;
         if (c.action === "hold") return press(c, statusMsg);
         // A click that takes the page away is not a rate — it is an event.
         if (c.navGuard) return startNavOnce(c, statusMsg);
@@ -1841,6 +1859,7 @@
         c.status = reason || "stopped";
         c.sad = sad;
         c.gated = false;
+        c.exhausted = null;
         updateIcon(c); refreshPanel(c);
         reportBadge();
     }
