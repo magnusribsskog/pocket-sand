@@ -1355,14 +1355,18 @@
         return c.sensorEl;
     }
 
-    // → {lost:true} | {pass, why, reading}. `why` is the honest waiting
-    // status, always naming what the sensor actually reads right now.
+    const SENSOR_CONDS = new Set(["gte", "lte", "eq", "changes", "contains"]);
+
+    // → {lost:true} | {invalid:true, pass:false, why} | {pass, why, reading}.
+    // `why` is the honest waiting status, always naming what the sensor reads.
     function evalSensor(c) {
+        const s = c.sensor;
+        if (!s || typeof s.cond !== "string" || !SENSOR_CONDS.has(s.cond))
+            return { pass: false, invalid: true, why: `watch condition damaged — unknown operator "${String(s && s.cond)}"` };
         const el = readSensorEl(c);
         if (!el) return { lost: true };
         const reading = sensorReading(el);
         const disp = reading.length > 24 ? reading.slice(0, 21) + "…" : reading;
-        const s = c.sensor;
         let pass = false, why = "";
         switch (s.cond) {
             case "changes":
@@ -1377,7 +1381,9 @@
                 pass = reading.toLowerCase().includes(String(s.value).toLowerCase());
                 why = `waiting — reads “${disp}”, needs “${s.value}”`;
                 break;
-            default: {  // gte / lte / eq
+            case "gte":
+            case "lte":
+            case "eq": {
                 if (String(s.value).trim() === "") { why = "sensor needs a value"; break; }
                 const rv = parseNum(reading), tv = parseNum(String(s.value));
                 const sym = { gte: "≥", lte: "≤", eq: "=" }[s.cond];
@@ -1391,7 +1397,10 @@
                          : s.cond === "lte" ? rv <= tv : rv === tv;
                     why = `waiting — reads “${disp}”, needs ${sym} ${s.value}`;
                 }
+                break;
             }
+            default:
+                return { pass: false, invalid: true, why: `watch condition damaged — unknown operator "${String(s.cond)}"` };
         }
         return { pass, why, reading };
     }
@@ -1647,6 +1656,7 @@
         let act = true;
         if (c.sensor) {
             const s = evalSensor(c);
+            if (s.invalid) return stop(c, s.why, true);
             if (s.lost && c.exhausted) {
                 if (c.sensorBadge) c.sensorBadge.style.display = "none";
                 const why = c.exhausted; c.exhausted = null;
@@ -2392,7 +2402,8 @@
     // ── Clicker lifecycle ───────────────────────────────────────────────────
     function validSensorSpec(s) {
         return !!(s && typeof s === "object" && s.fp && typeof s.fp === "object" &&
-                  typeof s.fp.tag === "string" && s.fp.tag.trim().length > 0);
+                  typeof s.fp.tag === "string" && s.fp.tag.trim().length > 0 &&
+                  typeof s.cond === "string" && SENSOR_CONDS.has(s.cond));
     }
     function idTaken(id) {
         return clickers.has(id) || skipped.some(s => s.id === id);
@@ -2465,7 +2476,7 @@
             sensor: sensorValid
                 ? { fp: cfg.sensor.fp,
                     fp0: cfg.sensor.fp0 || JSON.parse(JSON.stringify(cfg.sensor.fp)),
-                    cond: cfg.sensor.cond || "gte",
+                    cond: cfg.sensor.cond,
                     value: cfg.sensor.value ?? "" }
                 : null,
             sensorBroken,
