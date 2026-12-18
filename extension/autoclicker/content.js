@@ -338,8 +338,8 @@
         '<div class="sn-msg"></div>' +
         '<div class="sn-acts">' +
         '<button type="button" class="sn-retry">Retry</button>' +
-        '<button type="button" class="sn-discard">Discard skipped</button>' +
-        '<button type="button" class="sn-reset">Reset page storage</button>' +
+        '<button type="button" class="sn-discard">Remove saved</button>' +
+        '<button type="button" class="sn-reset">Clear saved data</button>' +
         '<button type="button" class="sn-hide" aria-label="Hide notice">×</button>' +
         '</div>';
     root.appendChild(storeNote);
@@ -2808,22 +2808,30 @@
         const parts = [];
         if (showFailed) {
             parts.push(unsaved
-                ? `Could not read saved clickers (${storeErr}) — changes on this page are not saved yet.`
-                : `Could not read saved clickers (${storeErr}) — existing saved clickers were left untouched.`);
+                ? "Pocket Sand couldn't read your saved clickers. Your changes on this page aren't saved yet."
+                : "Pocket Sand couldn't read your saved clickers. Nothing saved was changed.");
         }
         if (showCorrupt) {
             parts.push(unsaved
-                ? "Saved data for this page has an unexpected format — kept untouched; changes on this page are not saved yet."
-                : "Saved data for this page has an unexpected format — kept untouched in storage.");
+                ? "Pocket Sand found saved clicker data it doesn't recognise, so it left it alone. Your changes on this page aren't saved yet."
+                : "Pocket Sand found saved clicker data it doesn't recognise, so it left it alone.");
         }
         if (showSaveErr) {
-            parts.push(`Could not save changes (${saveErr}) — edits on this page are not saved yet.`);
+            parts.push("Pocket Sand couldn't save your changes. They're still on this page until saving works again.");
         }
         if (showSkipped) {
-            const ids = skipped.map(s => s.id != null ? "#" + s.id : "(unnumbered)").join(", ");
-            parts.push(`${skipped.length} saved clicker${skipped.length > 1 ? "s" : ""} couldn't load (${ids}) — kept in storage.`);
+            if (skipped.length === 1) {
+                const id = skipped[0].id;
+                parts.push(id != null
+                    ? `Pocket Sand couldn't load clicker #${id}. It's still saved.`
+                    : "Pocket Sand couldn't load one of your clickers. It's still saved.");
+            } else {
+                const numbered = skipped.filter(s => s.id != null).map(s => "#" + s.id);
+                const list = numbered.length === skipped.length ? ` (${numbered.join(", ")})` : "";
+                parts.push(`Pocket Sand couldn't load ${skipped.length} of your clickers${list}. They're still saved.`);
+            }
         }
-        storeNote.querySelector(".sn-msg").textContent = "⚠ " + parts.join(" ");
+        storeNote.querySelector(".sn-msg").textContent = parts.join(" ");
         storeNote.classList.toggle("err", showFailed || showCorrupt || showSaveErr);
         storeNote.querySelector(".sn-discard").style.display =
             (showSkipped && storeState === "ready") ? "" : "none";

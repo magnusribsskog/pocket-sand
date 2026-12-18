@@ -349,8 +349,10 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     assert("skipped record: no zombie widget from failed record",
         shadow.querySelectorAll(".clicker").length === 2,
         `widgets=${shadow.querySelectorAll(".clicker").length}`);
-    assert("skipped record: visible notice names skipped clicker #2",
-        noteEl && noteEl.style.display !== "none" && /#2/.test(noteEl.textContent),
+    assert("skipped record: visible notice starts with Pocket Sand and names clicker #2",
+        noteEl && noteEl.style.display !== "none" &&
+        /^Pocket Sand\b/.test(noteEl.querySelector(".sn-msg").textContent) &&
+        /#2/.test(noteEl.textContent),
         noteEl ? `${noteEl.style.display}: ${noteEl.textContent}` : "missing");
     // New clicker must not reuse reserved ID #2.
     const fresh = MT.makeClicker({ id: 2, mode: "point", x: 300, y: 300, stopAfterMin: 0 });
@@ -401,6 +403,19 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     healScore.id = "heal-score";
     Element.prototype.getBoundingClientRect = origRect;
 
+    // 5c: unnumbered skipped record uses plain English with no "(unnumbered)" artifact.
+    const unnumKey = "mt:" + location.origin + "/skip-unnumbered";
+    S[unnumKey] = [null];
+    MT._routeChange("/skip-unnumbered");
+    await wait(120);
+    const unnumMsg = noteEl.querySelector(".sn-msg").textContent;
+    assert("skipped record (unnumbered): starts with Pocket Sand in plain English without (unnumbered)",
+        noteEl.style.display !== "none" && /^Pocket Sand\b/.test(unnumMsg) &&
+        !/unnumbered/i.test(unnumMsg) && /one of your clickers/i.test(unnumMsg),
+        unnumMsg);
+    shadow.querySelector(".sn-discard").click();
+    await wait(100);
+
     // 6 ── Per-route read/write guard, reconciliation & delayed reads (Sophie #3)
     // 6a: failed storage get -> creating #10 must NOT overwrite [9]; Retry reconciles [9, 10].
     const failKey = "mt:" + location.origin + "/read-fail";
@@ -426,7 +441,9 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     assert("read fail: creating #10 and pagehide do NOT overwrite stored [9]",
         storedFail.join(",") === "9", `stored=[${storedFail}]`);
     assert("read fail: unsaved edits are surfaced in the notice",
-        MT._storeState().unsaved === true && /not saved/i.test(noteEl.textContent),
+        MT._storeState().unsaved === true &&
+        /^Pocket Sand\b/.test(noteEl.querySelector(".sn-msg").textContent) &&
+        /aren't saved|not saved/i.test(noteEl.textContent),
         `${JSON.stringify(MT._storeState())} | ${noteEl.textContent}`);
     // Storage recovers -> Retry reconciles [9, 10] and flushes both.
     failGets = false;
@@ -484,7 +501,9 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     MT.makeClicker({ id: 61, mode: "point", x: 250, y: 100, stopAfterMin: 0 });
     await wait(300);
     assert("write failure: unsaved stays true and notice surfaces save error",
-        MT._storeState().unsaved === true && noteEl.style.display !== "none" && /quota/i.test(noteEl.textContent),
+        MT._storeState().unsaved === true && noteEl.style.display !== "none" &&
+        /^Pocket Sand\b/.test(noteEl.querySelector(".sn-msg").textContent) &&
+        /couldn't save/i.test(noteEl.textContent),
         `${JSON.stringify(MT._storeState())} | ${noteEl.textContent}`);
     failSet = false;
     shadow.querySelector(".sn-retry").click();
