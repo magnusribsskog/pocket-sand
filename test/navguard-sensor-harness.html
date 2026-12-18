@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html>
+<!--
+  Pocket Sand AutoClicker — navGuard + sensor regression harness
+
+  Run:
+    CHROME=/opt/ms-playwright/chromium-1255/chrome-linux64/chrome
+    $CHROME - -headless=new - -no-sandbox - -window-size=1400,1000 \
+      - -virtual-time-budget=35000 \
+      - -dump-dom file:///path/to/checkout/test/navguard-sensor-harness.html
+  (flags written with a space here because double-dash ends HTML comments)
+
+  WHY THIS EXISTS.
+  startNavOnce() called doClick() after settling without checking c.sensor.
+  A navigation-guarded clicker (both forced navGuard:true on a button and a
+  real <a href> link) therefore clicked/navigated even when its watch
+  condition was false or its sensor element was lost.
+-->
+<head><meta charset="utf-8"><title>Pocket Sand — navGuard + sensor harness</title>
+<style>
+  body { font-family: monospace; background: #111; color: #ccc; margin: 0; }
+  button, a, #score { position: absolute; width: 120px; height: 30px; display: block; }
+  #result { white-space: pre-wrap; padding: 12px; position: absolute; top: 260px; }
+</style>
+</head>
+<body>
+
+<button id="btn" style="left:80px;top:80px">Button</button>
+<a id="real-link" href="https://elsewhere.example/gone" style="left:80px;top:140px">A real link</a>
+<div id="score" style="left:400px;top:80px">Score 12</div>
+<div id="result">RUNNING…</div>
+
+<script>
+window.chrome = {
+    storage: {
+        local: {
+            _data: {},
+            async get(keys) {
+                if (keys == null) return { ...this._data };
+                const out = {};
+                for (const k of [].concat(keys))
+                    if (this._data[k] !== undefined) out[k] = this._data[k];
+                return out;
+            },
+            async set(obj) { Object.assign(this._data, obj); },
+            async remove(key) { delete this._data[key]; }
+        },
+        onChanged: { addListener() {} }
+    },
+    runtime: {
+        id: "harness",
+        onMessage: { addListener() {} },
+        sendMessage() { return Promise.resolve(); }
+    }
+};
+
+let btnClicks = 0, linkNavs = 0;
+document.getElementById("btn").addEventListener("click", () => btnClicks++);
+document.getElementById("real-link").addEventListener("click", (e) => {
+    linkNavs++;
+    e.preventDefault();   // stay on the harness page while counting real link clicks
+});
+</script>
+
+<script src="../extension/autoclicker/content.js"></script>
+
+<script>
+const lines = [];
+let pass = 0, fail = 0;
+window.addEventListener("error", (e) => {
+    document.getElementById("result").textContent =
+        `HARNESS ERROR: ${e.message} @ ${e.filename}:${e.lineno}\n\n` + lines.join("\n");
+});
+window.addEventListener("unhandledrejection", (e) => {
+    document.getElementById("result").textContent =
+        `HARNESS REJECTION: ${e.reason && e.reason.stack || e.reason}\n\n` + lines.join("\n");
+});
+function assert(name, cond, detail) {
+    lines.push(`${cond ? "PASS" : "FAIL"}  ${name}${cond || !detail ? "" : "  — " + detail}`);
+    cond ? pass++ : fail++;
+    document.getElementById("result").textContent = "IN PROGRESS…\n\n" + lines.join("\n");
+}
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+
+(async () => {
+    const MT = window.__MT;
+    const btn = document.getElementById("btn");
+    const link = document.getElementById("real-link");
+    const score = document.getElementById("score");
+    const fpBtn = MT.fingerprint(btn);
+    const fpLink = MT.fingerprint(link);
+    const fpScore = MT.fingerprint(score);
+
+    // 1 ── Forced navGuard on a button: false watch (lte 5 when Score 12) must NOT click.
+    btnClicks = 0;
+    const cFalse = MT.makeClicker({
+        mode: "element", fp: structuredClone(fpBtn), x: 220, y: 100,
+        intervalMs: 50, stopAfterMin: 0, navGuard: true,
+        sensor: { fp: structuredClone(fpScore), cond: "lte", value: "5" }
+    });
+    MT.start(cFalse);
+    await wait(3600);   // NAV_QUIET_MS (800) + NAV_SETTLE_MS (2000) + slack
+    assert("forced navGuard + false watch (lte 5 on Score 12): zero clicks",
+        btnClicks === 0, `btnClicks=${btnClicks}`);
+    assert("forced navGuard + false watch: stopped with visible refused status",
+        !cFalse.running && /refused/i.test(cFalse.status) && /Score 12/.test(cFalse.status),
+        `running=${cFalse.running}, status="${cFalse.status}"`);
+    MT.removeClicker(cFalse);
+
+    // 2 ── Forced navGuard on a button: true watch (gte 5 when Score 12) fires ONCE, no repeat.
+    btnClicks = 0;
+    const cTrue = MT.makeClicker({
+        mode: "element", fp: structuredClone(fpBtn), x: 220, y: 100,
+        intervalMs: 50, stopAfterMin: 0, navGuard: true,
+        sensor: { fp: structuredClone(fpScore), cond: "gte", value: "5" }
+    });
+    MT.start(cTrue);
+    await wait(3600);
+    assert("forced navGuard + true watch (gte 5 on Score 12): fires exactly once",
+        btnClicks === 1 && !cTrue.running && /fired once/.test(cTrue.status),
+        `btnClicks=${btnClicks}, running=${cTrue.running}, status="${cTrue.status}"`);
+    MT.removeClicker(cTrue);
+
+    // 3 ── Forced navGuard + lost watch: zero clicks, stopped sad with reason.
+    btnClicks = 0;
+    const cLost = MT.makeClicker({
+        mode: "element", fp: structuredClone(fpBtn), x: 220, y: 100,
+        intervalMs: 50, stopAfterMin: 0, navGuard: true,
+        sensor: { fp: { css: "#missing-sensor", tag: "DIV", id: "missing-sensor", text: "nope" },
+                  cond: "gte", value: "1" }
+    });
+    MT.start(cLost);
+    await wait(3600);
+    assert("forced navGuard + lost watch: zero clicks, stopped sad with reason",
+        btnClicks === 0 && !cLost.running && cLost.sad && /sensor element lost/i.test(cLost.status),
+        `btnClicks=${btnClicks}, running=${cLost.running}, sad=${cLost.sad}, status="${cLost.status}"`);
+    MT.removeClicker(cLost);
+
+    // 4 ── Watch evaluated IMMEDIATELY before dispatch: starts true, turns false during settle.
+    btnClicks = 0;
+    score.textContent = "Score 12";
+    const cFlip = MT.makeClicker({
+        mode: "element", fp: structuredClone(fpBtn), x: 220, y: 100,
+        intervalMs: 50, stopAfterMin: 0, navGuard: true,
+        sensor: { fp: structuredClone(fpScore), cond: "gte", value: "10" }
+    });
+    MT.start(cFlip);
+    await wait(1200);   // page went quiet (800ms), now inside NAV_SETTLE_MS (2000ms)
+    score.textContent = "Score 3";
+    await wait(2400);
+    assert("navGuard evaluates immediately before dispatch: true->false during settle refuses",
+        btnClicks === 0 && !cFlip.running && /refused/i.test(cFlip.status),
+        `btnClicks=${btnClicks}, running=${cFlip.running}, status="${cFlip.status}"`);
+    MT.removeClicker(cFlip);
+    score.textContent = "Score 12";
+
+    // 5 ── Real <a href> link (placed via MT_PLACE so navGuard comes from navIntent):
+    // false watch refuses; true watch fires once and does not repeat.
+    const lr = link.getBoundingClientRect();
+    MT._setCtx(lr.left + lr.width / 2 + scrollX, lr.top + lr.height / 2 + scrollY);
+    await new Promise(res => MT.handleMessage({ type: "MT_PLACE" }, null, res));
+    const linkClicker = [...MT.clickers.values()].pop();
+    document.getElementById("pocket-sand-root").shadowRoot.querySelector(".b-close").click();
+    assert("real link: MT_PLACE sets navGuard automatically",
+        !!(linkClicker && linkClicker.nav && linkClicker.navGuard === true));
+
+    linkNavs = 0;
+    linkClicker.sensor = { fp: structuredClone(fpScore), fp0: structuredClone(fpScore), cond: "lte", value: "5" };
+    linkClicker.sensorEl = null;
+    MT.start(linkClicker);
+    await wait(3600);
+    assert("real link + false watch (lte 5 on Score 12): link NOT followed",
+        linkNavs === 0 && !linkClicker.running && /refused/i.test(linkClicker.status),
+        `linkNavs=${linkNavs}, running=${linkClicker.running}, status="${linkClicker.status}"`);
+
+    linkNavs = 0;
+    linkClicker.sensor = { fp: structuredClone(fpScore), fp0: structuredClone(fpScore), cond: "gte", value: "5" };
+    linkClicker.sensorEl = null;
+    MT.start(linkClicker);
+    await wait(3600);
+    assert("real link + true watch (gte 5 on Score 12): link followed exactly once",
+        linkNavs === 1 && !linkClicker.running && /fired once/.test(linkClicker.status),
+        `linkNavs=${linkNavs}, running=${linkClicker.running}, status="${linkClicker.status}"`);
+
+    MT.removeAll();
+    document.getElementById("result").textContent =
+        (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + lines.join("\n");
+})();
+</script>
+</body>
+</html>
