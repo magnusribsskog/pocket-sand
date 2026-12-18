@@ -3034,10 +3034,24 @@
         }, 1000);
     }
 
+    function cloneRecord(cfg) {
+        if (!cfg || typeof cfg !== "object") return cfg;
+        try {
+            if (typeof structuredClone === "function") return structuredClone(cfg);
+        } catch (_) {}
+        try {
+            return JSON.parse(JSON.stringify(cfg));
+        } catch (_) {
+            return cfg;
+        }
+    }
+
     function restoreRecord(cfg, slot, armed, allowAutoStart) {
         let c = null;
+        const prevGen = editGen, prevUnsaved = unsaved, hadTimer = !!saveTimer;
         try {
-            c = makeClicker(cfg, { persist: false, slot });
+            const copy = cloneRecord(cfg);
+            c = makeClicker(copy, { persist: false, slot });
             // The page may have loaded at another size than it was left
             // at; put the icon back on its target before anyone looks.
             follow(c);
@@ -3049,6 +3063,11 @@
                 if (c.widget) c.widget.remove();
                 if (c.sensorBadge) c.sensorBadge.remove();
                 if (clickers.get(c.id) === c) clickers.delete(c.id);
+            }
+            if (editGen > prevGen) {
+                editGen = prevGen;
+                unsaved = prevUnsaved;
+                if (!hadTimer && saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
             }
             const id = rawIdOf(cfg);
             if (id != null) nextId = Math.max(nextId, id + 1);

@@ -416,6 +416,33 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     shadow.querySelector(".sn-discard").click();
     await wait(100);
 
+    // 5d: failed restore after an in-flight sensor heal must NOT mutate the preserved raw record or trigger a write.
+    const rawHealKey = "mt:" + location.origin + "/skip-raw-unmutated";
+    const origRec = {
+        id: 58, mode: "element", fp: structuredClone(fp1), rel: { dx: 10, dy: 10 },
+        x: 180, y: 120, intervalMs: 50, stopAfterMin: 0,
+        sensor: { fp: structuredClone(fpHealScore), cond: "gte", value: "1" }
+    };
+    S[rawHealKey] = [origRec];
+    healScore.id = "heal-score-renamed";
+    let failedRestoreWrites = 0;
+    window.__setHook = async (obj, data) => { failedRestoreWrites++; Object.assign(data, obj); };
+    Element.prototype.getBoundingClientRect = function () {
+        if (this.id === "btn-1") throw new Error("follow boom");
+        return origRect.call(this);
+    };
+    MT._routeChange("/skip-raw-unmutated");
+    await wait(350);
+    Element.prototype.getBoundingClientRect = origRect;
+    window.__setHook = null;
+    healScore.id = "heal-score";
+    assert("failed restore isolation: raw sensor.fp stays unmutated and no heal write occurs",
+        !MT.clickers.has(58) && origRec.sensor.fp.id === "heal-score" &&
+        S[rawHealKey][0].sensor.fp.id === "heal-score" && failedRestoreWrites === 0,
+        `origId=${origRec.sensor.fp.id}, storedId=${S[rawHealKey][0].sensor.fp.id}, writes=${failedRestoreWrites}`);
+    shadow.querySelector(".sn-discard").click();
+    await wait(100);
+
     // 6 ── Per-route read/write guard, reconciliation & delayed reads (Sophie #3)
     // 6a: failed storage get -> creating #10 must NOT overwrite [9]; Retry reconciles [9, 10].
     const failKey = "mt:" + location.origin + "/read-fail";
