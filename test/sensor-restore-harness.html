@@ -607,6 +607,120 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
         `live=[${[...MT.clickers.keys()]}], storedA=${JSON.stringify(S[rKeyA])}`);
     window.__getHook = null;
 
+    // 6h: ready route + rejected writes -> switch A -> B -> delayed rejection settles -> return A (Sophie #17 review).
+    const wfKeyA = "mt:" + location.origin + "/wfail-a";
+    const wfKeyB = "mt:" + location.origin + "/wfail-b";
+    S[wfKeyA] = [{ id: 40, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0 }];
+    delete S[wfKeyB];
+    MT._routeChange("/wfail-a");
+    await wait(100);
+    let rejectWrites = true, deferReject = false, fireDeferredReject = null;
+    window.__setHook = (obj, data) => {
+        if (rejectWrites && deferReject) {
+            return new Promise((_, no) => { fireDeferredReject = () => no(new Error("delayed quota exceeded")); });
+        }
+        if (rejectWrites) return Promise.reject(new Error("quota exceeded"));
+        Object.assign(data, obj);
+        return Promise.resolve();
+    };
+    MT.makeClicker({ id: 41, mode: "point", x: 300, y: 300, stopAfterMin: 0 });
+    await wait(300);   // wait for initial write failure & warning
+    assert("write-fail route switch: warning shown after #41 write rejects",
+        MT._storeState().unsaved === true && noteEl.style.display !== "none",
+        JSON.stringify(MT._storeState()));
+    // Switch A -> B with a route-flush rejection that arrives AFTER teardown!
+    deferReject = true;
+    MT._routeChange("/wfail-b");
+    await wait(80);
+    if (fireDeferredReject) fireDeferredReject();
+    await wait(80);
+    assert("write-fail route switch: B stays empty and unaffected by A's delayed rejection",
+        S[wfKeyB] === undefined && MT.clickers.size === 0,
+        `storedB=${JSON.stringify(S[wfKeyB])}, liveB=${MT.clickers.size}`);
+    // Return to A while writes STILL fail -> #40 & #41 preserved live without duplicating #40, warning stays up.
+    deferReject = false;
+    MT._routeChange("/wfail-a");
+    await wait(150);
+    const liveStillFail = [...MT.clickers.keys()].sort((a, b) => a - b);
+    assert("write-fail route switch: returning while still failing keeps [40, 41] without duplicating #40",
+        liveStillFail.join(",") === "40,41" && MT._storeState().unsaved === true && noteEl.style.display !== "none",
+        `live=[${liveStillFail}], state=${JSON.stringify(MT._storeState())}`);
+    // Restore writes and click Retry -> saves [40, 41] cleanly and clears warning.
+    rejectWrites = false;
+    shadow.querySelector(".sn-retry").click();
+    await wait(150);
+    const storedAfterRetry = (S[wfKeyA] || []).map(x => x.id).sort((a, b) => a - b);
+    assert("write-fail route switch: Retry saves [40, 41] cleanly and hides warning",
+        storedAfterRetry.join(",") === "40,41" && S[wfKeyB] === undefined &&
+        MT._storeState().unsaved === false && noteEl.style.display === "none",
+        `storedA=[${storedAfterRetry}], storedB=${JSON.stringify(S[wfKeyB])}, state=${JSON.stringify(MT._storeState())}`);
+
+    // 6i: deletion during failed writes -> switch A -> B -> restore writes -> return A must NOT resurrect #40.
+    const wdKeyA = "mt:" + location.origin + "/wdel-a";
+    const wdKeyB = "mt:" + location.origin + "/wdel-b";
+    S[wdKeyA] = [{ id: 40, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0 }];
+    delete S[wdKeyB];
+    MT._routeChange("/wdel-a");
+    await wait(100);
+    const origRemove = chrome.storage.local.remove;
+    let rejectRem = true;
+    chrome.storage.local.remove = async (k) => {
+        if (rejectRem) throw new Error("remove failed");
+        delete S[k];
+    };
+    MT.removeClicker(MT.clickers.get(40));
+    await wait(300);
+    MT._routeChange("/wdel-b");
+    await wait(80);
+    rejectRem = false;
+    MT._routeChange("/wdel-a");
+    await wait(150);
+    assert("write-fail deletion across A->B->A: does not resurrect deleted #40",
+        MT.clickers.size === 0 && S[wdKeyA] === undefined && S[wdKeyB] === undefined,
+        `live=[${[...MT.clickers.keys()]}], storedA=${JSON.stringify(S[wdKeyA])}`);
+    chrome.storage.local.remove = origRemove;
+
+    // 6j: older write completion cannot clear a newer edit's unsaved state,
+    // and an older write rejection cannot clobber a newer successful save.
+    const woKey = "mt:" + location.origin + "/worder";
+    delete S[woKey];
+    MT._routeChange("/worder");
+    await wait(100);
+    let resolveSlowSet = null, rejectSlowSet = null, setCalls = 0;
+    window.__setHook = (obj, data) => {
+        setCalls++;
+        if (setCalls === 1) {
+            return new Promise(ok => { resolveSlowSet = () => { Object.assign(data, obj); ok(); }; });
+        }
+        if (setCalls === 2) {
+            return Promise.reject(new Error("second write failed"));
+        }
+        if (setCalls === 3) {
+            return new Promise((_, no) => { rejectSlowSet = () => no(new Error("stale write rejected")); });
+        }
+        Object.assign(data, obj);
+        return Promise.resolve();
+    };
+    const co = MT.makeClicker({ id: 81, mode: "point", x: 250, y: 100, stopAfterMin: 0 });
+    await wait(250);   // first write now in flight
+    co.intervalMs = 99; MT.save();
+    await wait(250);   // second write fails
+    if (resolveSlowSet) resolveSlowSet();   // older write resolves AFTER second edit failed!
+    await wait(50);
+    assert("write ordering: older write completion cannot clear a newer edit's unsaved state",
+        MT._storeState().unsaved === true && noteEl.style.display !== "none",
+        JSON.stringify(MT._storeState()));
+    co.intervalMs = 123; MT.save();
+    await wait(250);   // third write in flight (will reject later)
+    co.intervalMs = 150; MT.save();
+    await wait(250);   // fourth write succeeds
+    if (rejectSlowSet) rejectSlowSet();     // stale third write rejects AFTER fourth write succeeded!
+    await wait(50);
+    assert("write ordering: stale write rejection cannot clobber a newer successful save",
+        MT._storeState().unsaved === false && noteEl.style.display === "none",
+        JSON.stringify(MT._storeState()));
+    window.__setHook = null;
+
     MT.removeAll();
     document.getElementById("result").textContent =
         (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + lines.join("\n");

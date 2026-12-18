@@ -2789,7 +2789,10 @@
     let restoreSeq = 0, editGen = 0, restoreSlots = 0;
     let unsaved = false, storeErr = null, saveErr = null, noticeHidden = false;
     let skipped = [];   // { raw, id, slot, reason }
-    const pendingByRoute = new Map();   // routeKey → serialized local clickers awaiting read
+    let writeAttemptSeq = 0;
+    const latestAttemptByRoute = new Map(); // routeKey → latest write attemptId
+    // routeKey → { kind: "unmerged", clickers } | { kind: "snapshot", live, skipped, attemptId, err }
+    const pendingByRoute = new Map();
 
     function syncNotice() {
         const showFailed = storeState === "failed";
@@ -2843,7 +2846,20 @@
         };
     }
 
-    function writeStore() {
+    function snapshotCurrentRoute(attemptId, err) {
+        return {
+            kind: "snapshot",
+            live: [...clickers.values()].map(c => ({
+                slot: c._slot ?? Infinity,
+                cfg: serializeClicker(c)
+            })),
+            skipped: skipped.map(s => ({ ...s })),
+            attemptId,
+            err: err || null
+        };
+    }
+
+    function writeStore({ stashForRoute = false } = {}) {
         if (!hasChrome || !stillHere()) return;
         if (storeState !== "ready") {
             unsaved = true;
@@ -2851,6 +2867,11 @@
             return;
         }
         const key = storeKey, gen = editGen;
+        const attemptId = ++writeAttemptSeq;
+        latestAttemptByRoute.set(key, attemptId);
+        if (stashForRoute) {
+            pendingByRoute.set(key, snapshotCurrentRoute(attemptId, saveErr));
+        }
         const entries = [];
         for (const c of clickers.values())
             entries.push({ slot: c._slot ?? Infinity, data: serializeClicker(c) });
@@ -2858,29 +2879,37 @@
             entries.push({ slot: s.slot, data: s.raw });
         entries.sort((a, b) => a.slot - b.slot);
         const data = entries.map(e => e.data);
+        const onOk = () => {
+            const stashed = pendingByRoute.get(key);
+            if (stashed && stashed.kind === "snapshot" && stashed.attemptId === attemptId) {
+                pendingByRoute.delete(key);
+            }
+            if (storeKey === key && gen === editGen && latestAttemptByRoute.get(key) === attemptId) {
+                unsaved = false;
+                saveErr = null;
+                syncNotice();
+            }
+        };
+        const onFail = (err) => {
+            const msg = (err && err.message) || "storage write failed";
+            const stashed = pendingByRoute.get(key);
+            if (stashed && stashed.kind === "snapshot" && stashed.attemptId === attemptId) {
+                stashed.err = msg;
+            }
+            if (storeKey === key && latestAttemptByRoute.get(key) === attemptId) {
+                unsaved = true;
+                saveErr = msg;
+                noticeHidden = false;
+                syncNotice();
+            }
+        };
         try {
             const op = data.length
                 ? chrome.storage.local.set({ [key]: data })
                 : (chrome.storage.local.remove ? chrome.storage.local.remove(key) : Promise.resolve());
-            Promise.resolve(op).then(() => {
-                if (storeKey === key && gen === editGen) {
-                    unsaved = false;
-                    saveErr = null;
-                    syncNotice();
-                }
-            }, (err) => {
-                if (storeKey === key) {
-                    unsaved = true;
-                    saveErr = (err && err.message) || "storage write failed";
-                    noticeHidden = false;
-                    syncNotice();
-                }
-            });
+            Promise.resolve(op).then(onOk, onFail);
         } catch (err) {
-            unsaved = true;
-            saveErr = (err && err.message) || "storage write failed";
-            noticeHidden = false;
-            syncNotice();
+            onFail(err);
         }
     }
 
@@ -2897,11 +2926,11 @@
         saveTimer = setTimeout(() => { saveTimer = null; writeStore(); }, 200);
     }
 
-    function saveNow() {
+    function saveNow(opts) {
         if (!hasChrome) return;
         clearTimeout(saveTimer);
         saveTimer = null;
-        writeStore();
+        writeStore(opts);
     }
     // Tab close / navigation destroys the context with debounced saves still
     // queued — the last 200ms of edits would silently vanish. Flush.
@@ -3140,12 +3169,20 @@
         if (path === currentPath) return;
         const flush = unsaved || !!saveTimer || [...clickers.values()].some(c => c.count);
         if (flush && storeState === "ready") {
-            saveNow();                   // pending edits belong to the OLD key
+            // Stash the outgoing ready route's full snapshot tied to this write
+            // attempt so a rejection (even after teardown) keeps it recoverable
+            // on return, while a successful write clears the stash cleanly.
+            saveNow({ stashForRoute: true });
+        } else if (storeState === "ready") {
+            pendingByRoute.delete(storeKey);
         } else if (storeState !== "ready" && unsaved && clickers.size) {
             // Leaving before this route's read completed: retain unpersisted
             // clickers keyed to the old route so returning reconciles them,
             // and never flush them onto the new route.
-            pendingByRoute.set(storeKey, [...clickers.values()].map(serializeClicker));
+            pendingByRoute.set(storeKey, {
+                kind: "unmerged",
+                clickers: [...clickers.values()].map(serializeClicker)
+            });
         } else if (storeState !== "ready") {
             pendingByRoute.delete(storeKey);
         }
@@ -3155,9 +3192,34 @@
         storeState = hasChrome ? "pending" : "ready";
         storeErr = null; saveErr = null; unsaved = false; noticeHidden = false;
         const stashed = pendingByRoute.get(storeKey);
-        if (stashed && stashed.length) {
+        if (stashed && stashed.kind === "snapshot") {
             pendingByRoute.delete(storeKey);
-            for (const cfg of stashed) {
+            restoreSeq++;
+            storeState = "ready";
+            let maxSlot = -1;
+            for (const item of stashed.live) {
+                const slot = Number.isFinite(item.slot) ? item.slot : Infinity;
+                if (Number.isFinite(slot)) maxSlot = Math.max(maxSlot, slot);
+                const res = restoreRecord(item.cfg, slot, false, false);
+                if (!res.ok) skipped.push(res);
+            }
+            for (const s of stashed.skipped) {
+                if (Number.isFinite(s.slot)) maxSlot = Math.max(maxSlot, s.slot);
+                if (s.id != null) nextId = Math.max(nextId, s.id + 1);
+                skipped.push(s);
+            }
+            restoreSlots = maxSlot + 1;
+            editGen++;
+            unsaved = true;
+            saveErr = stashed.err || null;
+            if (skipped.length || saveErr) noticeHidden = false;
+            saveNow();
+            syncNotice();
+            return;
+        }
+        if (stashed && stashed.kind === "unmerged" && stashed.clickers.length) {
+            pendingByRoute.delete(storeKey);
+            for (const cfg of stashed.clickers) {
                 const res = restoreRecord(cfg, Infinity, false, false);
                 if (!res.ok) skipped.push(res);
             }
