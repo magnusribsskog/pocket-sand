@@ -298,7 +298,7 @@
             color: #f6f6fa; border: 1px solid #555969;
         }
         .storenote .sn-retry { background: #ffda65; color: #15171f; border-color: #ffda65; }
-        .storenote .sn-discard { color: #ff9995; border-color: #ff9995; background: none; }
+        .storenote .sn-discard, .storenote .sn-reset { color: #ff9995; border-color: #ff9995; background: none; }
         .storenote .sn-hide { margin-left: auto; color: #b3b8ca; background: none; }
     `;
     root.appendChild(style);
@@ -339,6 +339,7 @@
         '<div class="sn-acts">' +
         '<button type="button" class="sn-retry">Retry</button>' +
         '<button type="button" class="sn-discard">Discard skipped</button>' +
+        '<button type="button" class="sn-reset">Reset page storage</button>' +
         '<button type="button" class="sn-hide" aria-label="Hide notice">×</button>' +
         '</div>';
     root.appendChild(storeNote);
@@ -349,6 +350,15 @@
         skipped = [];
         syncNotice();
         save();
+    });
+    storeNote.querySelector(".sn-reset").addEventListener("click", () => {
+        if (storeState !== "corrupt") return;
+        storeState = "ready";
+        storeErr = null;
+        editGen++;
+        unsaved = true;
+        saveNow();
+        syncNotice();
     });
     storeNote.querySelector(".sn-hide").addEventListener("click", () => {
         noticeHidden = true;
@@ -2759,16 +2769,17 @@
     // active storeKey has succeeded and reconciled with any local clickers,
     // and always preserve raw records that failed during restore().
     let saveTimer = null;
-    let storeState = hasChrome ? "pending" : "ready";   // "pending" | "ready" | "failed"
+    let storeState = hasChrome ? "pending" : "ready";   // "pending" | "ready" | "failed" | "corrupt"
     let restoreSeq = 0, editGen = 0, restoreSlots = 0;
     let unsaved = false, storeErr = null, saveErr = null, noticeHidden = false;
     let skipped = [];   // { raw, id, slot, reason }
 
     function syncNotice() {
         const showFailed = storeState === "failed";
+        const showCorrupt = storeState === "corrupt";
         const showSaveErr = !!(unsaved && saveErr);
         const showSkipped = skipped.length > 0;
-        if (!showFailed && !showSaveErr && !showSkipped) {
+        if (!showFailed && !showCorrupt && !showSaveErr && !showSkipped) {
             storeNote.style.display = "none";
             noticeHidden = false;
             return;
@@ -2780,6 +2791,11 @@
                 ? `Could not read saved clickers (${storeErr}) — changes on this page are not saved yet.`
                 : `Could not read saved clickers (${storeErr}) — existing saved clickers were left untouched.`);
         }
+        if (showCorrupt) {
+            parts.push(unsaved
+                ? "Saved data for this page has an unexpected format — kept untouched; changes on this page are not saved yet."
+                : "Saved data for this page has an unexpected format — kept untouched in storage.");
+        }
         if (showSaveErr) {
             parts.push(`Could not save changes (${saveErr}) — edits on this page are not saved yet.`);
         }
@@ -2788,9 +2804,10 @@
             parts.push(`${skipped.length} saved clicker${skipped.length > 1 ? "s" : ""} couldn't load (${ids}) — kept in storage.`);
         }
         storeNote.querySelector(".sn-msg").textContent = "⚠ " + parts.join(" ");
-        storeNote.classList.toggle("err", showFailed || showSaveErr);
+        storeNote.classList.toggle("err", showFailed || showCorrupt || showSaveErr);
         storeNote.querySelector(".sn-discard").style.display =
             (showSkipped && storeState === "ready") ? "" : "none";
+        storeNote.querySelector(".sn-reset").style.display = showCorrupt ? "" : "none";
         storeNote.style.display = "block";
     }
 
@@ -2813,7 +2830,7 @@
         if (!hasChrome || !stillHere()) return;
         if (storeState !== "ready") {
             unsaved = true;
-            if (storeState === "failed") { noticeHidden = false; syncNotice(); }
+            if (storeState === "failed" || storeState === "corrupt") { noticeHidden = false; syncNotice(); }
             return;
         }
         const key = storeKey, gen = editGen;
@@ -2857,7 +2874,7 @@
         unsaved = true;
         clearTimeout(saveTimer);
         if (storeState !== "ready") {
-            if (storeState === "failed") { noticeHidden = false; syncNotice(); }
+            if (storeState === "failed" || storeState === "corrupt") { noticeHidden = false; syncNotice(); }
             return;
         }
         saveTimer = setTimeout(() => { saveTimer = null; writeStore(); }, 200);
@@ -2997,7 +3014,15 @@
             // Absent means armed: the switch has to be turned OFF explicitly,
             // so a corrupt or empty store can never silently disarm the tool.
             armed = got[ARM_KEY] !== false;
-            list = Array.isArray(got[key]) ? got[key] : [];
+            const present = Object.prototype.hasOwnProperty.call(got, key) && got[key] !== undefined;
+            if (present && !Array.isArray(got[key])) {
+                storeState = "corrupt";
+                storeErr = "unexpected data format in storage (not a list)";
+                noticeHidden = false;
+                syncNotice();
+                return;
+            }
+            list = present ? got[key] : [];
         } catch (err) {
             if (seq !== restoreSeq || storeKey !== key) return;
             storeState = "failed";
