@@ -2217,9 +2217,9 @@
         $(".r-jitter").style.display   = hold ? "none" : "";
         $(".r-nmax").style.display     = hold ? "none" : "";
         $(".r-hold").style.display     = hold ? "" : "none";
-        $(".r-sensor").style.display   = hold ? "none" : "";
+        $(".r-sensor").style.display   = (hold && !broken) ? "none" : "";
         $(".r-scond").style.display    = (hold || !sens) ? "none" : "";
-        $(".r-sread").style.display    = (hold || (!sens && !broken)) ? "none" : "";
+        $(".r-sread").style.display    = (!broken && (hold || !sens)) ? "none" : "";
         // Hold has no repeat to guard, so the offer would be meaningless —
         // but the warning itself still belongs on screen, because "this
         // element navigates" is true whatever the action is.
