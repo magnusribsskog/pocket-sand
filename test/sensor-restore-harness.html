@@ -6,7 +6,7 @@
   Run:
     CHROME=/opt/ms-playwright/chromium-1255/chrome-linux64/chrome
     $CHROME - -headless=new - -no-sandbox - -window-size=1400,1000 \
-      - -virtual-time-budget=20000 \
+      - -virtual-time-budget=30000 \
       - -dump-dom file:///path/to/checkout/test/sensor-restore-harness.html
   (flags written with a space here because double-dash ends HTML comments)
 -->
@@ -15,6 +15,8 @@
   body { font-family: monospace; background: #111; color: #ccc; margin: 0; }
   button { position: absolute; width: 90px; height: 30px; }
   #counter { position: absolute; left: 400px; top: 100px; width: 80px; height: 24px; }
+  #bomb { position: absolute; left: 400px; top: 150px; width: 80px; height: 24px; }
+  #heal-score { position: absolute; left: 400px; top: 250px; width: 120px; height: 24px; }
   #result { white-space: pre-wrap; padding: 12px; position: absolute; top: 320px; }
 </style>
 </head>
@@ -24,24 +26,32 @@
 <button id="btn-2" style="left:80px;top:160px">BUTTON 2</button>
 <div id="point-target" style="position:absolute;left:220px;top:80px;width:80px;height:40px">POINT TARGET</div>
 <div id="counter">42</div>
+<div id="bomb">7</div>
+<div id="heal-score" data-testid="heal-score-tid">Score 12</div>
 <div id="stranger-host" style="position:absolute;left:400px;top:200px">
   <span class="beta-sensor">999</span>
 </div>
 <div id="result">RUNNING…</div>
 
 <script>
+window.__getHook = null;
+window.__setHook = null;
 window.chrome = {
     storage: {
         local: {
             _data: {},
             async get(keys) {
+                if (window.__getHook) return window.__getHook(keys, this._data);
                 if (keys == null) return { ...this._data };
                 const out = {};
                 for (const k of [].concat(keys))
                     if (this._data[k] !== undefined) out[k] = this._data[k];
                 return out;
             },
-            async set(obj) { Object.assign(this._data, obj); },
+            async set(obj) {
+                if (window.__setHook) return window.__setHook(obj, this._data);
+                Object.assign(this._data, obj);
+            },
             async remove(key) { delete this._data[key]; }
         },
         onChanged: { addListener() {} }
@@ -81,12 +91,17 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
 (async () => {
     const MT = window.__MT;
     const S = chrome.storage.local._data;
+    const shadow = document.getElementById("pocket-sand-root").shadowRoot;
     const btn1 = document.getElementById("btn-1");
     const btn2 = document.getElementById("btn-2");
     const counter = document.getElementById("counter");
+    const bombEl = document.getElementById("bomb");
+    const healScore = document.getElementById("heal-score");
     const fp1 = MT.fingerprint(btn1);
     const fp2 = MT.fingerprint(btn2);
     const fpCounter = MT.fingerprint(counter);
+    const fpBomb = MT.fingerprint(bombEl);
+    const fpHealScore = MT.fingerprint(healScore);
 
     // 0 ── defensive guard in agreement()
     let agrErr = null, agrVal = null;
@@ -211,6 +226,226 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
         cs.running === true && b1Clicks >= 1, `running=${cs.running}, b1Clicks=${b1Clicks}, status="${cs.status}"`);
     MT.removeClicker(cs);
 
+    // 4 ── Damaged watch condition (Sophie #1): a supplied-but-unusable watch
+    // must NOT become permission to click, on auto-start OR manual start.
+    const dmgKey = "mt:" + location.origin + "/damaged-watch";
+    S[dmgKey] = [{
+        id: 11, mode: "point", x: 250, y: 100, autoStart: true, stopAfterN: 1,
+        intervalMs: 50, stopAfterMin: 0, sensor: { cond: "gte", value: "100" }
+    }];
+    ptClicks = 0;
+    MT._routeChange("/damaged-watch");
+    await wait(4000);   // past the 3000ms auto-start grace window
+    const cd = MT.clickers.get(11);
+    assert("damaged watch: auto-start fires zero clicks", ptClicks === 0, `ptClicks=${ptClicks}`);
+    assert("damaged watch: clicker stays stopped, sad, and explains why",
+        !!cd && !cd.running && cd.sad && !cd.graceTimer && /damaged/i.test(cd.status),
+        cd ? `running=${cd.running}, sad=${cd.sad}, status="${cd.status}"` : "missing");
+    MT.start(cd);
+    MT.startAll();
+    await wait(150);
+    assert("damaged watch: manual start and startAll also fire zero clicks",
+        ptClicks === 0 && !cd.running && cd.sad, `ptClicks=${ptClicks}, running=${cd.running}`);
+    // Right-click icon to open panel and explicitly clear the damaged watch.
+    cd.iconEl.dispatchEvent(new PointerEvent("pointerdown", { button: 2, bubbles: true, composed: true }));
+    window.dispatchEvent(new PointerEvent("pointerup", { button: 2, bubbles: true, composed: true }));
+    const spickBtn = shadow.querySelector(".p-spick");
+    assert("damaged watch: panel exposes clear action for damaged sensor",
+        /clear damaged/i.test(spickBtn.textContent), spickBtn.textContent);
+    spickBtn.click();
+    shadow.querySelector(".b-close").click();
+    MT.start(cd);
+    await wait(150);
+    assert("damaged watch: clicks only after explicit clear",
+        ptClicks >= 1 && !cd.sensorBroken, `ptClicks=${ptClicks}`);
+    MT.stop(cd, "harness stop");
+
+    // 5 ── Skipped records preserved, IDs reserved, visible & recoverable (Sophie #2)
+    const origRect = Element.prototype.getBoundingClientRect;
+    let bombArmed = false;
+    Element.prototype.getBoundingClientRect = function () {
+        if (bombArmed && this.id === "bomb") throw new Error("boom");
+        return origRect.call(this);
+    };
+
+    // 5a: temporary failure on record #2; edit #1 and save; #2 must survive and recover on Retry.
+    const skipKey = "mt:" + location.origin + "/skip-preserve";
+    S[skipKey] = [
+        { id: 1, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0 },
+        { id: 2, mode: "point", x: 250, y: 100, intervalMs: 50, stopAfterMin: 0,
+          sensor: { fp: structuredClone(fpBomb), cond: "gte", value: "1" } },
+        { id: 3, mode: "element", fp: structuredClone(fp2), x: 180, y: 200, intervalMs: 50, stopAfterMin: 0 }
+    ];
+    bombArmed = true;
+    MT._routeChange("/skip-preserve");
+    await wait(300);
+    const live5a = [...MT.clickers.keys()].sort((a, b) => a - b);
+    const noteEl = shadow.querySelector(".storenote");
+    assert("skipped record: surviving clickers restored (1, 3)", live5a.join(",") === "1,3", `live=[${live5a}]`);
+    assert("skipped record: no zombie widget from failed record",
+        shadow.querySelectorAll(".clicker").length === 2,
+        `widgets=${shadow.querySelectorAll(".clicker").length}`);
+    assert("skipped record: visible notice names skipped clicker #2",
+        noteEl && noteEl.style.display !== "none" && /#2/.test(noteEl.textContent),
+        noteEl ? `${noteEl.style.display}: ${noteEl.textContent}` : "missing");
+    // New clicker must not reuse reserved ID #2.
+    const fresh = MT.makeClicker({ id: 2, mode: "point", x: 300, y: 300, stopAfterMin: 0 });
+    assert("skipped record: reserved ID #2 is not reused by a new clicker",
+        fresh.id !== 2 && fresh.id >= 4, `fresh.id=${fresh.id}`);
+    MT.removeClicker(fresh);
+    // Edit #1 and save: storage must still contain 1, 2, 3 in order.
+    MT.clickers.get(1).intervalMs = 77;
+    MT.save();
+    await wait(350);
+    const stored5a = (S[skipKey] || []).map(x => x && x.id);
+    assert("skipped record: saving an edit preserves skipped record #2",
+        stored5a.join(",") === "1,2,3", `stored=[${stored5a}]`);
+    // Temporary fault clears; clicking Retry recovers #2 and hides the notice.
+    bombArmed = false;
+    shadow.querySelector(".sn-retry").click();
+    await wait(100);
+    const liveAfterRetry = [...MT.clickers.keys()].sort((a, b) => a - b);
+    assert("skipped record: Retry recovers #2 into live clickers",
+        liveAfterRetry.join(",") === "1,2,3", `live=[${liveAfterRetry}]`);
+    assert("skipped record: notice hides once all skipped records recover",
+        noteEl.style.display === "none", noteEl.style.display);
+
+    // 5b: autonomous heal of #55 during restore must NOT drop skipped #2 (Sophie #2b).
+    const healKey = "mt:" + location.origin + "/skip-autoheal";
+    S[healKey] = [
+        { id: 2, mode: "point", x: 250, y: 100, intervalMs: 50, stopAfterMin: 0,
+          sensor: { fp: structuredClone(fpBomb), cond: "gte", value: "1" } },
+        { id: 55, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0,
+          sensor: { fp: structuredClone(fpHealScore), cond: "gte", value: "1" } }
+    ];
+    healScore.id = "heal-score-renamed";
+    bombArmed = true;
+    MT._routeChange("/skip-autoheal");
+    await wait(450);   // past the 200ms save triggered by #55's sensor heal
+    const stored5b = (S[healKey] || []).map(x => x && x.id);
+    assert("skipped record + auto-heal: #55 healed and saved without dropping #2",
+        stored5b.join(",") === "2,55" && MT.clickers.has(55) && !MT.clickers.has(2),
+        `stored=[${stored5b}], live=[${[...MT.clickers.keys()]}]`);
+    // Explicit Discard removes #2 from storage.
+    shadow.querySelector(".sn-discard").click();
+    await wait(350);
+    const afterDiscard = (S[healKey] || []).map(x => x && x.id);
+    assert("skipped record: explicit Discard removes skipped record",
+        afterDiscard.join(",") === "55" && noteEl.style.display === "none",
+        `stored=[${afterDiscard}]`);
+    bombArmed = false;
+    healScore.id = "heal-score";
+    Element.prototype.getBoundingClientRect = origRect;
+
+    // 6 ── Per-route read/write guard, reconciliation & delayed reads (Sophie #3)
+    // 6a: failed storage get -> creating #10 must NOT overwrite [9]; Retry reconciles [9, 10].
+    const failKey = "mt:" + location.origin + "/read-fail";
+    S[failKey] = [
+        { id: 9, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0 }
+    ];
+    let failGets = true;
+    window.__getHook = async (keys, data) => {
+        if (failGets) throw new Error("storage get failed");
+        const out = {};
+        for (const k of [].concat(keys)) if (data[k] !== undefined) out[k] = data[k];
+        return out;
+    };
+    MT._routeChange("/read-fail");
+    await wait(100);
+    assert("read fail: state is failed and notice is visible",
+        MT._storeState().state === "failed" && noteEl.style.display !== "none",
+        JSON.stringify(MT._storeState()));
+    MT.makeClicker({ id: 10, mode: "element", fp: structuredClone(fp2), x: 180, y: 200, intervalMs: 50, stopAfterMin: 0 });
+    await wait(350);
+    window.dispatchEvent(new Event("pagehide"));
+    const storedFail = (S[failKey] || []).map(x => x && x.id);
+    assert("read fail: creating #10 and pagehide do NOT overwrite stored [9]",
+        storedFail.join(",") === "9", `stored=[${storedFail}]`);
+    assert("read fail: unsaved edits are surfaced in the notice",
+        MT._storeState().unsaved === true && /not saved/i.test(noteEl.textContent),
+        `${JSON.stringify(MT._storeState())} | ${noteEl.textContent}`);
+    // Storage recovers -> Retry reconciles [9, 10] and flushes both.
+    failGets = false;
+    shadow.querySelector(".sn-retry").click();
+    await wait(200);
+    const liveRec = [...MT.clickers.keys()].sort((a, b) => a - b);
+    const storedRec = (S[failKey] || []).map(x => x && x.id).sort((a, b) => a - b);
+    assert("read fail + retry: reconciles stored [9] with local [10] and saves both",
+        liveRec.join(",") === "9,10" && storedRec.join(",") === "9,10" &&
+        MT._storeState().state === "ready" && MT._storeState().unsaved === false &&
+        noteEl.style.display === "none",
+        `live=[${liveRec}], stored=[${storedRec}], state=${JSON.stringify(MT._storeState())}`);
+    window.__getHook = null;
+
+    // 6b: A -> B -> A with delayed reads; stale reads must not clobber or duplicate.
+    const keyA = "mt:" + location.origin + "/delay-a";
+    const keyB = "mt:" + location.origin + "/delay-b";
+    S[keyA] = [{ id: 41, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0 }];
+    S[keyB] = [{ id: 42, mode: "element", fp: structuredClone(fp2), x: 180, y: 200, intervalMs: 50, stopAfterMin: 0 }];
+    const held = [];
+    let holdCount = 2;   // hold first two gets (A#1 and B#1), let third (A#2) resolve immediately
+    window.__getHook = (keys, data) => {
+        const snapshot = {};
+        for (const k of [].concat(keys)) if (data[k] !== undefined) snapshot[k] = data[k];
+        if (holdCount > 0) {
+            holdCount--;
+            return new Promise(resolve => held.push(() => resolve(snapshot)));
+        }
+        return Promise.resolve(snapshot);
+    };
+    MT._routeChange("/delay-a");
+    MT._routeChange("/delay-b");
+    MT._routeChange("/delay-a");
+    await wait(100);
+    // Release stale B#1 and A#1 AFTER A#2 already finished.
+    while (held.length) held.shift()();
+    await wait(150);
+    const liveA = [...MT.clickers.keys()];
+    assert("delayed A->B->A: current route A has only [41], stale reads ignored",
+        liveA.join(",") === "41" && MT._storeState().state === "ready",
+        `live=[${liveA}], state=${JSON.stringify(MT._storeState())}`);
+    assert("delayed A->B->A: route B storage [42] was never overwritten while pending",
+        (S[keyB] || []).map(x => x.id).join(",") === "42", JSON.stringify(S[keyB]));
+    window.__getHook = null;
+
+    // 6c: rejected storage.set keeps unsaved=true and surfaces notice until retry acks.
+    const werrKey = "mt:" + location.origin + "/write-err";
+    MT._routeChange("/write-err");
+    await wait(100);
+    let failSet = true;
+    window.__setHook = async (obj, data) => {
+        if (failSet) throw new Error("quota exceeded");
+        Object.assign(data, obj);
+    };
+    MT.makeClicker({ id: 61, mode: "point", x: 250, y: 100, stopAfterMin: 0 });
+    await wait(300);
+    assert("write failure: unsaved stays true and notice surfaces save error",
+        MT._storeState().unsaved === true && noteEl.style.display !== "none" && /quota/i.test(noteEl.textContent),
+        `${JSON.stringify(MT._storeState())} | ${noteEl.textContent}`);
+    failSet = false;
+    shadow.querySelector(".sn-retry").click();
+    await wait(100);
+    assert("write failure + retry: clears unsaved once storage acknowledges write",
+        MT._storeState().unsaved === false && noteEl.style.display === "none" &&
+        (S[werrKey] || []).map(x => x.id).join(",") === "61",
+        `${JSON.stringify(MT._storeState())} | stored=${JSON.stringify(S[werrKey])}`);
+    window.__setHook = null;
+
+    // 6d: successful empty read followed by intentional last deletion removes key.
+    const emptyKey = "mt:" + location.origin + "/empty-del";
+    delete S[emptyKey];
+    MT._routeChange("/empty-del");
+    await wait(100);
+    assert("empty read: transitions to ready", MT._storeState().state === "ready");
+    const c70 = MT.makeClicker({ id: 70, mode: "point", x: 250, y: 100, stopAfterMin: 0 });
+    await wait(300);
+    assert("empty read: created clicker saved", (S[emptyKey] || []).map(x => x.id).join(",") === "70");
+    MT.removeClicker(c70);
+    await wait(300);
+    assert("empty read + intentional last deletion: removes storage key cleanly",
+        S[emptyKey] === undefined, JSON.stringify(S[emptyKey]));
+
+    MT.removeAll();
     document.getElementById("result").textContent =
         (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + lines.join("\n");
 })();
