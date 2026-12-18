@@ -1700,6 +1700,8 @@
         c.lifetime = (c.lifetime || 0) + (c.count || 0);
         c.running = true; c.count = 0; c.misses = 0; c.startedAt = Date.now();
         c.sad = false; c.gated = false;
+        c._sensorLast = undefined;
+        if (c.sensor && c.sensor.cond === "changes") evalSensor(c);
         c.status = statusMsg
             ? statusMsg + " — waiting for the page to settle"
             : "waiting for the page to settle, then one click";
@@ -1710,7 +1712,20 @@
             c.status = (why ? why + " — " : "") + "settling, then one click";
             updateIcon(c); refreshPanel(c);
             c.timer = setTimeout(() => {
-                if (!c.running) return;
+                if (!c.running || !stillHere()) return;
+                if (c.sensor) {
+                    const s = evalSensor(c);
+                    if (s.lost && c.exhausted) {
+                        if (c.sensorBadge) c.sensorBadge.style.display = "none";
+                        const why = c.exhausted; c.exhausted = null;
+                        return stop(c, `${why} — not clicked`, true);
+                    }
+                    syncSensorBadge(c);
+                    if (s.lost)
+                        return stop(c, "sensor element lost — not clicked", true);
+                    if (!s.pass)
+                        return stop(c, `navigation click refused — ${s.why}`, !!s.invalid);
+                }
                 if (doClick(c)) {
                     c.count++; c.lastClickAt = Date.now(); reportBadge();
                     return stop(c, "navigation click fired once");
