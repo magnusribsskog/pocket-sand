@@ -279,6 +279,27 @@
             border-radius: 6px; padding: 6px 14px; font-family: monospace;
             font-size: 12px; display: none; box-shadow: 0 2px 10px rgba(0,0,0,.5);
         }
+        /* Storage / restore notice: surfaces skipped clickers and unsaved
+           edits directly on the page, with explicit recovery actions. */
+        .storenote {
+            position: fixed; right: 12px; bottom: 12px; max-width: min(380px, 94vw);
+            display: none; background: #191c26; color: #f6f6fa;
+            border: 1px solid #555969; border-left: 4px solid #ffa502;
+            border-radius: 10px; padding: 9px 12px;
+            font: 12px/1.45 "Segoe UI", system-ui, sans-serif;
+            box-shadow: 0 4px 16px rgba(0,0,0,.55);
+        }
+        .storenote.err { border-left-color: #ff4757; }
+        .storenote .sn-msg { overflow-wrap: anywhere; }
+        .storenote .sn-acts { display: flex; gap: 6px; margin-top: 7px; flex-wrap: wrap; }
+        .storenote button {
+            cursor: pointer; font: 600 12px "Segoe UI", system-ui, sans-serif;
+            padding: 3px 9px; border-radius: 6px; background: #292d3b;
+            color: #f6f6fa; border: 1px solid #555969;
+        }
+        .storenote .sn-retry { background: #ffda65; color: #15171f; border-color: #ffda65; }
+        .storenote .sn-discard, .storenote .sn-reset { color: #ff9995; border-color: #ff9995; background: none; }
+        .storenote .sn-hide { margin-left: auto; color: #b3b8ca; background: none; }
     `;
     root.appendChild(style);
 
@@ -309,6 +330,40 @@
     pickHint.className = "pickhint";
     pickHint.textContent = "🖱 pick an element to auto-click — Alt: the exact element · Esc to cancel";
     root.appendChild(pickHint);
+
+    const storeNote = document.createElement("div");
+    storeNote.className = "storenote";
+    storeNote.setAttribute("role", "status");
+    storeNote.innerHTML =
+        '<div class="sn-msg"></div>' +
+        '<div class="sn-acts">' +
+        '<button type="button" class="sn-retry">Retry</button>' +
+        '<button type="button" class="sn-discard">Discard skipped</button>' +
+        '<button type="button" class="sn-reset">Reset page storage</button>' +
+        '<button type="button" class="sn-hide" aria-label="Hide notice">×</button>' +
+        '</div>';
+    root.appendChild(storeNote);
+    storeNote.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); });
+    storeNote.querySelector(".sn-retry").addEventListener("click", () => { retryStorage(); });
+    storeNote.querySelector(".sn-discard").addEventListener("click", () => {
+        if (!skipped.length || storeState !== "ready") return;
+        skipped = [];
+        syncNotice();
+        save();
+    });
+    storeNote.querySelector(".sn-reset").addEventListener("click", () => {
+        if (storeState !== "corrupt") return;
+        storeState = "ready";
+        storeErr = null;
+        editGen++;
+        unsaved = true;
+        saveNow();
+        syncNotice();
+    });
+    storeNote.querySelector(".sn-hide").addEventListener("click", () => {
+        noticeHidden = true;
+        storeNote.style.display = "none";
+    });
 
     // ── State ───────────────────────────────────────────────────────────────
     const clickers = new Map();     // id → clicker
@@ -349,6 +404,7 @@
             if (c.graceTimer) { clearInterval(c.graceTimer); c.graceTimer = null; }
         }
         clickers.clear();
+        pendingByRoute.clear();
         clearTimeout(saveTimer); clearTimeout(badgeTimer);
         if (picking) exitPickMode();
         host.remove();
@@ -1136,7 +1192,7 @@
     // same scale refindScored uses. Unlike re-finding, this asks "is this
     // still the thing I was pointed at" of one specific element (F4).
     function agreement(fp, el, withPlace = true) {
-        if (!el || el.tagName !== fp.tag) return 0;
+        if (!fp || !el || el.tagName !== fp.tag) return 0;
         let pts = 0;
         // Same rule as re-finding: a changed item is not drift, it is a
         // different target, and nothing else about the face can make it up.
@@ -1208,11 +1264,13 @@
     // leaves position out: a resize moves an element without making it any
     // less itself.
     function setBaseline(c, el) {
-        if (c.ringFull == null && el) c.ringFull = Math.max(1, agreement(c.fp0 || c.fp, el, false));
+        const fp = c.fp0 || c.fp;
+        if (c.ringFull == null && el && fp) c.ringFull = Math.max(1, agreement(fp, el, false));
     }
     function ringOf(c, el) {
-        if (c.ringFull == null || !el) return null;
-        return Math.min(1, agreement(c.fp0 || c.fp, el, false) / c.ringFull);
+        const fp = c.fp0 || c.fp;
+        if (c.ringFull == null || !el || !fp) return null;
+        return Math.min(1, agreement(fp, el, false) / c.ringFull);
     }
 
     function refind(fp) { return refindScored(fp).el; }
@@ -1222,6 +1280,8 @@
     // the status says so. fp0 is the untouched baseline, tried when the
     // live fingerprint fails outright.
     function reanchor(c, fp, fp0, what) {
+        if (!fp) return null;
+        const isTarget = what === "target";
         let r = refindScored(fp);
         let why = r.healed ? `${r.score} facets agree` : null;
         if (!r.el && fp0 && fp0.css !== fp.css) {
@@ -1238,25 +1298,33 @@
             // from the last place we drifted to (F4).
             const trust = trustOf(c, fp0 || fp, r.el);
             if (trust < TRUST_FLOOR) {
-                c.trust = trust;
+                if (isTarget) { c.trust = trust; save(); }
                 c.exhausted = `identity exhausted — ${what} no longer resembles ` +
                               `what you picked (${trust}/${TRUST_FULL} against the original)`;
-                save();
                 return null;      // tick() stops on this, and says why
             }
-            c.trust = trust;
-            c.ring = ringOf(c, r.el);
+            if (isTarget) {
+                c.trust = trust;
+                c.ring = ringOf(c, r.el);
+            }
+            c.exhausted = null;
             Object.assign(fp, fingerprint(r.el));
             c.heals = (c.heals || 0) + 1;
             c.status = `re-anchored ${what} — fingerprint healed (${why})` +
                        (trust < TRUST_FULL ? ` · trust ${trust}/${TRUST_FULL}` : "");
             save();
         } else if (r.el) {
-            c.trust = trustOf(c, fp0 || fp, r.el);
-            // Confirmed, not healed: this is the element as it was picked,
-            // as far as anything can tell. First time seen, it sets the mark.
-            setBaseline(c, r.el);
-            c.ring = ringOf(c, r.el);
+            // Trust, baseline and drift ring belong to the click target, not
+            // to a watched sensor element: scoring a sensor against c.fp0
+            // clobbered element clickers' rings and threw on point clickers.
+            if (isTarget) {
+                c.trust = trustOf(c, fp0 || fp, r.el);
+                // Confirmed, not healed: this is the element as it was picked,
+                // as far as anything can tell. First time seen, it sets the mark.
+                setBaseline(c, r.el);
+                c.ring = ringOf(c, r.el);
+            }
+            c.exhausted = null;
         } else {
             // A saved pre-0.5.24 fingerprint cannot know whether a newly
             // labelled occupant is still the picked action. Say why the
@@ -1298,14 +1366,18 @@
         return c.sensorEl;
     }
 
-    // → {lost:true} | {pass, why, reading}. `why` is the honest waiting
-    // status, always naming what the sensor actually reads right now.
+    const SENSOR_CONDS = new Set(["gte", "lte", "eq", "changes", "contains"]);
+
+    // → {lost:true} | {invalid:true, pass:false, why} | {pass, why, reading}.
+    // `why` is the honest waiting status, always naming what the sensor reads.
     function evalSensor(c) {
+        const s = c.sensor;
+        if (!s || typeof s.cond !== "string" || !SENSOR_CONDS.has(s.cond))
+            return { pass: false, invalid: true, why: `watch condition damaged — unknown operator "${String(s && s.cond)}"` };
         const el = readSensorEl(c);
         if (!el) return { lost: true };
         const reading = sensorReading(el);
         const disp = reading.length > 24 ? reading.slice(0, 21) + "…" : reading;
-        const s = c.sensor;
         let pass = false, why = "";
         switch (s.cond) {
             case "changes":
@@ -1320,7 +1392,9 @@
                 pass = reading.toLowerCase().includes(String(s.value).toLowerCase());
                 why = `waiting — reads “${disp}”, needs “${s.value}”`;
                 break;
-            default: {  // gte / lte / eq
+            case "gte":
+            case "lte":
+            case "eq": {
                 if (String(s.value).trim() === "") { why = "sensor needs a value"; break; }
                 const rv = parseNum(reading), tv = parseNum(String(s.value));
                 const sym = { gte: "≥", lte: "≤", eq: "=" }[s.cond];
@@ -1334,7 +1408,10 @@
                          : s.cond === "lte" ? rv <= tv : rv === tv;
                     why = `waiting — reads “${disp}”, needs ${sym} ${s.value}`;
                 }
+                break;
             }
+            default:
+                return { pass: false, invalid: true, why: `watch condition damaged — unknown operator "${String(s.cond)}"` };
         }
         return { pass, why, reading };
     }
@@ -1590,6 +1667,12 @@
         let act = true;
         if (c.sensor) {
             const s = evalSensor(c);
+            if (s.invalid) return stop(c, s.why, true);
+            if (s.lost && c.exhausted) {
+                if (c.sensorBadge) c.sensorBadge.style.display = "none";
+                const why = c.exhausted; c.exhausted = null;
+                return stop(c, why, true);
+            }
             syncSensorBadge(c);          // watched element may have moved
             if (s.lost) {
                 // A missing sensor is a fault, not a wait: the gate cannot
@@ -1697,9 +1780,10 @@
     // this waits, so by construction it fires after the others have had their
     // turn. That is the whole of what an ordering would have bought here.
     function startNavOnce(c, statusMsg) {
+        if (c.count) { editGen++; unsaved = true; }
         c.lifetime = (c.lifetime || 0) + (c.count || 0);
         c.running = true; c.count = 0; c.misses = 0; c.startedAt = Date.now();
-        c.sad = false; c.gated = false;
+        c.sad = false; c.gated = false; c.exhausted = null;
         c.status = statusMsg
             ? statusMsg + " — waiting for the page to settle"
             : "waiting for the page to settle, then one click";
@@ -1727,6 +1811,14 @@
     function start(c, statusMsg) {
         if (c.running) return;
         cancelGrace(c);          // an explicit start supersedes a pending one
+        // A damaged watch condition must never degrade into an ungated click:
+        // refuse to run until the user explicitly repairs or clears it.
+        if (c.sensorBroken) {
+            c.sad = true;
+            c.status = "watch condition damaged — clear or re-pick sensor before starting";
+            updateIcon(c); refreshPanel(c);
+            return;
+        }
         // CONSULTATIONS #6, the import mitigation: a fingerprint is a
         // description of something to click on YOUR screen, and an imported
         // one was written against someone else's. So the first start is spent
@@ -1742,12 +1834,14 @@
         // Starting by hand is the undo for a refused auto-start: the user has
         // seen the reason and overridden it, so the mark is spent. It will be
         // set again on the next unload if the loop is real.
-        c.trapped = false;
+        if (c.trapped) { c.trapped = false; save(); }
+        c.exhausted = null;
         if (c.action === "hold") return press(c, statusMsg);
         // A click that takes the page away is not a rate — it is an event.
         if (c.navGuard) return startNavOnce(c, statusMsg);
         // The per-run counter is retired into the lifetime tally before it
         // is zeroed, so the badge never falls backwards on a resume (F3).
+        if (c.count) { editGen++; unsaved = true; }
         c.lifetime = (c.lifetime || 0) + (c.count || 0);
         c.running = true; c.count = 0; c.misses = 0; c.startedAt = Date.now();
         c.status = statusMsg || "running";
@@ -1826,6 +1920,7 @@
         c.status = reason || "stopped";
         c.sad = sad;
         c.gated = false;
+        c.exhausted = null;
         updateIcon(c); refreshPanel(c);
         reportBadge();
     }
@@ -2102,13 +2197,14 @@
     function syncPanelRows() {
         const hold = $(".p-action").value === "hold";
         const sens = !!(panelFor && panelFor.sensor);
+        const broken = !!(panelFor && panelFor.sensorBroken);
         $(".r-interval").style.display = hold ? "none" : "";
         $(".r-jitter").style.display   = hold ? "none" : "";
         $(".r-nmax").style.display     = hold ? "none" : "";
         $(".r-hold").style.display     = hold ? "" : "none";
         $(".r-sensor").style.display   = hold ? "none" : "";
         $(".r-scond").style.display    = (hold || !sens) ? "none" : "";
-        $(".r-sread").style.display    = (hold || !sens) ? "none" : "";
+        $(".r-sread").style.display    = (hold || (!sens && !broken)) ? "none" : "";
         // Hold has no repeat to guard, so the offer would be meaningless —
         // but the warning itself still belongs on screen, because "this
         // element navigates" is true whatever the action is.
@@ -2180,12 +2276,15 @@
         aim.parentElement.style.display = c.placed ? "" : "none";
         aim.textContent = c.mode === "element" ? "📍 click the spot instead"
                                                : "🎯 bind to what is under it";
-        $(".p-spick").textContent = c.sensor ? "✕ clear sensor" : "👁 watch element…";
+        $(".p-spick").textContent = c.sensor ? "✕ clear sensor"
+            : c.sensorBroken ? "✕ clear damaged sensor" : "👁 watch element…";
         if (c.sensor) {
             const sel = readSensorEl(c);
             $(".r-sread").textContent = sel
                 ? `👁 reads: “${sensorReading(sel).slice(0, 40)}”`
                 : "👁 watched element not found";
+        } else if (c.sensorBroken) {
+            $(".r-sread").textContent = "⚠ watch condition damaged — clear it or pick a new element";
         }
         // Stable .p-toggle selector: the styling class flips between
         // .b-start/.b-stop, so it must never be used to FIND the button.
@@ -2233,9 +2332,12 @@
     $(".p-spick").addEventListener("click", () => {
         if (!panelFor) return;
         const c = panelFor;
-        if (c.sensor) {                     // ✕ clear
-            c.sensor = null; c.sensorEl = null; c.gated = false;
+        if (c.sensor || c.sensorBroken) {   // ✕ clear
+            const wasBroken = c.sensorBroken;
+            c.sensor = null; c.sensorEl = null; c.sensorBroken = false; c.sensorRaw = null;
+            c.gated = false;
             c._sensorLast = undefined;
+            if (wasBroken) { c.sad = false; c.status = "sensor cleared"; }
             syncSensorBadge(c); syncPanelRows();
             updateIcon(c); refreshPanel(c); save();
         } else {                            // 👁 pick the element to watch
@@ -2309,9 +2411,25 @@
     });
 
     // ── Clicker lifecycle ───────────────────────────────────────────────────
-    function makeClicker(cfg) {
+    function validSensorSpec(s) {
+        return !!(s && typeof s === "object" && s.fp && typeof s.fp === "object" &&
+                  typeof s.fp.tag === "string" && s.fp.tag.trim().length > 0 &&
+                  typeof s.cond === "string" && SENSOR_CONDS.has(s.cond));
+    }
+    function idTaken(id) {
+        return clickers.has(id) || skipped.some(s => s.id === id);
+    }
+    function makeClicker(cfg, { persist = true, slot = Infinity } = {}) {
+        if (!cfg || typeof cfg !== "object")
+            throw new TypeError("invalid clicker record");
+        const id = Number.isInteger(cfg.id) && cfg.id > 0 && !idTaken(cfg.id)
+            ? cfg.id : nextId++;
+        const sensorSupplied = cfg.sensor != null;
+        const sensorValid = sensorSupplied && validSensorSpec(cfg.sensor);
+        const sensorBroken = sensorSupplied && !sensorValid;
         const c = {
-            id: cfg.id || nextId++,
+            id,
+            _slot: slot,
             mode: cfg.mode,                      // "point" | "element"
             x: cfg.x, y: cfg.y,                  // page coords (icon anchor)
             // Where the icon sits relative to what carries it, so it moves
@@ -2363,24 +2481,39 @@
             held: null,
             // The second node: {fp, cond, value} or null. Runtime companions
             // (sensorEl, badge, gate state, changes-baseline) never persist.
-            sensor: cfg.sensor
+            // A supplied-but-unusable sensor must NOT become "no watch": keep
+            // the raw object, mark sensorBroken, and refuse to click until
+            // explicitly cleared or replaced.
+            sensor: sensorValid
                 ? { fp: cfg.sensor.fp,
-                    fp0: cfg.sensor.fp0 ||
-                         (cfg.sensor.fp ? JSON.parse(JSON.stringify(cfg.sensor.fp)) : null),
-                    cond: cfg.sensor.cond || "gte",
+                    fp0: cfg.sensor.fp0 || JSON.parse(JSON.stringify(cfg.sensor.fp)),
+                    cond: cfg.sensor.cond,
                     value: cfg.sensor.value ?? "" }
                 : null,
+            sensorBroken,
+            sensorRaw: sensorBroken ? cfg.sensor : null,
             sensorEl: null, sensorBadge: null, gated: false,
             running: false, count: 0, misses: 0,
-            status: "idle", sad: false,
+            status: sensorBroken
+                ? "watch condition damaged — clear or re-pick sensor before starting"
+                : "idle",
+            sad: sensorBroken,
             timer: null, widget: null, iconEl: null
         };
         nextId = Math.max(nextId, c.id + 1);
         c.color = PALETTE[(c.id - 1) % PALETTE.length];   // stable across reloads
-        clickers.set(c.id, c);
-        buildWidget(c);
-        syncSensorBadge(c);
-        save();
+        try {
+            clickers.set(c.id, c);
+            buildWidget(c);
+            syncSensorBadge(c);
+        } catch (err) {
+            if (c.widget) c.widget.remove();
+            if (c.sensorBadge) c.sensorBadge.remove();
+            if (clickers.get(c.id) === c) clickers.delete(c.id);
+            throw err;
+        }
+        if (persist) save();
+        else if (hasChrome && stillHere()) holdLife();
         return c;
     }
 
@@ -2406,9 +2539,11 @@
             intervalMs: src.intervalMs, jitterMs: src.jitterMs,
             stopAfterN: src.stopAfterN, stopAfterMin: src.stopAfterMin,
             autoStart: src.autoStart, action: src.action, holdMs: src.holdMs,
-            sensor: src.sensor ? JSON.parse(JSON.stringify(src.sensor)) : null
+            sensor: src.sensorBroken
+                ? (() => { try { return JSON.parse(JSON.stringify(src.sensorRaw)); } catch (_) { return src.sensorRaw; } })()
+                : (src.sensor ? JSON.parse(JSON.stringify(src.sensor)) : null)
         });
-        d.status = `duplicate of #${src.id}`;
+        if (!d.sensorBroken) d.status = `duplicate of #${src.id}`;
         updateIcon(d);
         return d;
     }
@@ -2430,6 +2565,11 @@
 
     function removeAll() {
         for (const c of [...clickers.values()]) removeClicker(c);
+        if (skipped.length) {
+            skipped = [];
+            syncNotice();
+            save();
+        }
         panel.style.display = "none"; panelFor = null;
     }
 
@@ -2626,9 +2766,55 @@
     }
 
     // ── Persistence: per origin+path, restored armed but NOT running ────────
+    // Write safety per route: never overwrite storage until a read for the
+    // active storeKey has succeeded and reconciled with any local clickers,
+    // and always preserve raw records that failed during restore().
     let saveTimer = null;
-    function writeStore() {
-        const data = [...clickers.values()].map(c => ({
+    let storeState = hasChrome ? "pending" : "ready";   // "pending" | "ready" | "failed" | "corrupt"
+    let restoreSeq = 0, editGen = 0, restoreSlots = 0;
+    let unsaved = false, storeErr = null, saveErr = null, noticeHidden = false;
+    let skipped = [];   // { raw, id, slot, reason }
+    const pendingByRoute = new Map();   // routeKey → serialized local clickers awaiting read
+
+    function syncNotice() {
+        const showFailed = storeState === "failed";
+        const showCorrupt = storeState === "corrupt";
+        const showSaveErr = !!(unsaved && saveErr);
+        const showSkipped = skipped.length > 0;
+        if (!showFailed && !showCorrupt && !showSaveErr && !showSkipped) {
+            storeNote.style.display = "none";
+            noticeHidden = false;
+            return;
+        }
+        if (noticeHidden) return;
+        const parts = [];
+        if (showFailed) {
+            parts.push(unsaved
+                ? `Could not read saved clickers (${storeErr}) — changes on this page are not saved yet.`
+                : `Could not read saved clickers (${storeErr}) — existing saved clickers were left untouched.`);
+        }
+        if (showCorrupt) {
+            parts.push(unsaved
+                ? "Saved data for this page has an unexpected format — kept untouched; changes on this page are not saved yet."
+                : "Saved data for this page has an unexpected format — kept untouched in storage.");
+        }
+        if (showSaveErr) {
+            parts.push(`Could not save changes (${saveErr}) — edits on this page are not saved yet.`);
+        }
+        if (showSkipped) {
+            const ids = skipped.map(s => s.id != null ? "#" + s.id : "(unnumbered)").join(", ");
+            parts.push(`${skipped.length} saved clicker${skipped.length > 1 ? "s" : ""} couldn't load (${ids}) — kept in storage.`);
+        }
+        storeNote.querySelector(".sn-msg").textContent = "⚠ " + parts.join(" ");
+        storeNote.classList.toggle("err", showFailed || showCorrupt || showSaveErr);
+        storeNote.querySelector(".sn-discard").style.display =
+            (showSkipped && storeState === "ready") ? "" : "none";
+        storeNote.querySelector(".sn-reset").style.display = showCorrupt ? "" : "none";
+        storeNote.style.display = "block";
+    }
+
+    function serializeClicker(c) {
+        return {
             id: c.id, mode: c.mode, x: c.x, y: c.y, fp: c.fp,
             rel: c.rel, pin: c.pin, placed: c.placed, preferSpot: c.preferSpot,
             fp0: c.fp0, heals: c.heals, lifetime: (c.lifetime || 0) + (c.count || 0),
@@ -2638,23 +2824,68 @@
             autoStart: c.autoStart, action: c.action, holdMs: c.holdMs,
             trapped: c.trapped, trapV: TRAP_RULE, imported: c.imported,
             nav: c.nav, navGuard: c.navGuard,
-            sensor: c.sensor
-        }));
-        if (!stillHere()) return;
-        if (data.length) chrome.storage.local.set({ [storeKey]: data });
-        else chrome.storage.local.remove(storeKey);
+            sensor: c.sensorBroken ? c.sensorRaw : c.sensor
+        };
+    }
+
+    function writeStore() {
+        if (!hasChrome || !stillHere()) return;
+        if (storeState !== "ready") {
+            unsaved = true;
+            if (storeState === "failed" || storeState === "corrupt") { noticeHidden = false; syncNotice(); }
+            return;
+        }
+        const key = storeKey, gen = editGen;
+        const entries = [];
+        for (const c of clickers.values())
+            entries.push({ slot: c._slot ?? Infinity, data: serializeClicker(c) });
+        for (const s of skipped)
+            entries.push({ slot: s.slot, data: s.raw });
+        entries.sort((a, b) => a.slot - b.slot);
+        const data = entries.map(e => e.data);
+        try {
+            const op = data.length
+                ? chrome.storage.local.set({ [key]: data })
+                : (chrome.storage.local.remove ? chrome.storage.local.remove(key) : Promise.resolve());
+            Promise.resolve(op).then(() => {
+                if (storeKey === key && gen === editGen) {
+                    unsaved = false;
+                    saveErr = null;
+                    syncNotice();
+                }
+            }, (err) => {
+                if (storeKey === key) {
+                    unsaved = true;
+                    saveErr = (err && err.message) || "storage write failed";
+                    noticeHidden = false;
+                    syncNotice();
+                }
+            });
+        } catch (err) {
+            unsaved = true;
+            saveErr = (err && err.message) || "storage write failed";
+            noticeHidden = false;
+            syncNotice();
+        }
     }
 
     function save() {
         if (!hasChrome || !stillHere()) return;
         if (clickers.size) holdLife();
+        editGen++;
+        unsaved = true;
         clearTimeout(saveTimer);
-        saveTimer = setTimeout(writeStore, 200);
+        if (storeState !== "ready") {
+            if (storeState === "failed" || storeState === "corrupt") { noticeHidden = false; syncNotice(); }
+            return;
+        }
+        saveTimer = setTimeout(() => { saveTimer = null; writeStore(); }, 200);
     }
 
     function saveNow() {
         if (!hasChrome) return;
         clearTimeout(saveTimer);
+        saveTimer = null;
         writeStore();
     }
     // Tab close / navigation destroys the context with debounced saves still
@@ -2686,67 +2917,175 @@
         navigation.addEventListener("navigate", () => { pageNavAt = Date.now(); });
     window.addEventListener("pagehide", () => {
         const led = self.navigation ? pageNavAt : Date.now();
+        let flush = unsaved || !!saveTimer;
         for (const c of clickers.values()) {
+            if (c.count) flush = true;
             if (!c.running || !c.autoStart || !c.lastClickAt || !led) continue;
             // A link click navigates DURING our click, before lastClickAt is
             // stamped, so the page can lead by a few ms.
             const gap = led - c.lastClickAt;
-            if (gap > -100 && gap < NAV_ATTRIBUTION_MS) c.trapped = true;
+            if (gap > -100 && gap < NAV_ATTRIBUTION_MS) { c.trapped = true; flush = true; }
         }
-        saveNow();
+        if (flush && storeState === "ready") saveNow();
     });
+
+    function rawIdOf(cfg) {
+        try {
+            return cfg && typeof cfg === "object" && Number.isInteger(cfg.id) && cfg.id > 0
+                ? cfg.id : null;
+        } catch (_) { return null; }
+    }
+
+    function applyAutoStart(c, armed) {
+        // Opt-in only, and the safety valve still applies: restarting
+        // on load is not immortality. The status says what happened.
+        if (!c.autoStart) return;
+        if (c.sensorBroken) {
+            c.sad = true;
+            c.status = "auto-start refused — watch condition damaged; clear or re-pick sensor";
+            updateIcon(c);
+            return;
+        }
+        if (!armed) {
+            c.status = "auto-start held — disarmed from the toolbar popup";
+            updateIcon(c);
+            return;
+        }
+        if (c.trapped) {
+            // Refused, not silently skipped, and NOT sad: nothing is
+            // broken. The clicker is fine and the page is reachable
+            // precisely because this fired.
+            c.status = "auto-start refused — this clicker navigated " +
+                       "away from this page last time. Start it by " +
+                       "hand if that was intended.";
+            updateIcon(c);
+            return;
+        }
+        // The grace window. An auto-start that fires at document_idle
+        // is faster than a hand every time; three seconds is nothing
+        // to an idle game and is the difference between a trap and an
+        // annoyance. The countdown is shown, because a clicker that
+        // sits doing nothing for three seconds with no explanation is
+        // the silent fallback this file's header forbids.
+        let left = Math.round(AUTOSTART_GRACE_MS / 1000);
+        c.status = `auto-starting in ${left}s — click the icon to hold`;
+        updateIcon(c);
+        c.graceTimer = setInterval(() => {
+            if (--left > 0) {
+                c.status = `auto-starting in ${left}s — click the icon to hold`;
+                updateIcon(c);
+                return;
+            }
+            clearInterval(c.graceTimer); c.graceTimer = null;
+            c.awaitingPage = true;       // see LOAD_PATIENCE_MS
+            start(c, "auto-started on page load");
+        }, 1000);
+    }
+
+    function restoreRecord(cfg, slot, armed, allowAutoStart) {
+        let c = null;
+        try {
+            c = makeClicker(cfg, { persist: false, slot });
+            // The page may have loaded at another size than it was left
+            // at; put the icon back on its target before anyone looks.
+            follow(c);
+            if (allowAutoStart) applyAutoStart(c, armed);
+            return { ok: true, c };
+        } catch (err) {
+            if (c) {
+                if (c.graceTimer) { clearInterval(c.graceTimer); c.graceTimer = null; }
+                if (c.widget) c.widget.remove();
+                if (c.sensorBadge) c.sensorBadge.remove();
+                if (clickers.get(c.id) === c) clickers.delete(c.id);
+            }
+            const id = rawIdOf(cfg);
+            if (id != null) nextId = Math.max(nextId, id + 1);
+            console.warn("[Pocket Sand] skipped clicker on restore (kept in storage):", err);
+            return { ok: false, raw: cfg, id, slot, reason: (err && err.message) || String(err) };
+        }
+    }
 
     async function restore() {
         if (!hasChrome) return;
+        const seq = ++restoreSeq, key = storeKey;
+        if (storeState !== "ready") storeState = "pending";
+        let armed, list;
         try {
-            const got = await chrome.storage.local.get([storeKey, ARM_KEY]);
+            const got = await chrome.storage.local.get([key, ARM_KEY]);
+            if (seq !== restoreSeq || storeKey !== key) return;
             // Absent means armed: the switch has to be turned OFF explicitly,
             // so a corrupt or empty store can never silently disarm the tool.
-            const armed = got[ARM_KEY] !== false;
-            for (const cfg of got[storeKey] || []) {
-                const c = makeClicker(cfg);
-                // The page may have loaded at another size than it was left
-                // at; put the icon back on its target before anyone looks.
-                follow(c);
-                // Opt-in only, and the safety valve still applies: restarting
-                // on load is not immortality. The status says what happened.
-                if (!c.autoStart) continue;
-                if (!armed) {
-                    c.status = "auto-start held — disarmed from the toolbar popup";
-                    updateIcon(c);
-                    continue;
-                }
-                if (c.trapped) {
-                    // Refused, not silently skipped, and NOT sad: nothing is
-                    // broken. The clicker is fine and the page is reachable
-                    // precisely because this fired.
-                    c.status = "auto-start refused — this clicker navigated " +
-                               "away from this page last time. Start it by " +
-                               "hand if that was intended.";
-                    updateIcon(c);
-                    continue;
-                }
-                // The grace window. An auto-start that fires at document_idle
-                // is faster than a hand every time; three seconds is nothing
-                // to an idle game and is the difference between a trap and an
-                // annoyance. The countdown is shown, because a clicker that
-                // sits doing nothing for three seconds with no explanation is
-                // the silent fallback this file's header forbids.
-                let left = Math.round(AUTOSTART_GRACE_MS / 1000);
-                c.status = `auto-starting in ${left}s — click the icon to hold`;
-                updateIcon(c);
-                c.graceTimer = setInterval(() => {
-                    if (--left > 0) {
-                        c.status = `auto-starting in ${left}s — click the icon to hold`;
-                        updateIcon(c);
-                        return;
-                    }
-                    clearInterval(c.graceTimer); c.graceTimer = null;
-                    c.awaitingPage = true;       // see LOAD_PATIENCE_MS
-                    start(c, "auto-started on page load");
-                }, 1000);
+            armed = got[ARM_KEY] !== false;
+            const present = Object.prototype.hasOwnProperty.call(got, key) && got[key] !== undefined;
+            if (present && !Array.isArray(got[key])) {
+                storeState = "corrupt";
+                storeErr = "unexpected data format in storage (not a list)";
+                noticeHidden = false;
+                syncNotice();
+                return;
             }
-        } catch (_) { /* storage unavailable — start empty, icons still work */ }
+            list = present ? got[key] : [];
+        } catch (err) {
+            if (seq !== restoreSeq || storeKey !== key) return;
+            storeState = "failed";
+            storeErr = (err && err.message) || "storage unavailable";
+            noticeHidden = false;
+            syncNotice();
+            return;
+        }
+        // Reconcile any local clickers created while storage was pending/failed:
+        // preserve stored IDs and move colliding local clickers to fresh IDs.
+        const storedIds = new Set();
+        let maxId = nextId - 1;
+        for (const cfg of list) {
+            const rid = rawIdOf(cfg);
+            if (rid != null) { storedIds.add(rid); maxId = Math.max(maxId, rid); }
+        }
+        for (const lc of [...clickers.values()]) maxId = Math.max(maxId, lc.id);
+        for (const lc of [...clickers.values()]) {
+            if (!storedIds.has(lc.id)) continue;
+            clickers.delete(lc.id);
+            lc.id = ++maxId;
+            lc.color = PALETTE[(lc.id - 1) % PALETTE.length];
+            clickers.set(lc.id, lc);
+            rebuildWidget(lc);
+            if (lc.sensorBadge) { lc.sensorBadge.remove(); lc.sensorBadge = null; }
+            syncSensorBadge(lc);
+        }
+        nextId = Math.max(nextId, maxId + 1);
+
+        // Isolate every record: one failing clicker must never abort later ones
+        // or drop itself from storage.
+        for (const cfg of list) {
+            const res = restoreRecord(cfg, restoreSlots++, armed, true);
+            if (!res.ok) {
+                skipped.push(res);
+                noticeHidden = false;
+            }
+        }
+        storeState = "ready";
+        storeErr = null;
+        if (unsaved || saveTimer) saveNow();
+        syncNotice();
+    }
+
+    async function retryStorage() {
+        noticeHidden = false;
+        if (storeState !== "ready") return restore();
+        if (skipped.length) {
+            const pending = skipped;
+            skipped = [];
+            for (const s of pending) {
+                const res = restoreRecord(s.raw, s.slot, false, false);
+                if (!res.ok) skipped.push(res);
+                else if (res.c && !res.c.sensorBroken) {
+                    res.c.status = "recovered after retry";
+                    updateIcon(res.c);
+                }
+            }
+        }
+        if (unsaved || saveErr) saveNow();
+        syncNotice();
     }
 
     // Cancelling the grace is the same gesture as pausing a running clicker,
@@ -2775,6 +3114,8 @@
             if (c.sensorBadge) c.sensorBadge.remove();
             clickers.delete(c.id);
         }
+        clearTimeout(saveTimer); saveTimer = null;
+        skipped = []; restoreSlots = 0;
         panel.style.display = "none"; panelFor = null;
         reportBadge();      // the new route starts its count from zero
     }
@@ -2782,10 +3123,33 @@
     function onRouteChange(forcedPath) {
         const path = forcedPath ?? location.pathname;
         if (path === currentPath) return;
-        saveNow();                       // pending edits belong to the OLD key
+        const flush = unsaved || !!saveTimer || [...clickers.values()].some(c => c.count);
+        if (flush && storeState === "ready") {
+            saveNow();                   // pending edits belong to the OLD key
+        } else if (storeState !== "ready" && unsaved && clickers.size) {
+            // Leaving before this route's read completed: retain unpersisted
+            // clickers keyed to the old route so returning reconciles them,
+            // and never flush them onto the new route.
+            pendingByRoute.set(storeKey, [...clickers.values()].map(serializeClicker));
+        } else if (storeState !== "ready") {
+            pendingByRoute.delete(storeKey);
+        }
         currentPath = path;
         teardownWidgets();
         storeKey = "mt:" + location.origin + path;
+        storeState = hasChrome ? "pending" : "ready";
+        storeErr = null; saveErr = null; unsaved = false; noticeHidden = false;
+        const stashed = pendingByRoute.get(storeKey);
+        if (stashed && stashed.length) {
+            pendingByRoute.delete(storeKey);
+            for (const cfg of stashed) {
+                const res = restoreRecord(cfg, Infinity, false, false);
+                if (!res.ok) skipped.push(res);
+            }
+            editGen++;
+            unsaved = true;
+        }
+        syncNotice();
         restore();
     }
 
@@ -2876,6 +3240,9 @@
         _reaimAfterDrag: reaimAfterDrag,
         _describeSurface: describeSurface,
         _syncSensorBadge: syncSensorBadge,
+        _retryStorage: retryStorage,
+        _storeState: () => ({ state: storeState, unsaved, skipped: skipped.length,
+                              err: storeErr, saveErr }),
         get picking() { return picking; }
     };
 })();
