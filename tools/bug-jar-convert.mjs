@@ -10,10 +10,15 @@
  * Node's own modules only, and nothing is sent anywhere. The parser and the
  * formatters are exported, for tests and for other tools.
  *
- * The .org file is a living document: people change states, rewrite notes and
- * add things. So the words come from the Org text, and the exact data comes
- * from the JSON block. A file this cannot read properly is an error that names
- * the line, never an empty result.
+ * The .org file is a living document: people change states, rewrite notes, move
+ * entries and add things. So:
+ *   - A heading of any depth starts a section, and a section's drawer and
+ *     blocks belong to it alone. A finding is found by what it holds, at
+ *     whatever depth it has been moved to.
+ *   - The words come from the quote and the exact data from the JSON, each
+ *     known by its #+NAME. Two candidates is an error, never a guess.
+ *   - What is left out is a warning. What can't be read properly is an error
+ *     that names the line, never an empty result.
  *
  * Designed by Gemini with Magnus Ribsskog.
  */
@@ -43,149 +48,227 @@ function readFormat(value) {
     return n;
 }
 
+// As report-org.js does it, to compare what it wrote with what is there now.
+function oneLine(text, max) {
+    const s = String(text ?? '').replace(/\s+/g, ' ').trim();
+    return s.length > max ? s.slice(0, max) + '…' : s;
+}
+
+// One section's lines, as its property drawer, its blocks, and where anything else starts.
+function readBody(body) {
+    const found = { properties: null, blocks: [], extra: null };
+    let name = null;
+    for (let i = 0; i < body.length; i++) {
+        const { text, line } = body[i];
+        const until = end => body.findIndex((l, j) => j > i && end.test(l.text));
+        const named = name;
+        name = null;
+
+        const drawer = text.match(/^\s*:([\w-]+):\s*$/);
+        if (drawer) {
+            const ours = /^properties$/i.test(drawer[1]);
+            const end = until(/^\s*:END:\s*$/i);
+            if (end < 0 && ours) throw new Error(`line ${line}: this property drawer is never closed.`);
+            if (end >= 0) {
+                if (ours) {
+                    if (found.properties) throw new Error(`line ${line}: a second property drawer under one heading. Two entries seem to have run together.`);
+                    found.properties = {};
+                    for (const l of body.slice(i + 1, end)) {
+                        const m = l.text.match(/^\s*:([^\s:]+):\s*(.*)$/);
+                        if (m) found.properties[m[1].toUpperCase()] = m[2].trim();
+                    }
+                }
+                i = end;
+                continue;
+            }
+        }
+        const label = text.match(/^\s*#\+NAME:\s*(\S+)\s*$/i);
+        if (label) { name = label[1]; continue; }
+        const begin = text.match(/^(\s*)#\+begin_(\S+)(.*)$/i);
+        if (begin) {
+            const type = begin[2].toLowerCase();
+            const end = until(new RegExp(`^\\s*#\\+end_${type.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i'));
+            if (end < 0) throw new Error(`line ${line}: this ${type} block is never closed.`);
+            found.blocks.push({
+                type: type === 'src' && /^\s+json\b/i.test(begin[3]) ? 'json' : type,
+                name: named, line,
+                text: body.slice(i + 1, end).map(l => unguard(l.text, begin[1])).join('\n'),
+            });
+            i = end;
+            continue;
+        }
+        if (text.trim() && !/^\s*(CLOSED|DEADLINE|SCHEDULED):/.test(text)) found.extra ??= line;
+    }
+    return found;
+}
+
+// Bug Jar's own quote or JSON in a section: by name, or in a file from before the names, the only one there is.
+function pick(section, kind, type, formatVersion) {
+    const own = section.blocks.filter(b => b.name && b.name.toLowerCase().startsWith(`bug-jar-${kind}-`));
+    const at = list => list.map(b => b.line).join(' and ');
+    if (own.length > 1) throw new Error(`line ${section.line}: "${section.summary}" has ${own.length} blocks named bug-jar-${kind} (lines ${at(own)}). Keep one.`);
+    if (own.length) {
+        if (own[0].type !== type) throw new Error(`line ${own[0].line}: the block named ${own[0].name} should be a ${type} block.`);
+        return own[0];
+    }
+    const others = section.blocks.filter(b => !b.name && b.type === type);
+    if (!others.length) return null;
+    if (formatVersion === 0 && others.length === 1) return others[0];
+    throw new Error(`line ${section.line}: can't tell which ${type} block in "${section.summary}" is Bug Jar's (line ${at(others)}). `
+        + `Put  #+NAME: bug-jar-${kind}-${section.properties?.ID || '<ID>'}  on the line above the right one.`);
+}
+
+function readData(block, summary) {
+    const bad = why => new Error(`line ${block.line}: the JSON in "${summary}" ${why}`);
+    let d;
+    try { d = JSON.parse(block.text); } catch (err) { throw bad(`can't be read: ${err.message}`); }
+    const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+    const numbers = (x, n) => Array.isArray(x) && x.length === n && x.every(Number.isFinite);
+    const text = x => x == null || typeof x === 'string';
+    const element = x => object(x) && typeof x.role === 'string' && text(x.name) && text(x.tag);
+    if (!object(d) || typeof d.url !== 'string'
+        || !(d.target === null || (element(d.target) && text(d.target.dom) && text(d.target.frame) && (d.target.box == null || numbers(d.target.box, 4))))
+        || !Array.isArray(d.coveredBy) || !d.coveredBy.every(element)
+        || !(d.viewport === null || numbers(d.viewport, 2))
+        || ![d.id, d.kind, d.found, d.browser, d.version].every(text)) throw bad("isn't a Bug Jar finding.");
+    return d;
+}
+
 /**
  * Read a Bug Jar .org file.
- * Returns { formatVersion, title, meta, findings, warnings }.
+ * Returns { formatVersion, title, meta, findings, warnings }. A finding with
+ * handWritten: true is an entry somebody typed in themselves.
  */
 export function parseBugJarOrg(text) {
     const lines = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
     const meta = {};
     const states = new Set(STATES);
+    const sections = [];
+    for (const [i, line] of lines.entries()) {
+        const heading = line.match(/^(\*+) +(.*)$/);
+        if (heading) { sections.push({ line: i + 1, level: heading[1].length, title: heading[2].trim(), body: [] }); continue; }
+        if (sections.length) { sections.at(-1).body.push({ text: line, line: i + 1 }); continue; }
+        const kw = line.match(/^#\+([A-Za-z0-9_-]+):\s*(.*)$/);
+        if (!kw) continue;
+        const key = kw[1].toUpperCase();
+        meta[key] = kw[2].trim();
+        // States the file declares for itself, such as  #+TODO: TODO NEXT(n) | DONE(d)
+        if (/^(SEQ_|TYP_)?TODO$/.test(key)) {
+            for (const word of meta[key].split(/\s+/)) if (word && word !== '|') states.add(word.replace(/\(.*\)$/, ''));
+        }
+    }
+    const formatVersion = readFormat(meta.BUG_JAR_FORMAT);   // before reading anything it might have changed
+
+    for (const s of sections) {
+        const [first] = s.title.split(/\s/, 1);
+        s.state = states.has(first) ? first : null;
+        s.summary = s.state ? s.title.slice(first.length).trim() : s.title;
+        Object.assign(s, readBody(s.body));
+        s.ours = s.blocks.some(b => /^bug-jar-(note|data)-/i.test(b.name || ''))
+            || ['ID', 'FOUND', 'URL', 'KIND', 'DOM'].every(k => k in (s.properties || {}));
+    }
+
     const findings = [];
     const warnings = [];
+    const seen = new Map();
+    const above = [];   // the headings over this one
+    sections.forEach((s, i) => {
+        while (above.length && above.at(-1).level >= s.level) above.pop();
+        const [host = null, route = null] = above.filter(a => !a.ours).map(a => a.title);
+        above.push(s);
+        const warn = (line, what) => warnings.push(`line ${line}: ${what}`);
 
-    let host = null;
-    let route = null;
-    let current = null;
-    let open = null;   // the drawer or block being read: { name, end, indent, line, buf }
-
-    function finish() {
-        if (!current) return;
-        const { properties, line } = current;
-        if (!current.data) warnings.push(`line ${line}: "${current.summary}" has no data block, so only its Org text was read.`);
-        const data = current.data || {};
-        const prop = key => (properties[key] && properties[key] !== '-' ? properties[key] : null);
-
-        // Headings are cut at 120 characters and the :URL: property at 500; the JSON's address is whole.
-        const url = data.url ?? prop('URL');
-        let where = { host: current.host, route: current.route };
-        try {
-            const u = new URL(url);
-            where = { host: u.hostname || '(local file)', route: u.pathname || '/' };
-        } catch { /* no usable address: keep the headings */ }
-
-        findings.push({
-            id: data.id ?? prop('ID'),
-            state: current.state,
-            summary: current.summary,
-            ...where,
-            url,
-            kind: data.kind ?? prop('KIND'),
-            found: data.found ?? prop('FOUND'),   // ISO time, or before format 1 only local time to the minute
-            browser: data.browser ?? prop('BROWSER'),
-            version: data.version ?? prop('VERSION'),
-            note: current.note === null || current.note === '(nothing written)' ? '' : current.note,
-            target: data.target ?? null,
-            coveredBy: Array.isArray(data.coveredBy) ? data.coveredBy : [],
-            viewport: Array.isArray(data.viewport) ? data.viewport : null,
-            properties,
-        });
-        current = null;
-    }
-
-    function close(lineNo) {
-        if (open.name === 'quote') current.note = open.buf.join('\n');
-        if (open.name === 'json') {
-            let data;
-            try {
-                data = JSON.parse(open.buf.join('\n'));
-            } catch (err) {
-                throw new Error(`line ${lineNo}: the JSON in "${current.summary}" can't be read: ${err.message}`);
-            }
-            if (!data || typeof data !== 'object' || Array.isArray(data)) {
-                throw new Error(`line ${lineNo}: the JSON in "${current.summary}" is not an object.`);
-            }
-            current.data = data;
-        }
-        open = null;
-    }
-
-    lines.forEach((line, i) => {
-        const lineNo = i + 1;
-        const heading = line.match(/^(\*+) +(.*)$/);
-
-        if (open) {
-            // To Org, a heading ends everything. An unclosed block must not swallow the finding after it.
-            if (heading) throw new Error(`line ${open.line}: this ${open.what} is never closed.`);
-            if (open.end.test(line)) return close(lineNo);
-            if (open.name === 'drawer') {
-                const m = line.match(/^\s*:([^\s:]+):\s*(.*)$/);
-                if (m) current.properties[m[1].toUpperCase()] = m[2].trim();
-            } else {
-                open.buf.push(unguard(line, open.indent));
-            }
+        if (s.ours) {
+            findings.push(readFinding(s, { host, route }, formatVersion, warn));
+            const { id } = findings.at(-1);
+            if (id && seen.has(id)) warn(s.line, `"${s.summary}" has the same ID as the entry at line ${seen.get(id)}.`);
+            else if (id) seen.set(id, s.line);
             return;
         }
-
-        if (heading) {
-            const [, stars, rest] = heading;
-            if (stars.length > 3) return;   // somebody's own sub-heading
-            finish();
-            if (stars.length === 1) { host = rest.trim(); route = null; }
-            else if (stars.length === 2) route = rest.trim();
-            else {
-                const [first] = rest.split(/\s/, 1);
-                const state = states.has(first) ? first : null;
-                current = {
-                    host, route, state, line: lineNo,
-                    summary: (state ? rest.slice(state.length) : rest).trim(),
-                    properties: {}, note: null, data: null,
-                };
-            }
-            return;
+        const written = s.extra ?? s.blocks[0]?.line;
+        const next = sections[i + 1];
+        const groups = !s.state && !written && (s.level < 3 || next?.level > s.level);
+        if (groups) return;   // a site or a page
+        if (s.level === 3 || (s.level < 3 && s.state)) {
+            warn(s.line, `"${s.summary}" has no Bug Jar data, so it's read as written by hand.`);
+            const end = s.properties ? s.body.findIndex(l => /^\s*:END:\s*$/i.test(l.text)) + 1 : 0;
+            findings.push({
+                id: null, state: s.state, summary: s.summary, host, route, url: null, kind: null, found: null, browser: null, version: null,
+                note: s.body.slice(end).map(l => l.text.trim()).join('\n').trim(),
+                target: null, coveredBy: [], viewport: null, properties: s.properties || {}, handWritten: true,
+            });
+        } else {
+            warn(s.line, `the heading "${s.summary}" isn't Bug Jar's, and is left out.`);
         }
-
-        if (host === null) {
-            const kw = line.match(/^#\+([A-Za-z0-9_-]+):\s*(.*)$/);
-            if (!kw) return;
-            const key = kw[1].toUpperCase();
-            meta[key] = kw[2].trim();
-            if (key === 'BUG_JAR_FORMAT') readFormat(meta[key]);   // before reading anything it might have changed
-            // States the file declares for itself, such as  #+TODO: TODO NEXT(n) | DONE(d)
-            if (/^(SEQ_|TYP_)?TODO$/.test(key)) {
-                for (const word of meta[key].split(/\s+/)) if (word && word !== '|') states.add(word.replace(/\(.*\)$/, ''));
-            }
-            return;
-        }
-
-        if (!current) return;
-        const start = (name, what, end, indent = '') => { open = { name, what, end, indent, line: lineNo, buf: [] }; };
-        if (/^\s*:PROPERTIES:\s*$/i.test(line)) return start('drawer', 'property drawer', /^\s*:END:\s*$/i);
-        const block = line.match(/^(\s*)#\+begin_(\S+)(.*)$/i);
-        if (!block) return;
-        // The first quote and the first JSON block are Bug Jar's. Any later block is somebody's addition.
-        const kind = block[2].toLowerCase();
-        const name = kind === 'quote' && current.note === null ? 'quote'
-            : kind === 'src' && /^\s+json\b/i.test(block[3]) && !current.data ? 'json' : 'other';
-        const tail = kind.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        start(name, `${kind} block`, new RegExp(`^\\s*#\\+end_${tail}\\s*$`, 'i'), block[1]);
     });
 
-    if (open) throw new Error(`line ${open.line}: this ${open.what} is never closed.`);
-    finish();
-    const formatVersion = readFormat(meta.BUG_JAR_FORMAT);
-    if (!findings.length) throw new Error('No Bug Jar findings in this file.');
+    const header = meta.BUG_JAR_FORMAT !== undefined;
+    if (!findings.length || (!header && findings.every(f => f.handWritten))) throw new Error('No Bug Jar findings in this file.');
     return { formatVersion, title: meta.TITLE || null, meta, findings, warnings };
+}
+
+function readFinding(s, where, formatVersion, warn) {
+    const props = s.properties || {};
+    const prop = key => (props[key] && props[key] !== '-' ? props[key] : null);
+    const quote = pick(s, 'note', 'quote', formatVersion);
+    const json = pick(s, 'data', 'json', formatVersion);
+    const data = json ? readData(json, s.summary) : {};
+
+    // Everything in the section has to be about the same finding.
+    const ids = [props.ID, ...[quote, json].map(b => b?.name?.replace(/^bug-jar-(note|data)-/i, '')), data.id && oneLine(data.id, 60)].filter(Boolean);
+    if (new Set(ids).size > 1) throw new Error(`line ${s.line}: "${s.summary}" mixes more than one finding (IDs ${[...new Set(ids)].join(', ')}).`);
+    if (json && 'URL' in props && props.URL !== oneLine(data.url, 500)) {
+        throw new Error(`line ${s.line}: the address of "${s.summary}" is not the same in its properties and its JSON (line ${json.line}). Change both or neither.`);
+    }
+
+    if (!json) warn(s.line, `"${s.summary}" has no JSON, so only its properties were read.`);
+    if (!quote) warn(s.line, `"${s.summary}" has no quote, so it has no note.`);
+    const added = [s.extra, ...s.blocks.filter(b => b !== quote && b !== json).map(b => b.line)].filter(Boolean);
+    if (added.length) warn(Math.min(...added), `what has been added to "${s.summary}" is left out.`);
+
+    const note = quote && !(formatVersion === 0 && quote.text === '(nothing written)') ? quote.text : '';
+    if (json) {
+        const was = oneLine(note, 72) || oneLine(data.target ? named(data.target) : 'the whole page', 72);
+        const title = s.summary.replace(/^\[#[A-Z0-9]+\]\s*/, '').replace(/\s+:[\w@#%:]+:$/, '');
+        if (![title, s.summary].includes(was)) warn(s.line, `the heading "${s.summary}" no longer matches its note. It is used as the title, so read it before sharing.`);
+    }
+
+    // Headings are cut at 120 characters and the :URL: property at 500; the JSON's address is whole.
+    const url = data.url ?? prop('URL');
+    let { host, route } = where;
+    try {
+        const u = new URL(url);
+        host = u.hostname || '(local file)';
+        route = u.pathname || '/';
+    } catch { /* no usable address: keep the headings */ }
+
+    return {
+        id: data.id ?? prop('ID'),
+        state: s.state, summary: s.summary, host, route, url,
+        kind: data.kind ?? prop('KIND'),
+        found: data.found ?? prop('FOUND'),   // ISO time, or before format 1 only local time to the minute
+        browser: data.browser ?? prop('BROWSER'),
+        version: data.version ?? prop('VERSION'),
+        note,
+        target: data.target ?? null, coveredBy: data.coveredBy ?? [], viewport: data.viewport ?? null,
+        properties: props, handWritten: false,
+    };
 }
 
 // ---- Words for the parts --------------------------------------------------
 
-const named = x => `${x.role} "${x.name || x.tag}"`;
-const describeTarget = f => (f.target ? named(f.target) + (f.target.disabled ? ' (disabled)' : '') : 'the whole page');
+function named(x) { return `${x.role} "${x.name || x.tag}"`; }
+const describeTarget = f => (f.handWritten ? '' : f.target ? named(f.target) + (f.target.disabled ? ' (disabled)' : '') : 'the whole page');
 const describeCoveredBy = f => f.coveredBy.map(named).join(', then ');
 const describePosition = f => (Array.isArray(f.target?.box) ? `${f.target.box[0]}, ${f.target.box[1]} · ${f.target.box[2]}×${f.target.box[3]} px` : '');
 const describeViewport = f => (f.viewport ? `${f.viewport[0]}×${f.viewport[1]} px` : '');
 const titleOf = f => `[${f.host || 'web'}] ${f.summary || describeTarget(f)}`.replace(/\s+/g, ' ');
+
+/** For a terminal: control and direction characters, which page text can hold, shown instead of obeyed. */
+export function visible(text) {
+    return String(text).replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,
+        c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
 
 // ---- Markdown -------------------------------------------------------------
 
@@ -234,6 +317,7 @@ export function formatFindingMarkdown(f) {
         id: f.id, kind: f.kind, found: f.found, url: f.url, target: f.target,
         coveredBy: f.coveredBy, viewport: f.viewport, browser: f.browser, version: f.version,
     };
+    if (f.handWritten) return note.join('\n');
     return [
         ...note, '',
         '| Field | Value |', '| --- | --- |',
@@ -295,15 +379,15 @@ export function toCsv(doc) {
 
 // ---- Command line ---------------------------------------------------------
 
-/** Keep the findings for one host (and its subdomains) and/or in one state. */
-export function filterFindings(doc, { host, state } = {}) {
+/** Keep the findings for one host (and its subdomains), in one state, and/or only Bug Jar's own. */
+export function filterFindings(doc, { host, state, handWritten = true } = {}) {
     const h = host?.toLowerCase();
     const s = state?.toUpperCase();
     return {
         ...doc,
         findings: doc.findings.filter(f => {
             const own = (f.host || '').toLowerCase();
-            return (!h || own === h || own.endsWith(`.${h}`)) && (!s || (f.state || '').toUpperCase() === s);
+            return (handWritten || !f.handWritten) && (!h || own === h || own.endsWith(`.${h}`)) && (!s || (f.state || '').toUpperCase() === s);
         }),
     };
 }
@@ -313,6 +397,7 @@ const USAGE = `Usage: node bug-jar-convert.mjs <file.org | -> [options]
   -f, --format <fmt>   json (default), md, gh (GitHub issue payloads as JSON) or csv
       --host <host>    only this host and its subdomains
       --state <state>  only this Org state, e.g. TODO
+      --hand-written   with -f gh: include entries written by hand (the others always do)
       --split <dir>    one file per finding in <dir> (md or json)
   -h, --help           this help`;
 
@@ -327,6 +412,7 @@ function runCli(argv) {
             host: { type: 'string' },
             state: { type: 'string' },
             split: { type: 'string' },
+            'hand-written': { type: 'boolean', default: false },
             help: { type: 'boolean', short: 'h' },
         },
     });
@@ -336,8 +422,8 @@ function runCli(argv) {
     if (opts.split !== undefined && !['md', 'json'].includes(opts.format)) throw new Error('--split works with -f md or -f json.');
 
     const all = parseBugJarOrg(readFileSync(positionals[0] === '-' ? 0 : positionals[0], 'utf8'));
-    for (const w of all.warnings) console.error(`bug-jar-convert: warning: ${w}`);
-    const doc = filterFindings(all, opts);
+    for (const w of all.warnings) console.error(visible(`bug-jar-convert: warning: ${w}`));
+    const doc = filterFindings(all, { ...opts, handWritten: opts.format !== 'gh' || opts['hand-written'] });
     if (!doc.findings.length) throw new Error(`None of the ${all.findings.length} findings match.`);
 
     if (opts.split !== undefined) {
@@ -366,7 +452,7 @@ if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpath
     try {
         runCli(process.argv.slice(2));
     } catch (err) {
-        console.error(`bug-jar-convert: ${err.message}`);
+        console.error(visible(`bug-jar-convert: ${err.message}`));
         process.exitCode = 1;
     }
 }

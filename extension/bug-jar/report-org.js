@@ -18,7 +18,9 @@
  *
  * tools/bug-jar-convert.mjs reads this file back. #+BUG_JAR_FORMAT says which
  * layout it is: raise FORMAT here, and teach the converter, when a change
- * would make an older reader misread the file.
+ * would make an older reader misread the file. The quote and the JSON carry
+ * the finding's ID in their #+NAME, so that blocks people add beside them, or
+ * entries they move, can't be taken for ours.
  */
 
 (function (root) {
@@ -45,7 +47,8 @@
         return /^\s*,*(\*|#\+|#(\s|$))/.test(line) ? line.replace(/^(\s*)/, '$1,') : line;
     }
 
-    function block(out, begin, end, lines) {
+    function block(out, name, begin, end, lines) {
+        out.push('    #+NAME: ' + name);
         out.push('    ' + begin);
         for (const line of lines) out.push('    ' + guard(line));
         out.push('    ' + end);
@@ -64,6 +67,8 @@
             `#+BUG_JAR_FORMAT: ${FORMAT}`,
             `# A bug report from ${product}: one entry per finding, the reporter's`,
             '# words first, then the exact data.',
+            '# A heading is a title of its own: if you rewrite the words under it,',
+            '# rewrite the heading too.',
         ];
         if (meta.issues) out.push('# To send it: attach this file to an issue at', `#   ${oneLine(meta.issues, 200)}`,
             "# or give it to your AI assistant together with the extension's source.");
@@ -102,9 +107,10 @@
                         `    :VERSION:  ${oneLine(f.version, 40) || '-'}`,
                         `    :DOM:      ${oneLine(t && t.dom, 300) || '-'}`,
                         '    :END:');
-                    block(out, '#+begin_quote', '#+end_quote',
-                        f.note ? String(f.note).split(/\r\n?|\n/) : ['(nothing written)']);
-                    block(out, '#+begin_src json', '#+end_src',
+                    const id = oneLine(f.id, 60);
+                    block(out, `bug-jar-note-${id}`, '#+begin_quote', '#+end_quote',
+                        f.note ? String(f.note).split(/\r\n?|\n/) : []);
+                    block(out, `bug-jar-data-${id}`, '#+begin_src json', '#+end_src',
                         JSON.stringify({
                             id: f.id ?? null, kind: f.kind ?? null, found: f.found ?? null, url: f.url,
                             target: t ?? null, coveredBy: f.coveredBy || [], viewport: f.viewport ?? null,

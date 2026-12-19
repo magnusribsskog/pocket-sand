@@ -13,6 +13,7 @@ node test/bug-jar-loadtest.mjs
 node test/bug-jar-basket.mjs
 node test/bug-jar-org.mjs
 node test/bug-jar-convert.mjs
+python3 test/bug-jar-to-github.py   # uses a stand-in for gh; opens no issues
 node test/cleanlink.mjs
 node test/qr-matrices.mjs | python3 test/qr-check.py   # pip install segno zxing-cpp pillow
 ```

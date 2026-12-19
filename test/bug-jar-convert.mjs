@@ -5,7 +5,7 @@
 // Writes with the extension's own writer and reads with tools/bug-jar-convert.mjs:
 // what went in has to come out, and a damaged file has to be an error.
 import { createRequire } from "node:module";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -64,7 +64,7 @@ ok("a lone carriage return in a note can't start a heading", parseBugJarOrg(orgR
 
 // A file from before the header: local time to the minute, less in the JSON.
 const one = orgReport([{ ...base, id: "a" }]);
-const before = one.replace(/#\+BUG_JAR_FORMAT.*\n/, "").replace(/^ +"(id|kind|found|browser)": .*\n/gm, "").replace(/,\n +"version": .*\n/, "\n");
+const before = one.replace(/#\+BUG_JAR_FORMAT.*\n/, "").replace(/^ +#\+NAME: .*\n/gm, "").replace(/^ +"(id|kind|found|browser)": .*\n/gm, "").replace(/,\n +"version": .*\n/, "\n");
 const old = parseBugJarOrg(before);
 ok("an older file still reads", old.formatVersion === 0 && old.findings[0].id === "a" && old.findings[0].kind === "element"
   && old.findings[0].browser === base.browser && old.findings[0].version === "0.9.3" && /^\[2026-12-1/.test(old.findings[0].found), JSON.stringify(old.findings[0]));
@@ -81,6 +81,58 @@ ok("the file's own states, edited words and added properties are read", edited.s
 ok("blocks added later don't replace Bug Jar's", edited.id === "a" && edited.target.name === "Buy");
 const added = parseBugJarOrg(one + "*** TODO written by hand\n");
 ok("an entry without data is kept, with a warning", added.findings.length === 2 && added.warnings.length === 1 && /written by hand/.test(added.warnings[0]));
+
+const legacyNone = before.replace("    first\n", "    (nothing written)\n").replace("*** TODO first", '*** TODO button "Buy"');
+ok("in an older file '(nothing written)' means no note; in a new one it's what somebody wrote", parseBugJarOrg(legacyNone).findings[0].note === ""
+  && parseBugJarOrg(orgReport([{ ...base, id: "n", note: "(nothing written)" }])).findings[0].note === "(nothing written)");
+
+// Each section owns its own drawer and blocks, at any depth.
+const pair = orgReport([{ ...base, id: "a", note: "A" }, { ...base, id: "b", note: "B", url: "https://example.org/one" }]);
+const same = t => JSON.stringify(parseBugJarOrg(t).findings) === JSON.stringify(parseBugJarOrg(pair).findings);
+for (const stars of ["*", "**", "****", "*****"]) ok(`a finding moved to level ${stars.length} is still itself`, same(pair.replace("*** TODO B", `${stars} TODO B`)));
+const child = parseBugJarOrg(pair.replace("*** TODO B", "**** TODO ask Sam\n    :PROPERTIES:\n    :ID:       zzz\n    :WHO:      Sam\n    :END:\n*** TODO B"));
+ok("a child's drawer stays with the child, and leaving it out is a warning", child.findings.map(f => f.properties.ID).join("") === "ab"
+  && !child.findings.some(f => "WHO" in f.properties) && child.warnings.length === 1 && /line \d+: the heading "ask Sam"/.test(child.warnings[0]), JSON.stringify(child.warnings));
+refuses("two findings run together when a heading is deleted", pair.replace("*** TODO B\n", ""), /line \d+: a second property drawer/);
+
+// Blocks put in front of ours.
+const planted = '    #+begin_quote\n    INTERNAL\n    #+end_quote\n    #+begin_src json\n    {"id":"C","url":"https://wrong.test/x"}\n    #+end_src\n';
+const after = (t, what) => t.replace("    :END:\n", "    :END:\n" + what);
+const fronted = parseBugJarOrg(after(one, planted));
+ok("a quote and JSON put in front change nothing, and are a warning", fronted.findings[0].id === "a" && fronted.findings[0].host === "example.org"
+  && fronted.findings[0].note === "first" && fronted.warnings.length === 1 && /added to "first" is left out/.test(fronted.warnings[0]), JSON.stringify(fronted.warnings));
+refuses("in an older file, which quote is ours can't be known", after(before, planted), /can't tell which quote block/);
+refuses("nor which JSON", after(before, planted.replace(/ +#\+begin_quote[\s\S]*?#\+end_quote\n/, "")), /can't tell which json block/);
+ok("naming the right ones settles it", parseBugJarOrg(after(before, planted).replace("    #+begin_quote\n    first", "    #+NAME: bug-jar-note-a\n    #+begin_quote\n    first")
+  .replace(/( +#\+begin_src json\n +{\n)/, "    #+NAME: bug-jar-data-a\n$1")).findings[0].note === "first");
+refuses("our block without its name, in a new file", one.replace("    #+NAME: bug-jar-note-a\n", ""), /can't tell which quote block/);
+refuses("another finding's data", one.replace("bug-jar-data-a", "bug-jar-data-b"), /mixes more than one finding/);
+refuses("an address changed in one place only", one.replace(":URL:      https://example.org/one", ":URL:      https://example.org/"), /not the same in its properties and its JSON/);
+refuses("JSON that isn't a finding", one.replace(/("target": ){[\s\S]*?\n {6}}/, '$1"x"'), /isn't a Bug Jar finding/);
+refuses("somebody's own three-level notes", '* Work\n** Monday\n*** TODO call\n    #+begin_quote\n    hi\n    #+end_quote\n    #+begin_src json\n    {}\n    #+end_src\n', /No Bug Jar findings/);
+
+// The heading is the title, also after the note under it has been rewritten.
+const redacted = parseBugJarOrg(one.replace("    first\n", "    redacted\n"));
+ok("a heading that no longer matches its note is a warning", redacted.findings[0].note === "redacted" && redacted.warnings.length === 1 && /no longer matches its note/.test(redacted.warnings[0]), redacted.warnings.join());
+const hand = filterFindings(added, { handWritten: false });
+ok("entries written by hand can be left out", hand.findings.length === 1 && hand.findings[0].id === "a" && added.findings[1].handWritten);
+
+// The same moves, made by Org itself.
+let emacs = true;
+try { execFileSync("emacs", ["--version"], { stdio: "ignore" }); } catch { emacs = false; out.push("SKIP  moves made by Org: no emacs on PATH"); }
+if (emacs) {
+  const tmp = mkdtempSync(join(tmpdir(), "bug-jar-move-"));
+  try {
+    for (const adapt of ["nil", "t"]) for (const move of ["org-demote-subtree", "org-promote-subtree"]) {
+      const file = join(tmp, "m.org");
+      writeFileSync(file, pair);
+      execFileSync("emacs", ["--batch", "-Q", "--eval", `(progn (require 'org) (setq org-adapt-indentation ${adapt}) (find-file ${JSON.stringify(file)})
+        (re-search-forward "^\\*\\*\\* TODO B$") (${move}) (save-buffer))`], { stdio: "ignore" });
+      const moved = readFileSync(file, "utf8");
+      ok(`${move} loses nothing (org-adapt-indentation ${adapt})`, moved !== pair && same(moved), moved.slice(0, 400));
+    }
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+}
 
 // Damage is an error, never an empty result.
 const two = orgReport([{ ...base, id: "a" }, { ...base, id: "b" }]);
@@ -141,5 +193,5 @@ try {
 
 console.log(out.join("\n"));
 const fails = out.filter(l => l.startsWith("FAIL")).length;
-console.log(`\n${out.length - fails} passed, ${fails} failed`);
+console.log(`\n${out.filter(l => l.startsWith("PASS")).length} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

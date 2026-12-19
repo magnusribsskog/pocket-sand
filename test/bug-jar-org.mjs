@@ -70,7 +70,8 @@ ok("the reporter's words are all still there, escaped", text.includes("    ,* th
   && text.includes("    ,# this would be a comment") && text.includes("    ,,* already escaped") && text.includes("      ,#+begin_src sh"));
 ok("JSON data is unchanged inside its block", text.includes('"name": "x\\n* page text\\n#+end_src"'));
 ok("where to send it is in the header", text.includes("#   https://example.org/issues"));
-ok("no words becomes '(nothing written)'", text.includes("    (nothing written)"));
+ok("no words is an empty quote", text.includes("    #+NAME: bug-jar-note-e\n    #+begin_quote\n    #+end_quote\n"));
+ok("both blocks are named after their finding", findings.every(f => ["note", "data"].every(k => lines.filter(l => l === `    #+NAME: bug-jar-${k}-${f.id}`).length === 1)));
 
 // Org itself, if it is here.
 let emacs = null;
