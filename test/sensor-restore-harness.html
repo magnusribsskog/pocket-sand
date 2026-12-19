@@ -481,14 +481,15 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     MT._routeChange("/skip-autoheal");
     await wait(450);   // past the 200ms save triggered by #55's sensor heal
     window.__setHook = null;
+    const everyWriteKeeps2 = healWritePayloads.every(p => Array.isArray(p) && p.some(x => x && x.id === 2));
     const lastHealPayload = healWritePayloads[healWritePayloads.length - 1] || [];
     const written5b = lastHealPayload.map(x => x && x.id);
     const written55 = lastHealPayload.find(x => x && x.id === 55);
-    assert("skipped record + auto-heal: #55 healed and wrote payload without dropping #2",
-        healWritePayloads.length >= 1 && written5b.join(",") === "2,55" &&
+    assert("skipped record + auto-heal: #55 healed and every captured write kept #2",
+        healWritePayloads.length >= 1 && everyWriteKeeps2 && written5b.join(",") === "2,55" &&
         written55 && written55.sensor && written55.sensor.fp && written55.sensor.fp.id === "heal-score-renamed" &&
         MT.clickers.has(55) && !MT.clickers.has(2),
-        `writes=${healWritePayloads.length}, written=[${written5b}], live=[${[...MT.clickers.keys()]}]`);
+        `writes=${healWritePayloads.length}, everyKeeps2=${everyWriteKeeps2}, written=[${written5b}], live=[${[...MT.clickers.keys()]}]`);
     // Explicit Discard removes #2 from storage.
     shadow.querySelector(".sn-discard").click();
     await wait(350);
