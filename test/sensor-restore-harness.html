@@ -988,6 +988,90 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
         `size=${MT.clickers.size}, ids=${JSON.stringify(recIds)}`);
     window.__getHook = null;
 
+    // 6m: the notice says "still saved" only about records known to be in storage.
+    const pmKey = "mt:" + location.origin + "/promise", pmAway = "mt:" + location.origin + "/promise-away";
+    const pmMsg = () => noteEl.style.display === "none" ? "(hidden)" : noteEl.querySelector(".sn-msg").textContent;
+    const bombRec = (id) => ({ id, mode: "point", x: 250, y: 100, intervalMs: 50, stopAfterMin: 0,
+        sensor: { fp: structuredClone(fpBomb), cond: "gte", value: "1" } });
+    const armBomb = () => { Element.prototype.getBoundingClientRect = function () {
+        if (this.id === "bomb") throw new Error("bomb rebuild boom");
+        return origRect.call(this);
+    }; };
+    S[pmKey] = [{ id: 40, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0 }];
+    delete S[pmAway];
+    let failPm = true;
+    window.__getHook = async (keys, data) => {
+        if (failPm && [].concat(keys).includes(pmKey)) throw new Error("read failed");
+        const snap = {};
+        for (const k of [].concat(keys)) if (data[k] !== undefined) snap[k] = data[k];
+        return snap;
+    };
+    MT._routeChange("/promise");
+    await wait(80);
+    MT.makeClicker(bombRec(41));
+    MT._routeChange("/promise-away");
+    await wait(60);
+    armBomb();
+    MT._routeChange("/promise");
+    await wait(100);
+    assert("notice: a clicker that was never stored is not called saved",
+        /couldn't load clicker #41\. It isn't saved yet\./.test(pmMsg()) && !/still saved/.test(pmMsg()), pmMsg());
+    // The read recovers but the write fails: still not in storage.
+    failPm = false;
+    window.__setHook = async (obj, data) => {
+        if (Object.prototype.hasOwnProperty.call(obj, pmKey)) throw new Error("write failed");
+        Object.assign(data, obj);
+    };
+    shadow.querySelector(".sn-retry").click();
+    await wait(150);
+    assert("notice: still not called saved while the write fails",
+        /It isn't saved yet\./.test(pmMsg()) && !/still saved/.test(pmMsg()) &&
+        !(S[pmKey] || []).some(x => x && x.id === 41), pmMsg());
+    // The write works, the clicker still cannot load: now the promise is true.
+    window.__setHook = null;
+    shadow.querySelector(".sn-retry").click();
+    await wait(150);
+    assert("notice: called saved once the write has gone through",
+        /couldn't load clicker #41\. It's still saved\./.test(pmMsg()) &&
+        (S[pmKey] || []).some(x => x && x.id === 41), pmMsg());
+    // A stored record keeps its promise when somebody else's edit fails to save.
+    window.__setHook = async () => { throw new Error("write failed"); };
+    MT.clickers.get(40).intervalMs = 88;
+    MT.save();
+    await wait(350);
+    assert("notice: another clicker's failed save doesn't take the promise back",
+        /couldn't save your changes/.test(pmMsg()) && /It's still saved\./.test(pmMsg()), pmMsg());
+    // One stored, one not.
+    window.__setHook = null; window.__getHook = null;
+    const pmMixKey = "mt:" + location.origin + "/promise-mix";
+    S[pmMixKey] = [bombRec(50)];
+    failPm = true;
+    window.__getHook = async (keys, data) => {
+        if (failPm && [].concat(keys).includes(pmMixKey)) throw new Error("read failed");
+        const snap = {};
+        for (const k of [].concat(keys)) if (data[k] !== undefined) snap[k] = data[k];
+        return snap;
+    };
+    Element.prototype.getBoundingClientRect = origRect;
+    MT._routeChange("/promise-mix");
+    await wait(80);
+    MT.makeClicker(bombRec(51));
+    MT._routeChange("/promise-away");
+    await wait(60);
+    armBomb();
+    failPm = false;
+    window.__setHook = async (obj, data) => {
+        if (Object.prototype.hasOwnProperty.call(obj, pmMixKey)) throw new Error("write failed");
+        Object.assign(data, obj);
+    };
+    MT._routeChange("/promise-mix");
+    await wait(200);
+    assert("notice: one stored and one not says some aren't saved",
+        /couldn't load 2 of your clickers/.test(pmMsg()) && /Some of them aren't saved yet\./.test(pmMsg()) &&
+        !/still saved/.test(pmMsg()), pmMsg());
+    window.__setHook = null; window.__getHook = null;
+    Element.prototype.getBoundingClientRect = origRect;
+
     MT.removeAll();
     document.getElementById("result").textContent =
         (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + lines.join("\n");

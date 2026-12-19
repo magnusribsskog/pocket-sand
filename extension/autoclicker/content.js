@@ -2814,7 +2814,9 @@
     let storeState = hasChrome ? "pending" : "ready";   // "pending" | "ready" | "failed" | "corrupt"
     let restoreSeq = 0, editGen = 0, restoreSlots = 0;
     let unsaved = false, storeErr = null, saveErr = null, noticeHidden = false;
-    let skipped = [];   // { raw, id, slot, reason }
+    // { raw, id, slot, reason, stored }. `stored` is true only once the record is
+    // known to be in storage: the notice may not promise "still saved" without it.
+    let skipped = [];
     let writeAttemptSeq = 0;
     const latestAttemptByRoute = new Map(); // routeKey → latest write attemptId
     // routeKey → { kind: "unmerged", clickers } | { kind: "snapshot", live, skipped, attemptId, err }
@@ -2847,14 +2849,18 @@
         }
         if (showSkipped) {
             if (skipped.length === 1) {
-                const id = skipped[0].id;
-                parts.push(id != null
-                    ? `Pocket Sand couldn't load clicker #${id}. It's still saved.`
-                    : "Pocket Sand couldn't load one of your clickers. It's still saved.");
+                const { id, stored } = skipped[0];
+                parts.push((id != null
+                    ? `Pocket Sand couldn't load clicker #${id}. `
+                    : "Pocket Sand couldn't load one of your clickers. ") +
+                    (stored ? "It's still saved." : "It isn't saved yet."));
             } else {
                 const numbered = skipped.filter(s => s.id != null).map(s => "#" + s.id);
                 const list = numbered.length === skipped.length ? ` (${numbered.join(", ")})` : "";
-                parts.push(`Pocket Sand couldn't load ${skipped.length} of your clickers${list}. They're still saved.`);
+                const kept = skipped.filter(s => s.stored).length;
+                parts.push(`Pocket Sand couldn't load ${skipped.length} of your clickers${list}. ` +
+                    (kept === skipped.length ? "They're still saved."
+                        : kept ? "Some of them aren't saved yet." : "They aren't saved yet."));
             }
         }
         storeNote.querySelector(".sn-msg").textContent = parts.join(" ");
@@ -2913,7 +2919,9 @@
             entries.push({ slot: s.slot, data: s.raw });
         entries.sort((a, b) => a.slot - b.slot);
         const data = entries.map(e => e.data);
+        const writtenSkipped = [...skipped];
         const onOk = () => {
+            for (const s of writtenSkipped) s.stored = true;
             const stashed = pendingByRoute.get(key);
             if (stashed && stashed.kind === "snapshot" && stashed.attemptId === attemptId) {
                 pendingByRoute.delete(key);
@@ -3162,6 +3170,7 @@
         for (const cfg of list) {
             const res = restoreRecord(cfg, restoreSlots++, armed, true);
             if (!res.ok) {
+                res.stored = true;      // it was just read from there
                 skipped.push(res);
                 noticeHidden = false;
             }
@@ -3180,7 +3189,7 @@
             skipped = [];
             for (const s of pending) {
                 const res = restoreRecord(s.raw, s.slot, false, false);
-                if (!res.ok) skipped.push(res);
+                if (!res.ok) { res.stored = s.stored; skipped.push(res); }
                 else if (res.c && !res.c.sensorBroken) {
                     res.c.status = "recovered after retry";
                     updateIcon(res.c);
