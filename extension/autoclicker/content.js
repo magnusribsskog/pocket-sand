@@ -2439,14 +2439,33 @@
                   typeof s.cond === "string" && SENSOR_CONDS.has(s.cond) &&
                   validSensorValue(s.value));
     }
-    function idTaken(id) {
-        return clickers.has(id) || skipped.some(s => s.id === id);
+    function isSafeId(id) {
+        return Number.isSafeInteger(id) && id > 0;
+    }
+    function idTaken(id, extraUsed) {
+        return clickers.has(id) || skipped.some(s => s.id === id) ||
+               (extraUsed ? extraUsed.has(id) : false);
+    }
+    function advanceNextId(id) {
+        if (!isSafeId(id)) return;
+        if (id < Number.MAX_SAFE_INTEGER) nextId = Math.max(nextId, id + 1);
+    }
+    function allocateId(preferred, extraUsed) {
+        if (isSafeId(preferred) && !idTaken(preferred, extraUsed)) {
+            advanceNextId(preferred);
+            return preferred;
+        }
+        let cand = isSafeId(nextId) ? nextId : 1;
+        while (idTaken(cand, extraUsed)) {
+            cand = cand < Number.MAX_SAFE_INTEGER ? cand + 1 : 1;
+        }
+        nextId = cand < Number.MAX_SAFE_INTEGER ? cand + 1 : 1;
+        return cand;
     }
     function makeClicker(cfg, { persist = true, slot = Infinity } = {}) {
         if (!cfg || typeof cfg !== "object")
             throw new TypeError("invalid clicker record");
-        const id = Number.isInteger(cfg.id) && cfg.id > 0 && !idTaken(cfg.id)
-            ? cfg.id : nextId++;
+        const id = allocateId(cfg.id);
         const sensorSupplied = cfg.sensor != null;
         const sensorValid = sensorSupplied && validSensorSpec(cfg.sensor);
         const sensorBroken = sensorSupplied && !sensorValid;
@@ -2523,7 +2542,6 @@
             sad: sensorBroken,
             timer: null, widget: null, iconEl: null
         };
-        nextId = Math.max(nextId, c.id + 1);
         c.color = PALETTE[(c.id - 1) % PALETTE.length];   // stable across reloads
         try {
             clickers.set(c.id, c);
@@ -2991,8 +3009,7 @@
 
     function rawIdOf(cfg) {
         try {
-            return cfg && typeof cfg === "object" && Number.isInteger(cfg.id) && cfg.id > 0
-                ? cfg.id : null;
+            return cfg && typeof cfg === "object" && isSafeId(cfg.id) ? cfg.id : null;
         } catch (_) { return null; }
     }
 
@@ -3078,7 +3095,7 @@
                 if (!hadTimer && saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
             }
             const id = rawIdOf(cfg);
-            if (id != null) nextId = Math.max(nextId, id + 1);
+            if (id != null) advanceNextId(id);
             console.warn("[Pocket Sand] skipped clicker on restore (kept in storage):", err);
             return { ok: false, raw: cfg, id, slot, reason: (err && err.message) || String(err) };
         }
@@ -3115,17 +3132,16 @@
         // Reconcile any local clickers created while storage was pending/failed:
         // preserve stored IDs and move colliding local clickers to fresh IDs.
         const storedIds = new Set();
-        let maxId = nextId - 1;
         for (const cfg of list) {
             const rid = rawIdOf(cfg);
-            if (rid != null) { storedIds.add(rid); maxId = Math.max(maxId, rid); }
+            if (rid != null) { storedIds.add(rid); advanceNextId(rid); }
         }
-        for (const lc of [...clickers.values()]) maxId = Math.max(maxId, lc.id);
-        for (const s of skipped) if (s.id != null) maxId = Math.max(maxId, s.id);
+        for (const lc of [...clickers.values()]) advanceNextId(lc.id);
+        for (const s of skipped) if (s.id != null) advanceNextId(s.id);
         for (const lc of [...clickers.values()]) {
             if (!storedIds.has(lc.id)) continue;
             clickers.delete(lc.id);
-            lc.id = ++maxId;
+            lc.id = allocateId(null, storedIds);
             lc.color = PALETTE[(lc.id - 1) % PALETTE.length];
             clickers.set(lc.id, lc);
             rebuildWidget(lc);
@@ -3134,13 +3150,12 @@
         }
         for (const s of skipped) {
             if (s.id == null || !storedIds.has(s.id)) continue;
-            s.id = ++maxId;
+            s.id = allocateId(null, storedIds);
             if (s.raw && typeof s.raw === "object") {
                 s.raw = cloneRecord(s.raw);
                 s.raw.id = s.id;
             }
         }
-        nextId = Math.max(nextId, maxId + 1);
 
         // Isolate every record: one failing clicker must never abort later ones
         // or drop itself from storage.
@@ -3253,7 +3268,7 @@
             }
             for (const s of stashed.skipped) {
                 if (Number.isFinite(s.slot)) maxSlot = Math.max(maxSlot, s.slot);
-                if (s.id != null) nextId = Math.max(nextId, s.id + 1);
+                if (s.id != null) advanceNextId(s.id);
                 skipped.push(s);
             }
             restoreSlots = maxSlot + 1;

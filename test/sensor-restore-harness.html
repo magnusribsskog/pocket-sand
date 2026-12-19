@@ -944,6 +944,49 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
         `live=[${[...MT.clickers.keys()]}], storedC=${JSON.stringify(stored6kC.map(x => ({ id: x.id, mode: x.mode })))}`);
     window.__getHook = null;
 
+    // 6l: unsafe integer IDs (2^53) and MAX_SAFE_INTEGER allocation never collide or overwrite clickers.
+    const bigIdKey = "mt:" + location.origin + "/safe-ids";
+    const MAX_SAFE = Number.MAX_SAFE_INTEGER;
+    const UNSAFE = MAX_SAFE + 1;   // 2^53: Number.isInteger(UNSAFE) is true, UNSAFE + 1 === UNSAFE
+    S[bigIdKey] = [
+        { id: UNSAFE, mode: "point", x: 250, y: 100, stopAfterMin: 0 },
+        { id: MAX_SAFE, mode: "point", x: 260, y: 100, stopAfterMin: 0 }
+    ];
+    MT._routeChange("/safe-ids");
+    await wait(120);
+    const extra1 = MT.makeClicker({ mode: "point", x: 270, y: 100, stopAfterMin: 0 });
+    const extra2 = MT.makeClicker({ mode: "point", x: 280, y: 100, stopAfterMin: 0 });
+    const allIds = [...MT.clickers.keys()];
+    assert("safe IDs: 2^53 rejected and MAX_SAFE_INTEGER + new clickers get 4 distinct safe positive IDs",
+        MT.clickers.size === 4 && new Set(allIds).size === 4 &&
+        allIds.every(id => Number.isSafeInteger(id) && id > 0) &&
+        !MT.clickers.has(UNSAFE) && MT.clickers.has(MAX_SAFE) &&
+        extra1.id !== extra2.id,
+        `size=${MT.clickers.size}, ids=${JSON.stringify(allIds)}`);
+    // Reconciliation at MAX_SAFE_INTEGER: stored MAX_SAFE vs colliding local MAX_SAFE both survive with distinct safe IDs.
+    const bigRecKey = "mt:" + location.origin + "/safe-ids-reconcile";
+    S[bigRecKey] = [{ id: MAX_SAFE, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, stopAfterMin: 0 }];
+    let failBigRec = true;
+    window.__getHook = async (keys, data) => {
+        if (failBigRec && [].concat(keys).includes(bigRecKey)) throw new Error("offline");
+        const snap = {};
+        for (const k of [].concat(keys)) if (data[k] !== undefined) snap[k] = data[k];
+        return snap;
+    };
+    MT._routeChange("/safe-ids-reconcile");
+    await wait(80);
+    MT.makeClicker({ id: MAX_SAFE, mode: "point", x: 290, y: 100, stopAfterMin: 0 });
+    failBigRec = false;
+    shadow.querySelector(".sn-retry").click();
+    await wait(150);
+    const recIds = [...MT.clickers.keys()];
+    assert("safe IDs reconciliation: colliding MAX_SAFE_INTEGER yields 2 distinct safe positive IDs",
+        MT.clickers.size === 2 && new Set(recIds).size === 2 &&
+        recIds.every(id => Number.isSafeInteger(id) && id > 0) &&
+        MT.clickers.get(MAX_SAFE)?.mode === "element",
+        `size=${MT.clickers.size}, ids=${JSON.stringify(recIds)}`);
+    window.__getHook = null;
+
     MT.removeAll();
     document.getElementById("result").textContent =
         (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + lines.join("\n");
