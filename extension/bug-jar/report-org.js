@@ -15,11 +15,16 @@
  * hides the line as a comment. Text from a page or from the reporter must
  * never do any of that, so every such line gets Org's own escape, a leading
  * comma (guard below).
+ *
+ * tools/bug-jar-convert.mjs reads this file back. #+BUG_JAR_FORMAT says which
+ * layout it is: raise FORMAT here, and teach the converter, when a change
+ * would make an older reader misread the file.
  */
 
 (function (root) {
     'use strict';
 
+    const FORMAT = 1;
     const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
     function stamp(d) {
@@ -33,10 +38,11 @@
         return s.length > max ? s.slice(0, max) + '…' : s;
     }
 
-    // Org's escape: a comma before "*", "#+", or an already escaped ",*" / ",#+";
-    // and before "#" that would make a comment line.
+    // Org's escape: a comma before "*", "#+" or a "#" that would make a comment
+    // line. A line that already has commas there gets one more, so that taking
+    // one away always gives back exactly what was written.
     function guard(line) {
-        return /^\s*(,*(\*|#\+)|#(\s|$))/.test(line) ? line.replace(/^(\s*)/, '$1,') : line;
+        return /^\s*,*(\*|#\+|#(\s|$))/.test(line) ? line.replace(/^(\s*)/, '$1,') : line;
     }
 
     function block(out, begin, end, lines) {
@@ -55,6 +61,7 @@
         const out = [
             `#+TITLE: ${product} bug report ${stamp(now)}`,
             '#+STARTUP: overview',
+            `#+BUG_JAR_FORMAT: ${FORMAT}`,
             `# A bug report from ${product}: one entry per finding, the reporter's`,
             '# words first, then the exact data.',
         ];
@@ -96,9 +103,13 @@
                         `    :DOM:      ${oneLine(t && t.dom, 300) || '-'}`,
                         '    :END:');
                     block(out, '#+begin_quote', '#+end_quote',
-                        f.note ? String(f.note).split(/\r?\n/) : ['(nothing written)']);
+                        f.note ? String(f.note).split(/\r\n?|\n/) : ['(nothing written)']);
                     block(out, '#+begin_src json', '#+end_src',
-                        JSON.stringify({ url: f.url, target: t ?? null, coveredBy: f.coveredBy || [], viewport: f.viewport ?? null }, null, 2).split('\n'));
+                        JSON.stringify({
+                            id: f.id ?? null, kind: f.kind ?? null, found: f.found ?? null, url: f.url,
+                            target: t ?? null, coveredBy: f.coveredBy || [], viewport: f.viewport ?? null,
+                            browser: f.browser ?? null, version: f.version ?? null,
+                        }, null, 2).split('\n'));
                     out.push('');
                 }
             }
@@ -106,7 +117,7 @@
         return out.join('\n') + '\n';
     }
 
-    const ReportOrg = { orgReport, stamp, oneLine, guard };
+    const ReportOrg = { orgReport, stamp, oneLine, guard, FORMAT };
     if (typeof module === 'object' && module.exports) module.exports = ReportOrg;
     else root.ReportOrg = ReportOrg;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -37,6 +37,7 @@ Designed for extreme ease of use by non-technical staff who need to communicate 
 - **Review.** Everything is shown before it's saved. The report card runs in an isolated extension frame, so the page can't read what you type.
 - **Collection.** Holds up to 200 reports from any number of sites, in local storage. Sorted by site, and can be copied or removed individually.
 - **Export.** One `.org` file, grouped by site and page. Each entry has your description first, then the exact data as JSON, ready for a maintainer or an AI assistant. Nothing is sent anywhere.
+- **Convert.** [`tools/bug-jar-convert.mjs`](tools/bug-jar-convert.mjs) turns the `.org` file into Markdown, CSV, JSON or GitHub issue payloads. [`tools/bug-jar-to-github.mjs`](tools/bug-jar-to-github.mjs) opens the issues through GitHub's `gh` command, showing each one and asking first. Both run on your own computer with [Node](https://nodejs.org) 20 or later, and neither needs any packages.
 
 **Limits.** A URL path or visible text can itself be private, so read the file before sharing it. Hover menus close when capture starts. Frames from other sites are identified by origin only. The page can still see pointer movement during capture.
 

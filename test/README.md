@@ -12,6 +12,7 @@ node test/extension-loadtest.mjs
 node test/bug-jar-loadtest.mjs
 node test/bug-jar-basket.mjs
 node test/bug-jar-org.mjs
+node test/bug-jar-convert.mjs
 node test/cleanlink.mjs
 node test/qr-matrices.mjs | python3 test/qr-check.py   # pip install segno zxing-cpp pillow
 ```
