@@ -3113,6 +3113,7 @@
             if (rid != null) { storedIds.add(rid); maxId = Math.max(maxId, rid); }
         }
         for (const lc of [...clickers.values()]) maxId = Math.max(maxId, lc.id);
+        for (const s of skipped) if (s.id != null) maxId = Math.max(maxId, s.id);
         for (const lc of [...clickers.values()]) {
             if (!storedIds.has(lc.id)) continue;
             clickers.delete(lc.id);
@@ -3122,6 +3123,14 @@
             rebuildWidget(lc);
             if (lc.sensorBadge) { lc.sensorBadge.remove(); lc.sensorBadge = null; }
             syncSensorBadge(lc);
+        }
+        for (const s of skipped) {
+            if (s.id == null || !storedIds.has(s.id)) continue;
+            s.id = ++maxId;
+            if (s.raw && typeof s.raw === "object") {
+                s.raw = cloneRecord(s.raw);
+                s.raw.id = s.id;
+            }
         }
         nextId = Math.max(nextId, maxId + 1);
 
@@ -3202,13 +3211,17 @@
             saveNow({ stashForRoute: true });
         } else if (storeState === "ready") {
             pendingByRoute.delete(storeKey);
-        } else if (storeState !== "ready" && unsaved && clickers.size) {
+        } else if (storeState !== "ready" && unsaved && (clickers.size || skipped.length)) {
             // Leaving before this route's read completed: retain unpersisted
-            // clickers keyed to the old route so returning reconciles them,
-            // and never flush them onto the new route.
+            // clickers (including any that failed to rebuild into skipped)
+            // keyed to the old route so returning reconciles them, and never
+            // flush them onto the new route.
             pendingByRoute.set(storeKey, {
                 kind: "unmerged",
-                clickers: [...clickers.values()].map(serializeClicker)
+                clickers: [
+                    ...[...clickers.values()].map(serializeClicker),
+                    ...skipped.map(s => cloneRecord(s.raw))
+                ]
             });
         } else if (storeState !== "ready") {
             pendingByRoute.delete(storeKey);

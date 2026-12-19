@@ -809,6 +809,86 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
         JSON.stringify(MT._storeState()));
     window.__setHook = null;
 
+    // 6k: unmerged stash preserves skipped local records even when clickers.size === 0
+    // (A read fails -> make #41 -> leave -> return while rebuild & read fail -> leave -> recover -> return).
+    const usKeyA = "mt:" + location.origin + "/unmerged-skip-a";
+    const usKeyB = "mt:" + location.origin + "/unmerged-skip-b";
+    S[usKeyA] = [{ id: 40, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0 }];
+    delete S[usKeyB];
+    let failUsA = true;
+    window.__getHook = async (keys, data) => {
+        if (failUsA && [].concat(keys).includes(usKeyA)) throw new Error("A read failed");
+        const snap = {};
+        for (const k of [].concat(keys)) if (data[k] !== undefined) snap[k] = data[k];
+        return snap;
+    };
+    MT._routeChange("/unmerged-skip-a");
+    await wait(80);
+    MT.makeClicker({
+        id: 41, mode: "point", x: 250, y: 100, intervalMs: 50, stopAfterMin: 0,
+        sensor: { fp: structuredClone(fpBomb), cond: "gte", value: "1" }
+    });
+    MT._routeChange("/unmerged-skip-b");
+    await wait(60);
+    // Return to A while #41 fails to rebuild (moves into skipped, clickers.size === 0) AND read still fails.
+    Element.prototype.getBoundingClientRect = function () {
+        if (this.id === "bomb") throw new Error("bomb rebuild boom");
+        return origRect.call(this);
+    };
+    MT._routeChange("/unmerged-skip-a");
+    await wait(100);
+    // Leave A again with clickers.size === 0 and #41 only in skipped!
+    MT._routeChange("/unmerged-skip-b");
+    await wait(60);
+    // Now both storage read and #bomb recover; return to A and verify [40, 41] reconcile cleanly.
+    Element.prototype.getBoundingClientRect = origRect;
+    failUsA = false;
+    MT._routeChange("/unmerged-skip-a");
+    await wait(200);
+    const live6k = [...MT.clickers.keys()].sort((a, b) => a - b);
+    const stored6k = (S[usKeyA] || []).map(x => x && x.id).sort((a, b) => a - b);
+    assert("unmerged skipped across A->B->A(fail)->B->A(ok): #41 survives and reconciles with stored [40]",
+        live6k.join(",") === "40,41" && stored6k.join(",") === "40,41" && S[usKeyB] === undefined,
+        `live=[${live6k}], storedA=[${stored6k}], storedB=${JSON.stringify(S[usKeyB])}`);
+    // Also verify when local skipped record collides with stored #40 AND still fails to rebuild when read succeeds:
+    // stored #40 stays intact and local skipped record is carried in storage with a fresh ID.
+    const usKeyC = "mt:" + location.origin + "/unmerged-skip-collide";
+    S[usKeyC] = [{ id: 40, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0 }];
+    let failUsC = true;
+    window.__getHook = async (keys, data) => {
+        if (failUsC && [].concat(keys).includes(usKeyC)) throw new Error("C read failed");
+        const snap = {};
+        for (const k of [].concat(keys)) if (data[k] !== undefined) snap[k] = data[k];
+        return snap;
+    };
+    MT._routeChange("/unmerged-skip-collide");
+    await wait(80);
+    MT.makeClicker({
+        id: 40, mode: "point", x: 250, y: 100, intervalMs: 50, stopAfterMin: 0,
+        sensor: { fp: structuredClone(fpBomb), cond: "gte", value: "1" }
+    });
+    MT._routeChange("/unmerged-skip-b");
+    await wait(60);
+    Element.prototype.getBoundingClientRect = function () {
+        if (this.id === "bomb") throw new Error("bomb still broken");
+        return origRect.call(this);
+    };
+    MT._routeChange("/unmerged-skip-collide");
+    await wait(80);
+    MT._routeChange("/unmerged-skip-b");
+    await wait(60);
+    failUsC = false;
+    MT._routeChange("/unmerged-skip-collide");
+    await wait(200);
+    Element.prototype.getBoundingClientRect = origRect;
+    const stored6kC = (S[usKeyC] || []);
+    assert("unmerged skipped colliding ID: preserves stored #40 intact and saves skipped local record with fresh ID",
+        MT.clickers.has(40) && MT.clickers.get(40).mode === "element" &&
+        stored6kC.length === 2 && stored6kC[0].id === 40 && stored6kC[0].mode === "element" &&
+        stored6kC[1].mode === "point" && stored6kC[1].id !== 40,
+        `live=[${[...MT.clickers.keys()]}], storedC=${JSON.stringify(stored6kC.map(x => ({ id: x.id, mode: x.mode })))}`);
+    window.__getHook = null;
+
     MT.removeAll();
     document.getElementById("result").textContent =
         (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + lines.join("\n");
