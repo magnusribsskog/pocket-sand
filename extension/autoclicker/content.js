@@ -1368,12 +1368,19 @@
 
     const SENSOR_CONDS = new Set(["gte", "lte", "eq", "changes", "contains"]);
 
+    function validSensorValue(v) {
+        if (v === undefined || v === null || typeof v === "string") return true;
+        return typeof v === "number" && Number.isFinite(v);
+    }
+
     // → {lost:true} | {invalid:true, pass:false, why} | {pass, why, reading}.
     // `why` is the honest waiting status, always naming what the sensor reads.
     function evalSensor(c) {
         const s = c.sensor;
         if (!s || typeof s.cond !== "string" || !SENSOR_CONDS.has(s.cond))
             return { pass: false, invalid: true, why: `watch condition damaged — unknown operator "${String(s && s.cond)}"` };
+        if (!validSensorValue(s.value))
+            return { pass: false, invalid: true, why: "watch condition damaged — invalid value" };
         const el = readSensorEl(c);
         if (!el) return { lost: true };
         const reading = sensorReading(el);
@@ -2429,7 +2436,8 @@
     function validSensorSpec(s) {
         return !!(s && typeof s === "object" && s.fp && typeof s.fp === "object" &&
                   typeof s.fp.tag === "string" && s.fp.tag.trim().length > 0 &&
-                  typeof s.cond === "string" && SENSOR_CONDS.has(s.cond));
+                  typeof s.cond === "string" && SENSOR_CONDS.has(s.cond) &&
+                  validSensorValue(s.value));
     }
     function idTaken(id) {
         return clickers.has(id) || skipped.some(s => s.id === id);
@@ -2503,7 +2511,7 @@
                 ? { fp: cfg.sensor.fp,
                     fp0: cfg.sensor.fp0 || JSON.parse(JSON.stringify(cfg.sensor.fp)),
                     cond: cfg.sensor.cond,
-                    value: cfg.sensor.value ?? "" }
+                    value: cfg.sensor.value == null ? "" : String(cfg.sensor.value) }
                 : null,
             sensorBroken,
             sensorRaw: sensorBroken ? cfg.sensor : null,

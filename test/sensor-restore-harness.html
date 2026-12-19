@@ -355,6 +355,61 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
         `broken=${ch.sensorBroken}, sensorHid=${holdSensorHidAfter}, readHid=${holdReadHidAfter}`);
     MT.removeClicker(ch);
 
+    // 4d ── Damaged sensor value (e.g. { toString: null }) must go through sensorBroken, never throw after running=true
+    const badVals = [
+        ["gte with {toString:null}", { fp: structuredClone(fpScore12), cond: "gte", value: { toString: null } }],
+        ["contains with {toString:null}", { fp: structuredClone(fpScore12), cond: "contains", value: { toString: null } }],
+        ["eq with object", { fp: structuredClone(fpScore12), cond: "eq", value: { a: 1 } }],
+        ["lte with NaN", { fp: structuredClone(fpScore12), cond: "lte", value: NaN }],
+        ["changes with {toString:null}", { fp: structuredClone(fpScore12), cond: "changes", value: { toString: null } }]
+    ];
+    for (let idx = 0; idx < badVals.length; idx++) {
+        const [label, spec] = badVals[idx];
+        const path = "/damaged-val-" + idx;
+        S["mt:" + location.origin + path] = [{
+            id: 31 + idx, mode: "element", fp: structuredClone(fp1), x: 180, y: 120,
+            intervalMs: 50, stopAfterMin: 0, sensor: spec
+        }];
+        b1Clicks = 0;
+        MT._routeChange(path);
+        await wait(80);
+        const bv = MT.clickers.get(31 + idx);
+        let threw = null;
+        try { MT.start(bv); } catch (e) { threw = e; }
+        await wait(80);
+        assert(`damaged value (${label}): marked sensorBroken, no throw, not running, zero clicks`,
+            !threw && !!bv && bv.sensorBroken && !bv.running && bv.sad && b1Clicks === 0,
+            `threw=${threw}, broken=${bv && bv.sensorBroken}, running=${bv && bv.running}, clicks=${b1Clicks}`);
+        if (bv && bv.running) MT.stop(bv, "cleanup");
+    }
+    // Blank value and numeric value stay valid.
+    const blankValKey = "mt:" + location.origin + "/blank-val";
+    S[blankValKey] = [
+        { id: 38, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0,
+          sensor: { fp: structuredClone(fpScore12), cond: "gte", value: "" } },
+        { id: 39, mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0,
+          sensor: { fp: structuredClone(fpScore12), cond: "gte", value: 5 } }
+    ];
+    MT._routeChange("/blank-val");
+    await wait(80);
+    assert("valid sensor values: blank string and finite number stay valid",
+        MT.clickers.has(38) && !MT.clickers.get(38).sensorBroken &&
+        MT.clickers.has(39) && !MT.clickers.get(39).sensorBroken && MT.clickers.get(39).sensor.value === "5",
+        `38=${MT.clickers.get(38)?.sensorBroken}, 39=${MT.clickers.get(39)?.sensorBroken}/${MT.clickers.get(39)?.sensor?.value}`);
+    // Runtime mutation of sensor.value to { toString: null } must not throw or leave running=true.
+    const rtVal = MT.makeClicker({
+        mode: "element", fp: structuredClone(fp1), x: 180, y: 120, intervalMs: 50, stopAfterMin: 0,
+        sensor: { fp: structuredClone(fpScore12), cond: "gte", value: "5" }
+    });
+    rtVal.sensor.value = { toString: null };
+    let rtValThrew = null;
+    try { MT.start(rtVal); } catch (e) { rtValThrew = e; }
+    await wait(80);
+    assert("runtime bad sensor value: stopped cleanly with sad=true and no throw",
+        !rtValThrew && !rtVal.running && rtVal.sad,
+        `threw=${rtValThrew}, running=${rtVal.running}, sad=${rtVal.sad}, status="${rtVal.status}"`);
+    MT.removeClicker(rtVal);
+
     // 5 ── Skipped records preserved, IDs reserved, visible & recoverable (Sophie #2)
     const origRect = Element.prototype.getBoundingClientRect;
     let bombArmed = false;
