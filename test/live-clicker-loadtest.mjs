@@ -18,13 +18,15 @@ import { chromePath } from "./find-chrome.mjs";
 
 const EXT = process.env.EXT || join(dirname(fileURLToPath(import.meta.url)), "..", "extension");
 const S = mkdtempSync(join(tmpdir(), "mt-live-"));
-const BTN = (id, top) => `<button id="${id}" style="position:absolute;left:40px;top:${top}px;width:120px;height:40px">${id}</button>`;
+const BTN = (id, top, left = 40) => `<button id="${id}" style="position:absolute;left:${left}px;top:${top}px;width:120px;height:40px">${id}</button>`;
 const COUNT = `<script>window.n = {}; window.ev = [];
   for (const b of document.querySelectorAll("button")) for (const t of ["mousedown", "mouseup", "click"])
     b.addEventListener(t, e => { ev.push(b.id + ":" + t); if (t === "click") n[b.id] = (n[b.id] || 0) + 1; });</script>`;
 const PAGE = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">${BTN("alpha", 40)}${BTN("beta", 140)}${BTN("gamma", 240)}
 <p id="t" style="position:absolute;left:40px;top:340px;width:200px">Words here</p>
-<iframe id="fr" src="/frame.html" style="position:absolute;left:40px;top:420px;width:300px;height:200px"></iframe>${COUNT}`;
+<iframe id="fr" src="/frame.html" style="position:absolute;left:40px;top:420px;width:300px;height:200px"></iframe>
+${BTN("thief", 40, 800)}<input id="own" style="position:absolute;left:800px;top:700px">${COUNT}
+<script>thief.addEventListener("click", () => own.focus());</script>`;
 const FRAME = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">${BTN("inner", 40)}${COUNT}`;
 const server = createServer((q, r) => { r.setHeader("content-type", "text/html"); r.end(q.url.startsWith("/frame") ? FRAME : PAGE); });
 await new Promise(r => server.listen(0, "127.0.0.1", r));
@@ -47,7 +49,7 @@ async function conn(ws) {
 }
 let passed = 0, failed = 0;
 const ok = (n, c, d = "") => { c ? passed++ : failed++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${c ? "" : "  — " + (typeof d === "string" ? d : JSON.stringify(d))}`); };
-const watchdog = setTimeout(() => { console.log("FAIL  the run took over 5 minutes"); chrome.kill("SIGKILL"); process.exit(1); }, 300000);
+const watchdog = setTimeout(() => { console.log("FAIL  the run took over 8 minutes"); chrome.kill("SIGKILL"); process.exit(1); }, 480000);
 
 try {
   const page = await waitFor(async () => (await J("/json/list")).find(t => t.type === "page" && t.url === URL0), 30000);
@@ -136,6 +138,83 @@ try {
   for (const k of "900") await key(k, "Digit" + k, 48 + +k);
   await key("Tab", "Tab", 9);
   ok(".p-hold applies while holding", await iso("c.holdMs === 900 && c.running"));
+  await clear();
+
+  // ── 1b. The panel is a form: typed text is a draft until it is committed ───
+  const fill = async (sel, text) => { await clickAt(await mid(field(sel))); await key("a", "KeyA", 65, 2); if (!text) await key("Backspace", "Backspace", 8); for (const k of text) await key(k, "", /\w/.test(k) ? k.charCodeAt(0) : 0); };
+  const enter = () => key("Enter", "Enter", 13), escape = () => key("Escape", "Escape", 27), tabKey = () => key("Tab", "Tab", 9);
+  const shut = () => iso(`${field(".panel")}.style.display === "none"`);
+  const state = async () => ({ shown: await val(".p-interval"), stored: await iso("c.intervalMs"), running: await iso("c.running"), closed: await shut(),
+    focus: await iso(`document.activeElement.id + "/" + (R.activeElement?.className || "")`), own: await inPage("own.value") });
+  const is = async (name, shown, stored, more = {}) => { await sleep(150); const s = await state();
+    ok(name, s.shown === String(shown) && s.stored === stored && Object.entries(more).every(([k, v]) => s[k] === v), s); };
+  const begin = async (o = {}, go = true, id = "alpha") => { await clear(); await inPage(`own.value = ""; 1`); await iso(`window.c = make("${id}", ${JSON.stringify(o)}, ${go}); 1`); await openPanel("c"); };
+
+  // The page takes the focus whenever its button is clicked, by the clicker too.
+  await begin({}, true, "thief"); await fill(".p-interval", "3"); await sleep(1500);
+  await is("a page that takes the focus does not commit a half-typed rate", 3, 1000, { running: true, focus: "own/" });
+  await key("5", "Digit5", 53);
+  await is("the next key goes to the page's own field, and the draft stays", 3, 1000, { own: "5" });
+  await clickAt(await mid(field(".p-interval"))); await key("End", "End", 35); await key("5", "Digit5", 53); await enter();
+  await is("typing on from the draft and Enter commits the whole number", 35, 35, { running: true });
+  await begin({ intervalMs: 700 }, true, "thief"); await fill(".p-interval", ""); await sleep(1200); await openPanel("c");
+  await is("an emptied field whose focus is taken leaves the stored rate alone", 700, 700);
+  await begin({}, true, "thief"); await fill(".p-interval", "35"); await sleep(1500);
+  await clickAt([700, 700]);
+  await is("a draft that lost the focus to the page commits at the person's next click elsewhere", 35, 35);
+  await begin({}, true, "thief"); await fill(".p-interval", "35"); await sleep(1500);
+  await clickAt(await mid(field(".b-close"))); await openPanel("c");
+  await is("and at CLOSE", 35, 35);
+
+  // Nothing but the person changes a draft.
+  await begin(); await fill(".p-interval", "3"); await iso(`${field(".p-interval")}.value = "1000"; 1`); await sleep(1300);
+  await is("a field changed by something else gets its draft back", 3, 1000);
+  await key("End", "End", 35); await key("5", "Digit5", 53); await iso(`${field(".p-interval")}.value = "1000"; 1`); await enter();
+  await is("and the draft is what gets committed", 35, 35);
+
+  // Every way of finishing.
+  for (const [name, end] of Object.entries({ "Enter": enter, "Tab": tabKey, "a click on the page": () => clickAt([700, 700]),
+    "CLOSE": async () => clickAt(await mid(field(".b-close"))), "opening the panel again": () => openPanel("c") })) {
+    await begin(); await fill(".p-interval", "35"); await end(); await sleep(150);
+    if (await shut()) await openPanel("c");
+    await is(`${name} commits a rate, and the clicker runs on`, 35, 35, { running: true });
+  }
+  await begin(); await fill(".p-interval", "35"); await enter(); await sleep(1000); const c0 = await n("alpha"); await sleep(1000);
+  ok("a committed rate is the running clicker's rate from its next interval", await n("alpha") >= c0 + 10, [c0, await n("alpha")]);
+  await begin(); await fill(".p-interval", "35"); await escape();
+  await is("Escape cancels the draft and shows the stored rate", 1000, 1000, { closed: false });
+  await escape(); await is("Escape without a draft closes the panel", 1000, 1000, { closed: true });
+
+  await begin(); await iso(`window.d = make("beta", { intervalMs: 2000 }, false); 1`);
+  await fill(".p-interval", "35"); await iso(`d.iconEl.focus(); 1`); await key("c", "KeyC", 67); await sleep(200);
+  ok("opening another clicker's panel commits the draft to the one it was typed for", await iso("c.intervalMs === 35 && d.intervalMs === 2000") && await val(".p-interval") === "2000",
+     [await iso("[c.intervalMs, d.intervalMs]"), await val(".p-interval")]);
+
+  // Only what was typed, and what was stored is what shows.
+  await begin(); await fill(".p-interval", "3"); await iso(`${field(".p-auto")}.click(); 1`);
+  await is("a checkbox commits itself, not a half-typed rate", 3, 1000); ok("the checkbox did commit", await iso("c.autoStart"));
+  await begin(); await iso("c.jitterMs = 7; 1"); await fill(".p-interval", "500"); await enter();
+  ok("a commit writes only the field that was typed in", await iso("c.intervalMs === 500 && c.jitterMs === 7"), await iso("[c.intervalMs, c.jitterMs]"));
+  for (const [text, want] of [["10", 30], ["", 700], ["-5", 700], ["1e", 700]]) {
+    await begin({ intervalMs: 700 }); await fill(".p-interval", text); await enter();
+    await is(`a rate of "${text}" shows what was stored`, want, want);
+  }
+  for (const [text, want] of [["0", 0], ["", 9], ["-1", 9], ["0.5", 9]]) {
+    await begin({ stopAfterN: 9 }, false); await fill(".p-nmax", text); await enter();
+    ok(`a click limit of "${text}" is ${want}`, await iso("c.stopAfterN") === want && await val(".p-nmax") === String(want), [await iso("c.stopAfterN"), await val(".p-nmax")]);
+  }
+
+  // What a commit sets off besides.
+  const pickOption = (sel, v) => iso(`${field(sel)}.value = "${v}"; ${field(sel)}.dispatchEvent(new Event("change", { bubbles: true })); 1`);
+  await begin(); await pickOption(".p-action", "hold");
+  ok("changing the action stops a running clicker", await iso(`c.action === "hold" && !c.running`));
+  await begin(); await iso(`${field(".p-navguard")}.click(); 1`);
+  ok("so does the navigation guard", await iso("c.navGuard && !c.running"));
+  await begin({ sensor: { fp: await iso(`__MT.fingerprint(document.getElementById("t"))`), cond: "contains", value: "Words" } }, false);
+  await iso(`c._sensorLast = "x"; 1`); await fill(".p-sval", "here"); await tabKey();
+  ok("changing the watched value resets the baseline", await iso(`c.sensor.value === "here" && c._sensorLast === undefined`));
+  await iso(`c._sensorLast = "x"; 1`); await pickOption(".p-scond", "changes");
+  ok("and so does its condition", await iso(`c.sensor.cond === "changes" && c._sensorLast === undefined`));
   await clear();
 
   // ── 2. Bug Jar pauses the clickers ────────────────────────────────────────

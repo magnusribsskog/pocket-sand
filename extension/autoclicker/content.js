@@ -2314,13 +2314,74 @@
     panel.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
             e.preventDefault(); e.stopPropagation();
+            if (drafts.size) {                  // first the typing, then the panel
+                for (const f of drafts.has(e.target) ? [e.target] : [...drafts.keys()]) {
+                    drafts.delete(f); showStored(f);
+                }
+                return;
+            }
             panel.style.display = "none";
             panelFor = null;
         }
+        if (e.key === "Enter" && !e.isComposing) commit(e.target);
+        if (e.key === "Tab" && e.isTrusted) personLeaves();
     });
 
     let panelFor = null;
     const $ = (sel) => panel.querySelector(sel);
+
+    // ── The panel is a form ─────────────────────────────────────────────────
+    // What is typed is a draft, held here from the first key and not in the
+    // field alone: a running clicker works on the page meanwhile, and the
+    // page may take the focus or the field's text (Magnus, 2026-12-22).
+    // Every draft belongs to panelFor.
+    const drafts = new Map();       // field -> text
+    const NUMBERS = {               // field -> [setting, lowest value]
+        "p-interval": ["intervalMs", MIN_INTERVAL_MS], "p-jitter": ["jitterMs", 0],
+        "p-nmax": ["stopAfterN", 0], "p-tmax": ["stopAfterMin", 0], "p-hold": ["holdMs", 0]
+    };
+    function showStored(f) {
+        const c = panelFor, num = NUMBERS[f.className];
+        f.value = num ? c[num[0]] : c.sensor ? c.sensor.value : "";
+    }
+    function commit(f) {
+        if (!panelFor || !drafts.has(f)) return;
+        const c = panelFor, text = drafts.get(f), num = NUMBERS[f.className];
+        drafts.delete(f);
+        if (num) {
+            // Empty, negative, or a fraction that would round down to 0
+            // ("no limit"): not a number for this field, so nothing changes.
+            const v = text.trim() ? Number(text) : NaN;
+            if (v === 0 || v >= 1) c[num[0]] = Math.max(num[1], Math.trunc(v));
+        } else if (c.sensor && text !== c.sensor.value) {
+            c.sensor.value = text;
+            c._sensorLast = undefined;   // fresh baseline for "changes"
+        }
+        showStored(f);
+        save();
+    }
+    function commitAll() { for (const f of [...drafts.keys()]) commit(f); }
+
+    // A field loses the focus because the person leaves it, or because the
+    // page calls focus(). Only a real press or Tab is the person, and the
+    // focus moves within that same task; any other loss keeps the draft.
+    let leaving = false;
+    function personLeaves() { leaving = true; setTimeout(() => { leaving = false; }); }
+    window.addEventListener("mousedown", (e) => {
+        if (!e.isTrusted || !panelFor || !drafts.size) return;
+        const at = e.composedPath();
+        // A draft whose field the page took the focus from: this press is
+        // where the person leaves it.
+        for (const f of [...drafts.keys()])
+            if (f !== root.activeElement && !at.includes(f)) commit(f);
+        if (!at.includes(root.activeElement)) personLeaves();
+    }, true);
+    panel.addEventListener("focusout", (e) => { if (leaving) commit(e.target); });
+    panel.addEventListener("input", (e) => {
+        const f = e.target;
+        if (e.isTrusted && panelFor && (NUMBERS[f.className] || f.className === "p-sval"))
+            drafts.set(f, f.value);
+    });
 
     // Click rows and hold rows are mutually exclusive; the valve row is not.
     // Sensor rows are click-only (hold ignores sensors) and the condition
@@ -2347,6 +2408,8 @@
     }
 
     function openPanel(c) {
+        commitAll();                 // to the clicker they were typed for
+        drafts.clear();
         panelFor = c;
         $(".p-id").textContent = "#" + c.id;
         $(".p-interval").value = c.intervalMs;
@@ -2384,6 +2447,7 @@
 
     function refreshPanel(c) {
         if (panelFor !== c || panel.style.display === "none") return;
+        for (const [f, text] of drafts) if (f.value !== text) f.value = text;
         const st = $(".status");
         st.textContent = statusOf(c) + (c.count ? ` · ${c.count} clicks` : "");
         st.className = "status" + (c.sad ? " bad" : "");
@@ -2426,40 +2490,37 @@
         bs.className = "p-toggle " + (c.running ? "b-stop" : "b-start");
     }
 
-    function readPanelInto(c) {
-        c.intervalMs   = Math.max(MIN_INTERVAL_MS, parseInt($(".p-interval").value, 10) || 1000);
-        c.jitterMs     = Math.max(0, parseInt($(".p-jitter").value, 10) || 0);
-        c.stopAfterN   = Math.max(0, parseInt($(".p-nmax").value, 10) || 0);
-        c.stopAfterMin = Math.max(0, parseInt($(".p-tmax").value, 10) || 0);
-        c.autoStart    = $(".p-auto").checked;
-        c.holdMs       = Math.max(0, parseInt($(".p-hold").value, 10) || 0);
+    // Checkboxes and dropdowns commit at once, and only themselves.
+    function commitChoice(c, f) {
+        if (f.className === "p-auto") c.autoStart = f.checked;
         // Turning the guard off mid-wait must not leave the pending one-shot
         // armed behind it — the checkbox would then be lying about the mode
         // the clicker is actually in.
-        const guard = $(".p-navguard").checked;
-        if (guard !== c.navGuard) {
-            c.navGuard = guard;
+        if (f.className === "p-navguard" && f.checked !== c.navGuard) {
+            c.navGuard = f.checked;
             if (c.running) stop(c, "stopped — navigation handling changed");
         }
-        if (c.sensor) {
-            const cond = $(".p-scond").value, val = $(".p-sval").value;
-            if (cond !== c.sensor.cond || val !== c.sensor.value) {
-                c.sensor.cond = cond;
-                c.sensor.value = val;
-                c._sensorLast = undefined;   // fresh baseline for "changes"
-            }
+        if (f.className === "p-scond" && c.sensor && f.value !== c.sensor.cond) {
+            c.sensor.cond = f.value;
+            c._sensorLast = undefined;   // fresh baseline for "changes"
         }
-        const newAction = $(".p-action").value;
-        if (newAction !== c.action) {
+        if (f.className === "p-action" && f.value !== c.action) {
             if (c.running) stop(c, "stopped — action changed");
-            c.action = newAction;
+            c.action = f.value;
             updateIcon(c); refreshPanel(c);
         }
         syncPanelRows();
         save();
     }
 
-    panel.addEventListener("change", () => { if (panelFor) readPanelInto(panelFor); });
+    panel.addEventListener("change", (e) => {
+        const f = e.target;
+        if (!panelFor) return;
+        if (!NUMBERS[f.className] && f.className !== "p-sval") commitChoice(panelFor, f);
+        // On a text field, "change" with the focus still there is the arrows.
+        // Without it, the focus is on its way out: see focusout.
+        else if (f === root.activeElement && document.hasFocus()) commit(f);
+    });
     $(".p-spick").addEventListener("click", () => {
         if (!panelFor) return;
         const c = panelFor;
@@ -2468,6 +2529,7 @@
             c.sensor = null; c.sensorEl = null; c.sensorBroken = false; c.sensorRaw = null;
             c.gated = false;
             c._sensorLast = undefined;
+            drafts.delete($(".p-sval"));
             if (wasBroken) { c.sad = false; c.status = "sensor cleared"; }
             syncSensorBadge(c); syncPanelRows();
             updateIcon(c); refreshPanel(c); save();
@@ -2486,7 +2548,7 @@
     });
     $(".p-toggle").addEventListener("click", () => {
         if (!panelFor) return;
-        readPanelInto(panelFor);
+        commitAll();
         panelFor.running ? stop(panelFor, "stopped by you") : start(panelFor);
     });
     // A clicker's widget is shaped by its mode (a point has a dot and a
@@ -2538,6 +2600,7 @@
         panel.style.display = "none"; panelFor = null;
     });
     $(".b-close").addEventListener("click", () => {
+        commitAll();
         panel.style.display = "none"; panelFor = null;
     });
 
