@@ -94,7 +94,7 @@ try {
   await P.send("Runtime.enable"); await P.send("Page.enable");
   await P.send("Emulation.setDeviceMetricsOverride", {width:1200, height:1000, deviceScaleFactor:1, mobile:false});
 
-  async function isolated() {
+  async function isolated(ms) {
     return waitFor(async () => {
       for (const e of P.events.filter(e => e.method === "Runtime.executionContextCreated").reverse()) {
         const c = e.params.context;
@@ -102,9 +102,12 @@ try {
         if (val(await P.send("Runtime.evaluate", { expression: "typeof ReportKit === 'object'", contextId: c.id, returnByValue: true }))) return c;
       }
       return null;
-    });
+    }, ms);
   }
-  let iso = await isolated();
+  // The page is opened on Chrome's command line and can load before the extension has registered
+  // its content scripts; then they never arrive. If none shows up, reload once.
+  let iso = await isolated(8000);
+  if (!iso) { await P.send("Page.reload"); iso = await isolated(); }
   if (!iso) throw new Error("the content scripts never ran on the test page");
   const inIso = async expr => val(await P.send("Runtime.evaluate", { expression: expr, contextId: iso.id, awaitPromise: true, returnByValue: true }));
   const inPage = async expr => val(await P.send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }));
