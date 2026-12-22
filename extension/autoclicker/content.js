@@ -230,6 +230,14 @@
         .panel .status { color: #b3b8ca; font-style: italic; margin: 6px 0;
                          min-height: 14px; }
         .panel .status.bad { color: #ff9995; }
+        /* A draft. The line has its room at all times, so nothing moves. */
+        .panel .unsaved { color: #ffda65; font-weight: 700; line-height: 16px;
+                          height: 16px; pointer-events: none; }
+        .panel .frow[data-unsaved] { position: relative; }
+        .panel .frow[data-unsaved]::before {
+            content: "✎"; position: absolute; left: -13px; color: #ffda65; pointer-events: none;
+        }
+        .panel .frow[data-unsaved] > input { border: 1px dashed #ffda65; }
         .panel .sread { color: #94ccff; font-style: italic; margin: 4px 0; }
         .panel .p-spick {
             cursor: pointer; font-family: "Segoe UI", Lato, system-ui, sans-serif; font-size: 13px;
@@ -1543,15 +1551,17 @@
     // skipped in the list: by reference, or a page could pass its own cover
     // off as ours. (Bug Jar is in the top frame only; so is its UI.) At every
     // level: a shadow root's hit test also names what lies over it from
-    // outside. They used to be hidden for the length of the hit
+    // outside. The list is only for that, since it has an image map's <img>
+    // and not its <area>. They used to be hidden for the length of the hit
     // test instead, and that broke the open panel on every tick: hiding a
     // field ends a press on its arrows without the "change" that commits it,
     // and closes an open dropdown (Magnus, 2026-12-22).
+    const ownUI = (e) => e === host || (typeof ReportKit === "object" && ReportKit.owns(e));
     function deepElementFromPoint(x, y) {
         let el = null;
         for (let scope = document; scope; scope = el.shadowRoot) {
-            const inner = scope.elementsFromPoint(x, y)
-                .find(e => e !== host && !(typeof ReportKit === "object" && ReportKit.owns(e)));
+            let inner = scope.elementFromPoint(x, y);
+            if (ownUI(inner)) inner = scope.elementsFromPoint(x, y).find(e => !ownUI(e));
             if (!inner || inner === el) break;
             el = inner;
         }
@@ -2335,6 +2345,7 @@
         <div class="frow"><label for="mt-p-tmax">stop after (min, 0=∞)</label><input id="mt-p-tmax" class="p-tmax" type="number" min="0"></div>
         <div class="frow"><label for="mt-p-auto">restart on page load</label><input id="mt-p-auto" class="p-auto" type="checkbox"></div>
         <div class="status"></div>
+        <div class="unsaved" role="status"></div>
         <div class="btns">
             <button class="p-toggle b-start">START</button>
             <button class="b-remove">REMOVE</button>
@@ -2357,7 +2368,7 @@
             panelFor = null;
         }
         if (e.key === "Enter" && !e.isComposing) commit(e.target);
-        if (e.key === "Tab" && e.isTrusted) personLeaves();
+        if (e.key === "Tab" && e.isTrusted && !e.ctrlKey && !e.altKey && !e.metaKey) commit(e.target);
     });
 
     let panelFor = null;
@@ -2373,10 +2384,11 @@
         "p-interval": ["intervalMs", MIN_INTERVAL_MS], "p-jitter": ["jitterMs", 0],
         "p-nmax": ["stopAfterN", 0], "p-tmax": ["stopAfterMin", 0], "p-hold": ["holdMs", 0]
     };
-    function showStored(f) {
+    function storedOf(f) {
         const c = panelFor, num = NUMBERS[f.className];
-        f.value = num ? c[num[0]] : c.sensor ? c.sensor.value : "";
+        return num ? c[num[0]] : c.sensor ? c.sensor.value : "";
     }
+    function showStored(f) { f.value = storedOf(f); syncDrafts(); }
     function commit(f) {
         if (!panelFor || !drafts.has(f)) return;
         const c = panelFor, text = drafts.get(f), num = NUMBERS[f.className];
@@ -2395,61 +2407,30 @@
     }
     function commitAll() { for (const f of [...drafts.keys()]) commit(f); }
 
-    // A field loses the focus because the person leaves it, or because the
-    // page calls focus(). Only a real press or Tab is the person, and the
-    // focus moves within that same task; any other loss keeps the draft.
-    let leaving = false;
-    function personLeaves() { leaving = true; setTimeout(() => { leaving = false; }); }
+    // Only what the person does to the panel or to this document saves a draft:
+    // Enter, Tab, a press outside the field, CLOSE, START, STOP, START ALL. A
+    // focus that is gone says nothing: the page can take it, bring up a window
+    // or never let us hear of a press. So any other draft stays, and says so.
+    function syncDrafts() {
+        let any = false;
+        for (const f of panel.querySelectorAll("input:not([type=checkbox])")) {
+            const on = drafts.has(f) && drafts.get(f) !== String(storedOf(f));
+            f.closest(".frow").toggleAttribute("data-unsaved", on);
+            any = any || on;
+        }
+        const line = $(".unsaved"), text = any ? "Not saved yet: press Enter" : "";
+        if (line.textContent !== text) line.textContent = text;   // once, for a screen reader
+    }
     window.addEventListener("mousedown", (e) => {
-        if (!e.isTrusted) return;
-        pressedAt = touchedAt = Date.now();
-        if (pressWanted) tellPress();
-        if (!panelFor || !drafts.size) return;
+        if (!e.isTrusted || !drafts.size) return;
         const at = e.composedPath();
-        // A draft whose field the page took the focus from: this press is
-        // where the person leaves it.
-        for (const f of [...drafts.keys()])
-            if (f !== root.activeElement && !at.includes(f)) commit(f);
-        if (!at.includes(root.activeElement)) personLeaves();
+        for (const f of [...drafts.keys()]) if (!at.includes(f)) commit(f);
     }, true);
-    panel.addEventListener("focusout", (e) => { if (leaving) commit(e.target); });
     panel.addEventListener("input", (e) => {
         const f = e.target;
-        if (e.isTrusted && panelFor && (NUMBERS[f.className] || f.className === "p-sval")) {
-            drafts.set(f, f.value);
-            touchedAt = Date.now();
-        }
-    });
-
-    // Another tab or window in front: the person has left. Unless our own
-    // click did it: a page that opens a window uses up the right to, which
-    // typing gave it, and an alert holds our click until it is closed.
-    let windowTookAt = 0;
-    const windowTaken = () => Date.now() - windowTookAt < 1000;
-    window.addEventListener("pagehide", () => { windowTookAt = Date.now(); });   // hidden comes next
-    document.addEventListener("visibilitychange", () => { if (document.hidden && !windowTaken()) commitAll(); });
-    // A focus that went into a frame proves nothing: the page can move it
-    // there, and so can a clicker's click in the frame. The person's press is
-    // heard only in the frame itself, so ask the tab's other frames for one,
-    // since the last key or press here or still to come. A frame can't tell
-    // a window that lost the focus from a page that took it; the top can.
-    let pressedAt = 0, touchedAt = 0, pressWanted = false;
-    function tellPress() {
-        pressWanted = false;
-        if (hasChrome && stillHere()) chrome.runtime.sendMessage({ type: "report-pressed" }).catch(() => {});
-    }
-    function pressAsked(since) {
-        if (pressedAt > since || (isTop && !document.hasFocus())) tellPress();
-        else pressWanted = true;
-    }
-    function pressedElsewhere() {
-        for (const f of [...drafts.keys()]) if (!f.matches(":focus")) commit(f);
-    }
-    window.addEventListener("blur", (e) => {
-        if (!e.isTrusted || !drafts.size || windowTaken()) return;
-        if (isTop && !document.hasFocus()) commitAll();
-        else if (hasChrome && stillHere())
-            chrome.runtime.sendMessage({ type: "report-press-ask", since: touchedAt }).catch(() => {});
+        if (!e.isTrusted || !panelFor || !(NUMBERS[f.className] || f.className === "p-sval")) return;
+        drafts.set(f, f.value);
+        syncDrafts();
     });
 
     // Our own click can make the page call focus(), in the middle of somebody's
@@ -2460,9 +2441,7 @@
     function keepingFocus(fire) {
         const c = panelFor, f = root.activeElement;
         const ours = c && document.hasFocus() && f && panel.contains(f) && f.matches("input, select");
-        const from = Date.now(), ua = navigator.userActivation, could = !!ua && ua.isActive;
         fire();
-        if ((could && !ua.isActive) || Date.now() - from > 200) windowTookAt = Date.now();
         if (ours && panelFor === c && root.activeElement !== f) f.focus({ preventScroll: true });
     }
 
@@ -2531,6 +2510,7 @@
     function refreshPanel(c) {
         if (panelFor !== c || panel.style.display === "none") return;
         for (const [f, text] of drafts) if (f.value !== text) f.value = text;
+        syncDrafts();
         const st = $(".status");
         st.textContent = statusOf(c) + (c.count ? ` · ${c.count} clicks` : "");
         st.className = "status" + (c.sad ? " bad" : "");
@@ -2601,7 +2581,7 @@
         if (!panelFor) return;
         if (!NUMBERS[f.className] && f.className !== "p-sval") commitChoice(panelFor, f);
         // On a text field, "change" with the focus still there is the arrows.
-        // Without it, the focus is on its way out: see focusout.
+        // Without it, the focus is on its way out, and that saves nothing.
         else if (f === root.activeElement && document.hasFocus()) commit(f);
     });
     $(".p-spick").addEventListener("click", () => {
@@ -2857,6 +2837,7 @@
     }
 
     function startAll(why) {
+        commitAll();
         for (const c of clickers.values()) if (!c.running || c.paused) start(c, why);
     }
 
@@ -3619,12 +3600,6 @@
                 break;
             case "MT_JAR_RESTART":
                 restartPaused();
-                break;
-            case "MT_PRESS_ASK":
-                pressAsked(msg.since);
-                break;
-            case "MT_PRESSED":
-                pressedElsewhere();
                 break;
         }
         sendResponse({

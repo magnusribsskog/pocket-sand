@@ -88,14 +88,6 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
                 .then(r => reply(!!(r && r.waiting)), () => reply(false));
             return true;   // the answer comes later
         }
-        // AutoClicker's panel, asking the tab's frames whether the person pressed there.
-        case 'report-press-ask':
-        case 'report-pressed': {
-            if (tabId == null) return;
-            chrome.tabs.sendMessage(tabId, msg.type === 'report-pressed' ? { type: 'MT_PRESSED' }
-                : { type: 'MT_PRESS_ASK', since: msg.since }).catch(() => {});
-            return;
-        }
         case 'report-done': {
             if (tabId == null || !fromCard(sender)) return;
             chrome.tabs.sendMessage(tabId, { type: 'report-done', token: msg.token }, { frameId: 0 }).catch(() => {});
