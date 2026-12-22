@@ -635,6 +635,12 @@ try {
     const s = await now(); ok(`${name} ends the wait, and nothing is clicked later`, before && s.clicks === 0 && !s.running && why.test(s.status), { before, ...s });
   }
 
+  // Dragged from a link to a button: no longer a one-time click, so the wait ends too, and clearing the watch must not let it go on.
+  await watched({ nav: { kind: "link", to: "https://elsewhere.example/", guard: true } }); await say("Not yet"); await iso("o.placed = true; __MT.start(o); 1"); await sleep(1000);
+  { const before = await iso("o.running"), [x, y] = await mid(`document.getElementById("beta")`), clicksBefore = await n("beta");
+    await iso(`o.x = ${x} + scrollX; o.y = ${y} + scrollY; __MT._reaimAfterDrag(o); 1`); await say("Words"); await sleep(3400);
+    const s = await now(); ok("dragging it from a link to a button ends the wait, and nothing is clicked", before && !s.running && /aimed at something else/.test(s.status) && await n("beta") === clicksBefore, { before, beta: await n("beta"), ...s }); }
+
   await watched(); await say("Not yet"); await iso("__MT.start(o); 1"); await sleep(3200); await arm(); await say("Words"); await sleep(3500);
   ok("a Bug Jar pause holds the wait too", await n("alpha") === 0 && await iso("o.running && !!o.paused"), await now());
   await key("Escape", "Escape", 27); await sleep(200); await here(); await sleep(1500);

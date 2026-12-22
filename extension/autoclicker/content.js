@@ -2707,7 +2707,12 @@
     // where the handle now sits.
     function reaimAfterDrag(c) {
         if (c.placed) {
+            const guard = c.navGuard;
             applyAim(c, aimAt(c.x, c.y, c.preferSpot ? "spot" : "thing"));
+            // From a link to a button or back is another kind of clicking, as
+            // when the guard is ticked in the panel: the old one must not go on.
+            if (c.running && c.action !== "hold" && c.navGuard !== guard)
+                stop(c, "stopped — aimed at something else, start again");
             rebuildWidget(c);
             return;
         }
@@ -3311,8 +3316,7 @@
         let flush = unsaved || !!saveTimer;
         for (const c of clickers.values()) {
             if (c.count) flush = true;
-            // A one-time click has stopped its clicker by now; it left all the same.
-            if (!(c.running || c.navGuard) || !c.autoStart || !c.lastClickAt || !led) continue;
+            if (!c.running || !c.autoStart || !c.lastClickAt || !led) continue;
             // A link click navigates DURING our click, before lastClickAt is
             // stamped, so the page can lead by a few ms.
             const gap = led - c.lastClickAt;

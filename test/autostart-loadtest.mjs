@@ -161,7 +161,7 @@ try {
      s4[0] && s4[0].running === false && s4[0].trapped === true, JSON.stringify(s4));
   ok("and it says why", s4[0] && /auto-start refused/.test(s4[0].status), s4[0] && s4[0].status);
 
-  // 5. The same trap, for a one-time click that first waits for its watch.
+  // 5. A one-time click that waits for its watch: leaving is not its doing.
   await run(`(() => { window.__MT.removeAll(); const el = document.getElementById("away"), sign = document.getElementById("cookie"); sign.textContent = "wait";
     const c = window.__MT.makeClicker({ mode: "element", fp: window.__MT.fingerprint(el), x: 310, y: 50, navGuard: true,
       sensor: { fp: window.__MT.fingerprint(sign), cond: "contains", value: "cookie" },
@@ -171,12 +171,6 @@ try {
   P.freshLoad(); await P.send("Page.reload"); run = await P.iso();   // the page says "cookie" again after a load
   const w5 = await waitFor(async () => { const s = JSON.parse(await run(STATE) || "[]"); return s[0] && s[0].running ? s : null; }, 7000);
   ok("leaving the page while it waits does not count as its click", w5 && !w5[0].trapped, await run(STATE));
-  const left5 = await waitFor(async () => (await J("/json/list")).some(t => t.type === "page" && /page2\.html$/.test(t.url)), 9000);
-  await sleep(300); await P.send("Page.navigate", { url: PAGE });
-  P.freshLoad(); await sleep(300); run = await P.iso();
-  await sleep(3800);
-  const s5 = JSON.parse(await run(STATE) || "[]");
-  ok("one that clicked and left the page is refused on return", left5 && s5[0] && !s5[0].running && s5[0].trapped && /auto-start refused/.test(s5[0].status), JSON.stringify([left5, s5]));
   P.close();
 } catch (e) { out.push("FAIL  harness crashed: " + e.stack); }
 chrome.kill();
