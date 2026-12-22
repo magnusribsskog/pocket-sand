@@ -1667,7 +1667,7 @@
         if (!stillHere()) return false;
         const t = resolveTarget(c);
         if (!t) return false;
-        fireClick(t.el, t.cx, t.cy);
+        keepingFocus(() => fireClick(t.el, t.cx, t.cy));
         return true;
     }
 
@@ -2032,7 +2032,7 @@
     function press(c, statusMsg) {
         const t = resolveTarget(c);
         if (!t) return stop(c, "target not found", true);
-        fireDown(t.el, t.cx, t.cy);
+        keepingFocus(() => fireDown(t.el, t.cx, t.cy));
         c.held = { el: t.el, cx: t.cx, cy: t.cy };
         c.running = true; c.startedAt = Date.now();
         c.status = statusMsg || "holding";
@@ -2074,7 +2074,7 @@
                 const r = el.getBoundingClientRect();
                 cx = r.left + r.width / 2; cy = r.top + r.height / 2;
             }
-            if (el) fireUp(el, cx, cy);
+            if (el) keepingFocus(() => fireUp(el, cx, cy));
             c.held = null;
         }
         c.status = reason || "stopped";
@@ -2412,6 +2412,18 @@
         if (e.isTrusted && panelFor && (NUMBERS[f.className] || f.className === "p-sval"))
             drafts.set(f, f.value);
     });
+
+    // Our own click can make the page call focus(), in the middle of somebody's
+    // typing. Events we dispatch run to their end before any real one, so a
+    // loss in here is never the person's. One attempt: a page that takes the
+    // focus again keeps it. Chrome puts the caret or selection back itself,
+    // in number fields too, which don't let us read or set it.
+    function keepingFocus(fire) {
+        const c = panelFor, f = root.activeElement;
+        const ours = c && document.hasFocus() && f && panel.contains(f) && f.matches("input, select");
+        fire();
+        if (ours && panelFor === c && root.activeElement !== f) f.focus({ preventScroll: true });
+    }
 
     // Click rows and hold rows are mutually exclusive; the valve row is not.
     // Sensor rows are click-only (hold ignores sensors) and the condition

@@ -26,7 +26,8 @@ const PAGE = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">${BTN(
 <p id="t" style="position:absolute;left:40px;top:340px;width:200px">Words here</p>
 <iframe id="fr" src="/frame.html" style="position:absolute;left:40px;top:420px;width:300px;height:200px"></iframe>
 ${BTN("thief", 40, 800)}<input id="own" style="position:absolute;left:800px;top:700px">${COUNT}
-<script>thief.addEventListener("click", () => own.focus());</script>`;
+<script>window.steal = () => own.focus(); window.down = () => {};
+  thief.addEventListener("click", () => steal()); thief.addEventListener("mousedown", () => down());</script>`;
 const FRAME = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">${BTN("inner", 40)}${COUNT}`;
 const server = createServer((q, r) => { r.setHeader("content-type", "text/html"); r.end(q.url.startsWith("/frame-tiny") ? FRAME.replace("top:40px", "top:4px") : q.url.startsWith("/frame") ? FRAME : PAGE); });
 await new Promise(r => server.listen(0, "127.0.0.1", r));
@@ -150,7 +151,61 @@ try {
     ok(name, s.shown === String(shown) && s.stored === stored && Object.entries(more).every(([k, v]) => s[k] === v), s); };
   const begin = async (o = {}, go = true, id = "alpha") => { await clear(); await inPage(`own.value = ""; 1`); await iso(`window.c = make("${id}", ${JSON.stringify(o)}, ${go}); 1`); await openPanel("c"); };
 
-  // The page takes the focus whenever its button is clicked, by the clicker too.
+  // The page takes the focus when our click lands: it goes back to the field.
+  const HERE = "pocket-sand-root/p-interval", STEAL = "steal = () => own.focus(); down = () => {}; own.onblur = null; 1";
+  await begin({}, true, "thief"); await fill(".p-interval", "3"); await sleep(1300);
+  await is("a page that takes the focus at our click gives it back, and nothing is committed", 3, 1000, { running: true, focus: HERE });
+  await key("5", "Digit5", 53);
+  await is("the next key goes on where the typing was", 35, 1000, { own: "", focus: HERE });
+  await enter(); await is("and Enter commits it", 35, 35, { running: true });
+  const left = (modifiers = 0) => key("ArrowLeft", "ArrowLeft", 37, modifiers);
+  for (const [name, move, want] of [["the caret inside a number", [0, 0], "12534"], ["a selection in a number", [0, 8, 8], "154"]]) {
+    await begin({}, true, "thief"); await fill(".p-interval", "1234"); for (const m of move) await left(m);
+    await sleep(1300); await key("5", "Digit5", 53);
+    await is(`${name} is where it was`, want, 1000, { own: "" });
+  }
+  await begin({ sensor: { fp: await iso(`__MT.fingerprint(document.getElementById("t"))`), cond: "contains", value: "Words" } }, true, "thief");
+  await fill(".p-sval", "Word"); await left(); await left(8); await left(8);
+  const sel = () => iso(`(f => [f === R.activeElement, f.selectionStart, f.selectionEnd, f.selectionDirection].join())(${field(".p-sval")})`);
+  await sleep(1300); ok("so is a selection in a text field, with its direction", await sel() === "true,1,3,backward", await sel());
+
+  await begin({}, true, "thief"); await fill(".p-interval", "3"); await inPage("steal = () => document.activeElement.blur(); 1"); await sleep(1300);
+  await is("a page that only drops the focus gives it back too", 3, 1000, { focus: HERE });
+  await inPage("window.fights = 0; steal = () => { own.onblur = () => { fights++; own.focus(); }; own.focus(); own.onblur && (n.steals = (n.steals || 0) + 1); }; 1");
+  await waitFor(() => inPage("n.steals === 1")); await sleep(100);
+  ok("a page that fights back gets one attempt and keeps the focus", await inPage("fights") === 1, await inPage("fights"));
+  await is("and the draft is untouched", 3, 1000, { focus: "own/", running: true });
+  await inPage(STEAL);
+
+  await begin({}, true, "thief"); await fill(".p-interval", "3");
+  await inPage("document.body.style.height = '4000px'; steal = () => own.focus({ preventScroll: true }); scrollTo(0, 2000); 1"); await sleep(1300);
+  ok("giving it back does not scroll the page", await inPage("scrollY") === 2000, await inPage("scrollY"));
+  await is("though the field is out of sight", 3, 1000, { focus: HERE });
+  await inPage("document.body.style.height = ''; scrollTo(0, 0); 1"); await inPage(STEAL);
+
+  // Only a field that had the focus, and never against the person.
+  await begin({}, true, "thief"); await fill(".p-interval", "35"); await clickAt([850, 710]); const s0 = await n("thief"); await sleep(1300);
+  await is("a real press in the page's field leaves ours for good", 35, 35, { focus: "own/" }); ok("through a later click", await n("thief") > s0);
+  await begin({}, true, "thief"); await fill(".p-interval", "1500"); await tabKey(); await sleep(1700);
+  await is("a real Tab commits, and the next field keeps the focus", 1500, 1500, { focus: "pocket-sand-root/p-jitter" });
+  for (const how of ["close", "remove"]) {
+    await begin({}, true, "thief"); await fill(".p-interval", "3");
+    await inPage(`steal = () => { document.getElementById("pocket-sand-root").shadowRoot.querySelector(".b-${how}").click(); own.focus(); }; 1`); await sleep(1300);
+    ok(`a click that makes the page ${how} the panel's clicker leaves the focus alone`.replace("close the panel's clicker", "close the panel"),
+       await shut() && (await state()).focus === "own/", await state());
+    await inPage(STEAL);
+  }
+
+  // Hold presses and lets go through the same path.
+  await begin({ action: "hold", holdMs: 2500 }, true, "thief"); await fill(".p-hold", "9"); await waitFor(() => iso("!c.running")); await sleep(100);
+  ok("letting go of a hold gives the focus back", await n("thief") === 1 && (await state()).focus === "pocket-sand-root/p-hold" && await val(".p-hold") === "9", await state());
+  await begin(); await fill(".p-interval", "3"); await inPage("down = () => own.focus(); 1");
+  await iso(`window.d = make("thief", { action: "hold" }); 1`);
+  await is("and so does pressing, by another clicker than the panel's", 3, 1000, { focus: HERE }); ok("which is holding", await iso("!!d.held"));
+  await inPage(STEAL);
+
+  // A page that takes the focus later, not during our click, keeps it.
+  await inPage("steal = () => setTimeout(() => own.focus()); 1");
   await begin({}, true, "thief"); await fill(".p-interval", "3"); await sleep(1500);
   await is("a page that takes the focus does not commit a half-typed rate", 3, 1000, { running: true, focus: "own/" });
   await key("5", "Digit5", 53);
@@ -165,6 +220,7 @@ try {
   await begin({}, true, "thief"); await fill(".p-interval", "35"); await sleep(1500);
   await clickAt(await mid(field(".b-close"))); await openPanel("c");
   await is("and at CLOSE", 35, 35);
+  await inPage(STEAL);
 
   // Nothing but the person changes a draft.
   await begin(); await fill(".p-interval", "3"); await iso(`${field(".p-interval")}.value = "1000"; 1`); await sleep(1300);
