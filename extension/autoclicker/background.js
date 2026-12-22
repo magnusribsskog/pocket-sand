@@ -245,24 +245,27 @@ async function applyMute(tabId) {
 async function forgetMute(tabId) {
     await chrome.storage.session.remove("mute:" + tabId).catch(() => {});
 }
+let muteQueue = Promise.resolve();
+function enqueueMute(fn) {
+    muteQueue = muteQueue.then(fn).catch(() => {});
+}
 chrome.runtime.onMessage.addListener((msg, sender) => {
     if (!msg || msg.type !== "MT_MUTE" || !sender.tab || sender.tab.id == null) return;
     const tabId = sender.tab.id, frameId = sender.frameId || 0, key = "mute:" + tabId;
     // One at a time: two frames reporting together would each read the old
     // set and one of them would be lost.
-    muteQueue = muteQueue.then(async () => {
+    enqueueMute(async () => {
         const frames = new Set((await chrome.storage.session.get(key))[key] || []);
         msg.on ? frames.add(frameId) : frames.delete(frameId);
         await chrome.storage.session.set({ [key]: [...frames] });
         await applyMute(tabId);
-    }).catch(() => {});
+    });
 });
-let muteQueue = Promise.resolve();
 // A page that navigates away takes its clickers with it: release the tab.
 chrome.tabs.onUpdated.addListener((tabId, info) => {
-    if (info.status === "loading") forgetMute(tabId).then(() => applyMute(tabId));
+    if (info.status === "loading") enqueueMute(async () => { await forgetMute(tabId); await applyMute(tabId); });
 });
-chrome.tabs.onRemoved.addListener((tabId) => { forgetMute(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { enqueueMute(() => forgetMute(tabId)); });
 // A reload of the extension drops every page's copy mid-mute. Session
 // storage is cleared with it, so give back every tab still muted by us.
 (async () => {
