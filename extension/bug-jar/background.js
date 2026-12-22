@@ -59,6 +59,35 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
             chrome.tabs.sendMessage(tabId, { type: 'report-scale', token: msg.token, scale }, { frameId: 0 }).catch(() => {});
             return;
         }
+        // AutoClicker's pause, between the top frame and the others.
+        case 'report-pointing':
+        case 'report-restart': {
+            if (tabId == null) return;
+            chrome.tabs.sendMessage(tabId, msg.type === 'report-restart' ? { type: 'MT_JAR_RESTART' }
+                : { type: 'MT_JAR', on: !!msg.on }).catch(() => {});
+            return;
+        }
+        // The top frame has the one notice for the whole tab. The others say
+        // when they start or stop having paused clickers; it asks them all,
+        // so that a frame that has gone away is not counted.
+        case 'report-paused': {
+            if (tabId == null) return;
+            chrome.tabs.sendMessage(tabId, { type: 'MT_JAR_NOTE', on: !!msg.on }, { frameId: 0 }).catch(() => {});
+            return;
+        }
+        case 'report-any-paused': {
+            if (tabId == null) return;
+            chrome.scripting.executeScript({ target: { tabId, allFrames: true }, injectImmediately: true,
+                func: () => window !== window.top && !!window.__MT_PAUSED && window.__MT_PAUSED() })
+                .then(rs => reply(rs.some(r => r.result === true)), () => reply(null));
+            return true;   // the answer comes later
+        }
+        case 'report-waiting': {
+            if (tabId == null) return;
+            chrome.tabs.sendMessage(tabId, { type: 'MT_WAITING' }, { frameId: 0 })
+                .then(r => reply(!!(r && r.waiting)), () => reply(false));
+            return true;   // the answer comes later
+        }
         case 'report-done': {
             if (tabId == null || !fromCard(sender)) return;
             chrome.tabs.sendMessage(tabId, { type: 'report-done', token: msg.token }, { frameId: 0 }).catch(() => {});
