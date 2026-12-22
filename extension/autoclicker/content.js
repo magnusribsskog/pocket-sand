@@ -367,7 +367,8 @@
     notes.append(storeNote, jarNote);
     root.appendChild(notes);
     jarNote.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); });
-    jarNote.querySelector(".jn-here").addEventListener("click", () => {
+    jarNote.querySelector(".jn-here").addEventListener("click", (e) => {
+        if (!e.isTrusted) return;            // see anyPaused
         restartPaused();
         // The clickers in the page's other frames were paused with ours.
         if (hasChrome) chrome.runtime.sendMessage({ type: "report-restart" }).catch(() => {});
@@ -1739,6 +1740,14 @@
         updateIcon(c); refreshPanel(c); syncJarNote();
     }
     const anyPaused = () => [...clickers.values()].some(c => c.paused);
+    // Our shadow root is open, so the page's scripts can reach what is in it.
+    // While clickers are paused they can't use it: only the person ends a
+    // pause, from the notice, an icon or the panel. It has to be the click
+    // that is stopped: the "change" a scripted click makes counts as real.
+    for (const type of ["click", "keydown", "change"]) root.addEventListener(type, (e) => {
+        if (e.isTrusted || !anyPaused()) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+    }, true);
     function restartPaused() {
         for (const c of clickers.values()) if (c.paused) unpause(c);
     }

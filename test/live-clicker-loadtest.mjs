@@ -2,6 +2,7 @@
 // real Chromium with the extension loaded and real (trusted) mouse and keys.
 //
 //   node test/live-clicker-loadtest.mjs          (CHROME=/path/to/chromium to override; see find-chrome.mjs)
+//   HEIGHT=700 node test/live-clicker-loadtest.mjs          (a viewport of that height)
 //
 // Two field reports, Magnus, 2026-12-22:
 //   1. the click rate of a live clicker went back to the stored value unless
@@ -58,6 +59,7 @@ try {
   if (!page) throw new Error("Chromium did not open the test page within 30 seconds");
   const P = await conn(page.webSocketDebuggerUrl);
   await P.send("Runtime.enable"); await P.send("Page.enable");
+  if (process.env.HEIGHT) await P.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: +process.env.HEIGHT, deviceScaleFactor: 1, mobile: false });
   const evalAt = async (expression, contextId) => {
     const r = (await P.send("Runtime.evaluate", { expression, contextId, returnByValue: true, awaitPromise: true })).result;
     if (!r || r.exceptionDetails) throw new Error((r && r.exceptionDetails.exception?.description) || "no such context");
@@ -97,8 +99,9 @@ try {
   const mid = async js => { const [x, y, w, h] = await box(js); return [x + w / 2, y + h / 2]; };
   const field = sel => `R.querySelector(${JSON.stringify(sel)})`;
   const val = sel => iso(`${field(sel)}.value`);
+  const on = id => mid(`document.getElementById("${id}")`), blank = async () => [700, await inPage("innerHeight") - 30];
   const openPanel = async v => { await clickAt(await mid(`${v}.iconEl`), "right"); await waitFor(() => iso(`${field(".panel")}.style.display === "block"`)); };
-  const clear = async () => { await iso("ReportKit.disarm(); ReportKit.close(); __MT.removeAll(); 1"); await inSub("__MT.removeAll(); 1"); await inPage("n = {}; ev.length = 0; 1"); };
+  const clear = async () => { await iso("ReportKit.disarm(); ReportKit.close(); __MT.removeAll(); 1"); await inSub("__MT.removeAll(); 1"); await inPage("n = {}; ev.length = 0; scrollTo(0, 0); 1"); };
   const n = id => inPage(`n.${id} || 0`);
 
   // ── 1. Editing a live clicker ─────────────────────────────────────────────
@@ -143,7 +146,8 @@ try {
   await clear();
 
   // ── 1b. The panel is a form: typed text is a draft until it is committed ───
-  const fill = async (sel, text) => { await clickAt(await mid(field(sel))); await key("a", "KeyA", 65, 2); if (!text) await key("Backspace", "Backspace", 8); for (const k of text) await key(k, "", /\w/.test(k) ? k.charCodeAt(0) : 0); };
+  const fill = async (sel, text) => { await clickAt(await mid(field(sel))); await key("a", "KeyA", 65, 2); if (!text) await key("Backspace", "Backspace", 8); for (const k of text) await key(k, "", /\w/.test(k) ? k.charCodeAt(0) : 0);
+    if (!await iso(`${field(sel)} === R.activeElement`)) ok(`(the keys "${text}" went into ${sel})`, false, await state()); };
   const enter = () => key("Enter", "Enter", 13), escape = () => key("Escape", "Escape", 27), tabKey = () => key("Tab", "Tab", 9);
   const shut = () => iso(`${field(".panel")}.style.display === "none"`);
   const state = async () => ({ shown: await val(".p-interval"), stored: await iso("c.intervalMs"), running: await iso("c.running"), closed: await shut(),
@@ -185,7 +189,7 @@ try {
   await inPage("document.body.style.height = ''; scrollTo(0, 0); 1"); await inPage(STEAL);
 
   // Only a field that had the focus, and never against the person.
-  await begin({}, true, "thief"); await fill(".p-interval", "35"); await clickAt([850, 710]); const s0 = await n("thief"); await sleep(1300);
+  await begin({}, true, "thief"); await fill(".p-interval", "35"); await inPage("own.scrollIntoView(); 1"); await clickAt(await on("own")); const s0 = await n("thief"); await sleep(1300);
   await is("a real press in the page's field leaves ours for good", 35, 35, { focus: "own/" }); ok("through a later click", await n("thief") > s0);
   await begin({}, true, "thief"); await fill(".p-interval", "1500"); await tabKey(); await sleep(1700);
   await is("a real Tab commits, and the next field keeps the focus", 1500, 1500, { focus: "pocket-sand-root/p-jitter" });
@@ -206,20 +210,22 @@ try {
   await inPage(STEAL);
 
   // A page that takes the focus later, not during our click, keeps it.
-  await inPage("steal = () => setTimeout(() => own.focus()); 1");
-  await begin({}, true, "thief"); await fill(".p-interval", "3"); await sleep(1500);
+  // It does so once, after the typing, or it could come between the keys.
+  const robbed = async (text, o = {}) => { await begin(o, false, "thief"); await fill(".p-interval", text);
+    await inPage("steal = () => { steal = () => {}; setTimeout(() => own.focus()); }; 1"); await iso("__MT.start(c); 1");
+    await waitFor(() => inPage("document.activeElement === own")); await sleep(300); const s = await state();
+    ok(`(a draft of "${text}" that has lost the focus)`, s.shown === text && s.focus === "own/" && s.stored === (o.intervalMs || 1000), s); };
+  await robbed("3");
   await is("a page that takes the focus does not commit a half-typed rate", 3, 1000, { running: true, focus: "own/" });
   await key("5", "Digit5", 53);
   await is("the next key goes to the page's own field, and the draft stays", 3, 1000, { own: "5" });
   await clickAt(await mid(field(".p-interval"))); await key("End", "End", 35); await key("5", "Digit5", 53); await enter();
   await is("typing on from the draft and Enter commits the whole number", 35, 35, { running: true });
-  await begin({ intervalMs: 700 }, true, "thief"); await fill(".p-interval", ""); await sleep(1200); await openPanel("c");
+  await robbed("", { intervalMs: 700 }); await openPanel("c");
   await is("an emptied field whose focus is taken leaves the stored rate alone", 700, 700);
-  await begin({}, true, "thief"); await fill(".p-interval", "35"); await sleep(1500);
-  await clickAt([700, 700]);
+  await robbed("35"); await clickAt(await blank());
   await is("a draft that lost the focus to the page commits at the person's next click elsewhere", 35, 35);
-  await begin({}, true, "thief"); await fill(".p-interval", "35"); await sleep(1500);
-  await clickAt(await mid(field(".b-close"))); await openPanel("c");
+  await robbed("35"); await clickAt(await mid(field(".b-close"))); await openPanel("c");
   await is("and at CLOSE", 35, 35);
   await inPage(STEAL);
 
@@ -230,7 +236,7 @@ try {
   await is("and the draft is what gets committed", 35, 35);
 
   // Every way of finishing.
-  for (const [name, end] of Object.entries({ "Enter": enter, "Tab": tabKey, "a click on the page": () => clickAt([700, 700]),
+  for (const [name, end] of Object.entries({ "Enter": enter, "Tab": tabKey, "a click on the page": async () => clickAt(await blank()),
     "CLOSE": async () => clickAt(await mid(field(".b-close"))), "opening the panel again": () => openPanel("c") })) {
     await begin(); await fill(".p-interval", "35"); await end(); await sleep(150);
     if (await shut()) await openPanel("c");
@@ -288,13 +294,13 @@ try {
   const cardTarget = () => waitFor(async () => (await J("/json/list")).find(t => /\/card\.html/.test(t.url)));
   const here = () => clickAt([0, 0]).then(async () => clickAt(await mid(`R.querySelector(".jn-here")`)));
   const WORDS = "All clickers paused for Bug Jar. Click here to restart clickers.";
-  const P0 = [80, 366];   // on "Words here"
 
   await iso(`window.a = make("alpha"); window.b = make("beta", { mode: "point", x: 100, y: 160 }); window.g = make("gamma", {}, false); 1`);
   await inSub(`window.i = make("inner", { intervalMs: 400 }); 1`);
   await sleep(1700); await arm();
   const n0 = [await n("alpha"), await n("beta"), await inSub("i.count")];
-  for (let k = 0; k < 16; k++) { await mouse("mouseMoved", 60 + k * 5, 362 + k % 5); await sleep(200); }
+  const [wx, wy] = await on("t");
+  for (let k = 0; k < 16; k++) { await mouse("mouseMoved", wx - 40 + k * 5, wy - 2 + k % 5); await sleep(200); }
   ok("THE REPORTED BUG: with two clickers going, Bug Jar waits for the user's own click", await iso("ReportKit.armed") && !await cardShown());
   ok("every clicker holds still, in the frame too", JSON.stringify([await n("alpha"), await n("beta"), await inSub("i.count")]) === JSON.stringify(n0), n0);
   ok("they are waiting, not stopped", await iso("a.running && b.running && a.misses === 0 && a.count > 0"));
@@ -304,7 +310,7 @@ try {
     document.getElementById("alpha").dispatchEvent(new PointerEvent(t, { bubbles: true, clientX: 100, clientY: 60 })); 1`);
   ok("a click made by the page's own script does not pick", await iso("ReportKit.armed") && !await cardShown());
   await inPage("ev.length = 0; 1");
-  await clickAt(P0);
+  await clickAt(await on("t"));
   let C = await cardTarget();
   const K = C && await conn(C.webSocketDebuggerUrl);
   const inCard = async x => (await K.send("Runtime.evaluate", { expression: x, awaitPromise: true, returnByValue: true })).result.result.value;
@@ -362,8 +368,8 @@ try {
     "Cancel": async () => { const p = await iso(`(() => { const r = [...document.querySelectorAll("[data-bug-jar-ui]")].map(h => chrome.dom.openOrClosedShadowRoot(h)).find(r => r.querySelector(".shield")).querySelectorAll(".notice button")[1].getBoundingClientRect(); return [r.x + 9, r.y + 9]; })()`); await clickAt(p); },
     "the time-out": async () => { await iso("ReportKit.arm({ timeout: 200 }); 1"); await sleep(500); },
     "leaving the tab": async () => { await Q.send("Page.bringToFront"); await sleep(500); await P.send("Page.bringToFront"); await sleep(200); },
-    "closing the card": async () => { await clickAt(P0); await cardTarget(); await waitFor(cardShown); await iso("ReportKit.close(); 1"); },
-    "the page removing the card": async () => { await clickAt(P0); await cardTarget(); await waitFor(cardShown); await inPage(`document.querySelector("[data-bug-jar-ui]").remove(); 1`); },
+    "closing the card": async () => { await clickAt(await on("t")); await cardTarget(); await waitFor(cardShown); await iso("ReportKit.close(); 1"); },
+    "the page removing the card": async () => { await clickAt(await on("t")); await cardTarget(); await waitFor(cardShown); await inPage(`document.querySelector("[data-bug-jar-ui]").remove(); 1`); },
   };
   for (const [name, end] of Object.entries(ends)) {
     await iso(`window.a = make("alpha", { intervalMs: 300 }); 1`); await sleep(400); await arm(); await end(); await sleep(200);
@@ -413,12 +419,51 @@ try {
     ok("and when the frame itself goes away", up === WORDS && !!await gone(), up); }
   await clear();
 
+  // The page's own scripts can reach into our shadow root. They end no pause.
+  const PR = (d = "document") => `${d}.getElementById("pocket-sand-root").shadowRoot`, FD = `document.getElementById("fr").contentDocument`;
+  const paused = async () => await iso("[a, g, h].every(c => c.running && c.paused && __MT.clickers.has(c.id)) && !!h.held && a.action === 'click' && !a.navGuard && a.count") && await inSub("i.running && !!i.paused && i.count");
+  const pauseAll = async () => { await clear(); await iso(`window.a = make("alpha", { intervalMs: 300 }); window.g = make("gamma", { intervalMs: 300 }); window.h = make("beta", { action: "hold" }); 1`);
+    await inSub(`window.i = make("inner", { intervalMs: 300 }); 1`); await sleep(700); await arm(); await escape(); await sleep(400); };
+  const script = async (name, js) => { if (!await paused()) await pauseAll(); await openPanel("a"); const c0 = await iso("a.count + g.count") + await inSub("i.count");
+    await inPage(`{ const press = (el, key) => { for (const t of ["keydown", "keypress", "keyup"]) el.dispatchEvent(new KeyboardEvent(t, { key, code: key === " " ? "Space" : key, keyCode: key === " " ? 32 : 13, bubbles: true, cancelable: true, composed: true })); };
+      const click = el => { for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, composed: true, detail: 1 })); el.click(); }; ${js} } 1`); await sleep(700);
+    ok(`the page's script on ${name} leaves the pause alone`, !!await paused() && await iso("a.count + g.count") + await inSub("i.count") === c0 && await note() === WORDS, [await iso("[a, g, h].map(c => [c.running, !!c.paused, c.count, c.action])"), await inSub("[i.running, !!i.paused, i.count]")]); };
+  await pauseAll(); ok("(top page, hold and frame are paused)", !!await paused());
+  await script('"here", clicked', `click(${PR()}.querySelector(".jn-here"))`);
+  await script('"here", with keys', `press(${PR()}.querySelector(".jn-here"), "Enter"); press(${PR()}.querySelector(".jn-here"), " ")`);
+  await script("the icons, clicked", `for (const i of ${PR()}.querySelectorAll(".icon")) click(i)`);
+  await script("the icons, clicked once", `for (const i of ${PR()}.querySelectorAll(".icon")) i.click()`);
+  await script("the icons, with keys", `for (const i of ${PR()}.querySelectorAll(".icon")) { press(i, "Enter"); }`);
+  await script("the icons, with Space", `for (const i of ${PR()}.querySelectorAll(".icon")) { press(i, " "); }`);
+  await script("an icon in a frame", `${PR(FD)}.querySelector(".icon").click()`);
+  await script("the panel's STOP", `${PR()}.querySelector(".p-toggle").click()`);
+  await script("the panel's STOP and then START", `${PR()}.querySelector(".p-toggle").click(); ${PR()}.querySelector(".p-toggle").click()`);
+  await script("REMOVE", `${PR()}.querySelector(".b-remove").click()`);
+  await script("the action", `{ const f = ${PR()}.querySelector(".p-action"); f.value = "hold"; f.dispatchEvent(new Event("change", { bubbles: true })); }`);
+  await script("the navigation guard", `${PR()}.querySelector(".p-navguard").click()`);
+  await script("the navigation guard's label", `${PR()}.querySelector(".navopt").click()`);
+  await script("the other aim", `${PR()}.querySelector(".p-aim").click()`);
+  await script("an icon, right-clicked", `{ const i = ${PR()}.querySelector(".icon"); for (const t of ["pointerdown", "pointerup", "contextmenu"]) i.dispatchEvent(new PointerEvent(t, { button: 2, bubbles: true, cancelable: true, composed: true })); }`);
+  // The person's hand and keyboard do.
+  const enterKey = () => key("Enter", "Enter", 13), space = () => key(" ", "Space", 32), all = () => iso("[a, g, h].every(c => c.running && !c.paused)");
+  for (const [name, press] of [["Enter", enterKey], ["Space", space]]) {
+    await pauseAll(); await iso(`R.querySelector(".jn-here").focus(); 1`); await press(); await sleep(700);
+    ok(`the person's ${name} on "here" restarts them all`, await all() && await inSub("i.running && !i.paused"), await iso("[a, g, h].map(c => [c.running, !!c.paused])"));
+    await pauseAll(); await iso("a.iconEl.focus(); 1"); await press(); await sleep(300);
+    ok(`and ${name} on an icon that one`, await iso("a.running && !a.paused && !!g.paused"), await iso("[a, g].map(c => [c.running, !!c.paused])"));
+  }
+  await pauseAll(); await clickAt(await mid("a.iconEl")); await sleep(300); ok("so does a click on an icon", await iso("a.running && !a.paused && !!g.paused"));
+  await openPanel("g"); await clickAt(await mid(field(".p-toggle"))); await sleep(200); ok("a real STOP in the panel stops a paused one", await iso("!g.running && !g.paused"));
+  await pauseAll(); await inPop(`chrome.tabs.sendMessage(${tab}, { type: "MT_START_ALL" }).then(() => 1)`); await sleep(300); ok("START ALL restarts them, in the frame too", await all() && await inSub("i.running && !i.paused"));
+  await clear(); await iso(`window.a = make("alpha", { intervalMs: 300 }); 1`); await inPage(`${PR()}.querySelector(".icon").click(); 1`); await sleep(200);
+  ok("without a pause a script's click on an icon does what it did", await iso("!a.running")); await clear();
+
   // The page takes the shield away.
   for (const [how, js] of [["removes", "remove()"], ["moves", "parentNode === document.body || document.body.append(document.querySelector('[data-bug-jar-ui]'))"]]) {
     await iso(`window.a = make("alpha", { intervalMs: 300 }); 1`); await sleep(400); await arm();
     await inPage(`document.querySelector("[data-bug-jar-ui]").${js}; 1`); await sleep(150);
     ok(`a page that ${how} the shield disarms Bug Jar, with the notice up`, await iso("!ReportKit.armed && !!a.paused") && await note() === WORDS, [await iso("ReportKit.armed"), await note()]);
-    await inPage("ev.length = 0; 1"); await clickAt([100, 160]); await sleep(300);
+    await inPage("ev.length = 0; 1"); await clickAt(await on("beta")); await sleep(300);
     ok("and the next press is the page's", (await inPage("ev.join()")) === "beta:mousedown,beta:mouseup,beta:click" && !await cardShown(), [await inPage("ev"), await cardShown()]);
     await clear();
   }
@@ -542,25 +587,25 @@ try {
   for (const [name, set] of [["an ordinary frame", `f.src = "/frame-x.html"`], ["a frame from another site", `f.src = "http://localhost:" + location.port + "/frame-far.html"`], ["a blob: frame", `f.src = URL.createObjectURL(new Blob(["<body>b"], { type: "text/html" }))`],
                              ["a data: frame", `f.src = "data:text/html,<body>d"`], ["a sandboxed srcdoc frame", `f.sandbox = "allow-scripts"; f.srcdoc = "<body>s"`]]) {
     await inPage(`{ const f = document.createElement("iframe"); f.id = "other"; ${set}; f.style.cssText = "position:absolute;left:560px;top:420px;width:200px;height:200px"; document.body.append(f); } 1`); await sleep(1000);
-    await begin(); await fill(".p-interval", "35"); await clickAt([700, 530]); await sleep(400);
+    await begin(); await fill(".p-interval", "35"); await clickAt(await on("other")); await sleep(400);
     ok("(the press went into the frame)", await iso(`!${field(".p-interval")}.matches(":focus")`)); await stays(`a press inside ${name}: marked`, "35");
     await clickAt(await mid(field(".p-interval"))); await enter(); await saves("and Enter in the field saves it", 35); await inPage("other.remove(); 1");
   }
 
-  await begin({}, false, "thief"); await fill(".p-interval", "3"); await clickAt([150, 590]); await iso("__MT.start(c); 1"); await sleep(300);
+  await begin({}, false, "thief"); await fill(".p-interval", "3"); await clickAt(await on("fr")); await iso("__MT.start(c); 1"); await sleep(300);
   await stays("our click does not fetch the focus back from a frame the person is in"); ok("(the page took it)", (await state()).focus === "own/", await state());
 
   // The other ways the person settles one.
   const startAll = () => inPop(`chrome.tabs.sendMessage(${tab}, { type: "MT_START_ALL" }).then(() => 1)`);
   await begin({}, false); await fill(".p-interval", "35"); await away(); await startAll(); await saves("START ALL saves what is typed", 35); ok("and starts with it", await iso("c.running")); await back();
   await begin({}, false); await fill(".p-interval", "35"); await clickAt(await mid(field(".p-toggle"))); await saves("so does START", 35); ok("which starts", await iso("c.running"));
-  await begin(); await fill(".p-interval", "35"); await inPage(`window.pd = e => e.preventDefault(); window.addEventListener("mousedown", pd); 1`); await clickAt([850, 600]); await inPage(`window.removeEventListener("mousedown", pd); 1`);
+  await begin(); await fill(".p-interval", "35"); await inPage(`window.pd = e => e.preventDefault(); window.addEventListener("mousedown", pd); 1`); await clickAt(await blank()); await inPage(`window.removeEventListener("mousedown", pd); 1`);
   await saves("and a press on a page that keeps the focus from moving", 35);
   // A frame's own panel is no different.
   const inFr = async js => { const [x, y, w, h] = await inSub(`(r => [r.x, r.y, r.width, r.height])((${js}).getBoundingClientRect())`), [fx, fy] = await box(`document.getElementById("fr")`); return [fx + 2 + x + w / 2, fy + 2 + y + h / 2]; };
   await clear(); await inSub(`window.c = make("inner", { intervalMs: 60000 }, false); 1`); await clickAt(await inFr("c.iconEl"), "right"); await sleep(300);
   await clickAt(await inFr(field(".p-interval"))); await key("a", "KeyA", 65, 2); for (const k of "35") await key(k, "Digit" + k, 48 + +k);
-  await clickAt([850, 600]); await sleep(400); await stays("a frame's own panel, and a press in the page: marked", "35", inSub, 60000); await startAll(); await saves("START ALL saves it there too", 35, inSub);
+  await clickAt(await blank()); await sleep(400); await stays("a frame's own panel, and a press in the page: marked", "35", inSub, 60000); await startAll(); await saves("START ALL saves it there too", 35, inSub);
   await clear();
 
   // Auto-start arriving during the pause, in the page and in a frame that loads then.
@@ -600,7 +645,7 @@ try {
   // A page that keeps the press from us, with a listener from before ours.
   const { identifier } = (await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.addEventListener("mousedown", e => e.stopImmediatePropagation(), true)` })).result;
   await clear(); await sleep(400); P.events.length = 0; await P.send("Page.reload"); await sleep(500); await worlds(); await P.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-  await inPage(`own.style.top = "600px"; 1`); await begin(); await fill(".p-interval", "35"); await clickAt([850, 610]); await sleep(300); ok("(the press took the focus)", await inPage(`document.activeElement === own`));
+  await begin(); await fill(".p-interval", "35"); await inPage("own.scrollIntoView(); 1"); await clickAt(await on("own")); await sleep(300); ok("(the press took the focus)", await inPage(`document.activeElement === own`));
   await stays("a press the page keeps from us: marked", "35"); await clickAt(await mid(field(".p-interval"))); await enter(); await saves("and Enter in the field saves it", 35);
   await clear();
   Q.close(); P.close();
