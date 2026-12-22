@@ -1,0 +1,41 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: harnesses, run: node test/run-harnesses.mjs }
+          - { name: extension, run: node test/extension-loadtest.mjs }
+          - { name: autostart, run: node test/autostart-loadtest.mjs }
+          - { name: live clicker, run: node test/live-clicker-loadtest.mjs }
+          - { name: grab, run: node test/grab-loadtest.mjs }
+          - { name: sound, run: node test/sound-loadtest.mjs }
+          - { name: bug jar, run: node test/bug-jar-loadtest.mjs }
+          - name: no browser
+            run: |
+              node test/bug-jar-basket.mjs
+              node test/bug-jar-org.mjs
+              node test/bug-jar-convert.mjs
+              python3 test/bug-jar-to-github.py
+              node test/cleanlink.mjs
+              python3 -m venv /tmp/qr && /tmp/qr/bin/pip install -q segno zxing-cpp pillow
+              node test/qr-matrices.mjs | /tmp/qr/bin/python test/qr-check.py
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - if: matrix.name != 'no browser'
+        run: npx --yes playwright install --with-deps --no-shell chromium
+      - shell: bash
+        run: ${{ matrix.run }}
