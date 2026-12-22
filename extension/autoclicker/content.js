@@ -536,7 +536,9 @@
     }
     function tripped(fp, el) {
         if (!fp.gen || !el) return false;
-        const g = document.getElementById(fp.gen);
+        const root = el.getRootNode ? el.getRootNode() : document;
+        const g = root && typeof root.getElementById === "function"
+            ? root.getElementById(fp.gen) : null;
         return !g || !g.contains(el);
     }
 
@@ -546,7 +548,8 @@
         while (node && node.nodeType === 1 && node !== document.body) {
             let part = node.tagName.toLowerCase();
             if (authorId(node.id)) { parts.unshift(part + "#" + CSS.escape(node.id)); break; }
-            const parent = node.parentElement;
+            const parent = node.parentElement
+                || (node.parentNode && node.parentNode.nodeType === 11 ? node.parentNode : null);
             if (parent) {
                 const same = [...parent.children].filter(c => c.tagName === node.tagName);
                 if (same.length > 1) part += `:nth-of-type(${same.indexOf(node) + 1})`;
@@ -929,7 +932,8 @@
     function needsNameRepick(fp) {
         if (!fp || Object.prototype.hasOwnProperty.call(fp, "ariaLabel")) return false;
         try {
-            const slot = document.querySelector(fp.css);
+            const root = scopeOf(fp);
+            const slot = root && root.querySelector(fp.css);
             return !!slot && slot.tagName === fp.tag && !!ariaLabelOf(slot);
         } catch (_) { return false; }
     }
@@ -2291,6 +2295,7 @@
         icon.addEventListener("keydown", (e) => {
             if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault(); e.stopPropagation();
+                if (cancelGrace(c)) return;
                 c.running && !halted(c) ? stop(c, c.action === "hold" ? "released by you" : "paused by you") : start(c);
             } else if (e.key === "c" || e.key === "C") {
                 e.preventDefault(); e.stopPropagation();
@@ -2906,6 +2911,8 @@
             intervalMs: src.intervalMs, jitterMs: src.jitterMs,
             stopAfterN: src.stopAfterN, stopAfterMin: src.stopAfterMin,
             autoStart: src.autoStart, action: src.action, holdMs: src.holdMs,
+            nav: src.nav ? JSON.parse(JSON.stringify(src.nav)) : null,
+            navGuard: src.navGuard,
             sensor: src.sensorBroken
                 ? (() => { try { return JSON.parse(JSON.stringify(src.sensorRaw)); } catch (_) { return src.sensorRaw; } })()
                 : (src.sensor ? JSON.parse(JSON.stringify(src.sensor)) : null)
@@ -3691,6 +3698,10 @@
             case "MT_JAR_RESTART":
                 restartPaused();
                 break;
+            case "MT_WAITING":
+                break;
+            default:
+                return;
         }
         sendResponse({
             waiting: pauseInForce(),
