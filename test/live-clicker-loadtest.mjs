@@ -28,7 +28,8 @@ const PAGE = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">${BTN(
 ${BTN("thief", 40, 800)}<input id="own" style="position:absolute;left:800px;top:700px">${COUNT}
 <script>window.steal = () => own.focus(); window.down = () => {};
   thief.addEventListener("click", () => steal()); thief.addEventListener("mousedown", () => down());</script>`;
-const FRAME = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">${BTN("inner", 40)}${COUNT}`;
+const FRAME = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">${BTN("inner", 40)}<input id="grab" style="position:absolute;left:200px;top:150px;width:60px">${COUNT}
+<script>onmessage = () => grab.focus();</script>`;
 const server = createServer((q, r) => { r.setHeader("content-type", "text/html"); r.end(q.url.startsWith("/frame-tiny") ? FRAME.replace("top:40px", "top:4px") : q.url.startsWith("/frame") ? FRAME : PAGE); });
 await new Promise(r => server.listen(0, "127.0.0.1", r));
 const URL0 = `http://127.0.0.1:${server.address().port}/page.html`;
@@ -449,6 +450,87 @@ try {
   ok("a time limit does not run out during the pause", await iso("a.running"), await iso("a.status"));
   await clear();
 
+  // Our own interface is never clicked, over a button inside web components too.
+  await inPage(`window.wc = 0; window.covers = 0; {
+    const box = "position:absolute;left:0;top:0;width:800px;height:600px", o = document.createElement("div"), i = document.createElement("div"), b = document.createElement("button"), v = document.createElement("div");
+    o.id = "wc-host"; o.style.cssText = box + ";left:300px;top:100px"; i.style.cssText = b.style.cssText = v.style.cssText = box;
+    b.onclick = () => wc++; v.onclick = () => covers++; window.wcCover = v;
+    o.attachShadow({ mode: "open" }).append(i); i.attachShadow({ mode: "open" }).append(b); document.body.append(o); } 1`);
+  const WCB = `document.getElementById("wc-host").shadowRoot.firstChild.shadowRoot.firstChild`;
+  // Goes for the page's button at x, y, where something of ours lies.
+  const goes = async (mode, x, y) => { await inPage("wc = covers = 0; 1"); await iso(`window.w = __MT.makeClicker({ mode: "${mode}", x: ${x}, y: ${y}, fp: ${mode === "element"} ? __MT.fingerprint(${WCB}) : null, intervalMs: 200, stopAfterMin: 0 });
+    if ("${mode}" === "element") w.el = ${WCB}; w.widget.style.visibility = "hidden"; __MT.start(w); 1`); await sleep(900); return await inPage("wc") === await iso("w.count") && await inPage("wc") >= 3; };
+  const over = (js, x, y) => iso(`{ const e = ${js}, r = e.getBoundingClientRect(); e.style.left = (parseFloat(getComputedStyle(e).left) + ${x} - r.x) + "px"; e.style.top = (parseFloat(getComputedStyle(e).top) + ${y} - r.y) + "px"; } 1`);
+  for (const mode of ["point", "element"]) {
+    const X = 700, Y = 400;   // the middle of the button, where an element clicker aims
+    for (const sel of [".b-remove", ".p-toggle"]) {
+      await clear(); await iso(`window.d = make("beta", { intervalMs: 60000 }); 1`); await openPanel("d"); await over(field(".panel"), 400, 150);
+      const [bx, by] = await mid(field(sel)); await over(field(".panel"), 400 + X - bx, 150 + Y - by);
+      ok(`a ${mode} clicker clicks through ${sel} of the panel`, await goes(mode, X, Y) && await iso("__MT.clickers.has(d.id) && d.running"), [await inPage("wc"), await iso("[w.count, w.status, __MT.clickers.has(d.id), d.running]")]);
+    }
+    await clear(); await iso(`window.d = make("beta", { intervalMs: 60000 }, false); 1`);
+    { const [ix, iy] = await mid("d.iconEl"), [wx, wy] = await box("d.widget"); await over("d.widget", wx + X - ix, wy + Y - iy); }
+    ok(`a ${mode} clicker clicks through another clicker's icon`, await goes(mode, X, Y) && await iso("!d.running && !d.count"), [await inPage("wc"), await iso("[w.count, w.status, d.running, d.count]")]);
+    await clear(); await iso(`window.a = make("alpha", { intervalMs: 300 }); 1`); await sleep(400); await arm(); await key("Escape", "Escape", 27); await sleep(200);
+    { const [hx, hy] = await mid(`R.querySelector(".jn-here")`); await iso(`R.querySelector(".notes").style.translate = "${X - hx}px ${Y - hy}px"; 1`); }
+    ok(`a ${mode} clicker clicks through the notice`, await goes(mode, X, Y) && await iso("!!a.paused") && await note() === WORDS, [await inPage("wc"), await iso("[w.count, w.status, !!a.paused]")]);
+    await iso(`R.querySelector(".notes").style.translate = ""; 1`);
+    await clear(); await arm(); await clickAt([X - 100, Y - 100]); await waitFor(cardShown); await sleep(500);
+    const card = await iso(`document.elementFromPoint(${X}, ${Y}).hasAttribute("data-bug-jar-ui")`);
+    ok(`a ${mode} clicker clicks through Bug Jar's card`, card && await goes(mode, X, Y) && await cardShown(), [card, await inPage("wc"), await iso("[w.count, w.status]")]);
+  }
+  await clear(); await inPage(`wcCover.setAttribute("data-bug-jar-ui", ""); wcCover.id = "pocket-sand-root"; document.getElementById("wc-host").shadowRoot.firstChild.shadowRoot.append(wcCover); 1`);
+  await goes("element", 700, 400);
+  ok("a page's own cover inside the web component still covers, whatever it calls itself", await inPage("wc + covers") === 0 && /covered/.test(await iso("w.status")), await iso("w.status"));
+  await clear(); await goes("point", 700, 400);
+  ok("and a point clicker clicks that cover", await inPage("wc === 0 && covers >= 3"), await inPage("[wc, covers]"));
+  await clear(); await inPage(`document.getElementById("wc-host").remove(); 1`);
+
+  // Leaving a field for a frame, another tab or another window.
+  const at = async (name, want, v = "c", where = iso) => { await sleep(700); const got = [await where(`${v}.intervalMs`), await where(`${field(".p-interval")}.value`)]; ok(name, got[0] === want, got); };
+  await inPage(`{ const f = document.createElement("iframe"); f.id = "far"; f.src = "http://localhost:" + location.port + "/frame-far.html"; f.style.cssText = "position:absolute;left:400px;top:420px;width:300px;height:200px"; document.body.append(f); } 1`); await sleep(1500);
+  const FRAMES = [["a frame", "fr", [150, 590]], ["a frame from another site", "far", [510, 590]]];
+  for (const [name, id, spot] of FRAMES) {
+    await begin(); await fill(".p-interval", "35"); await clickAt(spot);
+    await at(`a real press inside ${name} commits`, 35);
+    for (const [how, js] of [["the frame", `${id}.contentWindow.focus()`], ["a field in it", `${id}.contentWindow.postMessage(1, "*")`]]) {
+      await begin(); await clickAt(spot); await fill(".p-interval", "3"); await inPage(js + "; 1");
+      await at(`a page that moves the focus to ${name} does not (${how})`, 1000);
+      await clickAt(spot); await at("until the person presses there", 30);
+    }
+  }
+  await inPage(`fr.contentDocument.getElementById("inner").addEventListener("click", () => fr.contentDocument.getElementById("grab").focus()); 1`);
+  await begin(); await fill(".p-interval", "3"); await inSub(`window.i = make("inner", { intervalMs: 300 }); 1`);
+  await at("nor does a clicker inside the frame whose page takes the focus", 1000); await inSub("__MT.removeAll(); 1");
+  const away = async () => { await Q.send("Page.bringToFront"); await sleep(400); }, back = () => P.send("Page.bringToFront");
+  await begin(); await fill(".p-interval", "35"); await away();
+  await at("switching to another tab commits", 35); await back();
+  await begin(); await fill(".p-interval", "35"); await inPage("own.focus(); 1"); await away();
+  await at("also when the page had taken the focus", 35); await back();
+  // Not when it was our own click that brought up a window.
+  const typing = async js => { await begin({}, false, "thief"); await fill(".p-interval", "3"); await inPage(`window.once = 0; steal = () => { if (!once++) { ${js} } }; 1`); iso("__MT.start(c); 1").catch(() => {}); await sleep(700); };
+  await typing(`alert("x")`); await P.send("Page.handleJavaScriptDialog", { accept: true });
+  await at("an alert at our click does not commit", 1000);
+  for (const [name, js] of [["a window the page opens", `window.w = open("about:blank")`], ["a link to a new tab", `const a = document.createElement("a"); a.href = "/frame-new.html"; a.target = "_blank"; document.body.append(a); a.click(); a.remove()`]]) {
+    await typing(js); const hid = await iso("document.hidden");
+    await at(`nor does ${name} at our click`, 1000); ok("which did come to the front", hid); await back(); await sleep(300);
+    await key("5", "Digit5", 53); await enter(); await at("and the typing goes on after it", 35);
+  }
+  await inPage(STEAL);
+  // In a frame's own panel.
+  const inFr = async js => { const [x, y, w, h] = await inSub(`(r => [r.x, r.y, r.width, r.height])((${js}).getBoundingClientRect())`), [fx, fy] = await box(`document.getElementById("fr")`); return [fx + 2 + x + w / 2, fy + 2 + y + h / 2]; };
+  const beginSub = async text => { await clear(); await inSub(`window.c = make("inner", { intervalMs: 60000 }, false); 1`); await clickAt(await inFr("c.iconEl"), "right"); await sleep(300);
+    await clickAt(await inFr(field(".p-interval"))); await key("a", "KeyA", 65, 2); for (const k of text) await key(k, "Digit" + k, 48 + +k);
+    if (await inSub(`${field(".p-interval")}.value`) !== text) throw new Error("nothing typed in the frame's panel"); };
+  await beginSub("35"); await clickAt([700, 690]); await at("a frame's own panel: a real press in the page commits", 35, "c", inSub);
+  await beginSub("35"); await clickAt(FRAMES[1][2]); await at("so does one in another frame", 35, "c", inSub);
+  await beginSub("35"); await away(); await at("and another tab", 35, "c", inSub); await back();
+  await beginSub("3"); await inPage("own.focus(); 1"); await at("the page taking the focus does not", 60000, "c", inSub);
+  await inPage(`{ let once = 0; fr.contentDocument.getElementById("inner").addEventListener("click", () => { if (!once++) fr.contentWindow.alert("x"); }); } 1`);
+  await beginSub("3"); inSub("__MT.start(c); 1").catch(() => {}); await sleep(700); await P.send("Page.handleJavaScriptDialog", { accept: true });
+  await at("nor does an alert at its own click", 60000, "c", inSub);
+  await clear(); await inPage(`far.remove(); 1`);
+
   // Auto-start arriving during the pause, in the page and in a frame that loads then.
   await inSub(`make("inner", { intervalMs: 200, autoStart: true }, false); 1`); await sleep(600);
   await iso(`window.a = make("alpha", { intervalMs: 300 }); 1`); await sleep(300); await arm();
@@ -474,6 +556,15 @@ try {
   await key("Escape", "Escape", 27); await sleep(200);
   ok("with the notice to restart it", await note() === WORDS); await here(); await sleep(800);
   ok("which does", (await iso(ST)).count > 0, await iso(ST));
+
+  // Auto-starts that waited spread out as on a load without a pause.
+  await clear(); await iso(`for (const id of ["alpha", "beta", "gamma"]) make(id, { intervalMs: 3000, autoStart: true }, false); 1`); await sleep(600);
+  P.events.length = 0; await P.send("Page.reload"); await sleep(400); await worlds();
+  await inPage(`window.when = []; for (const b of [alpha, beta, gamma]) b.addEventListener("click", () => when.push(Math.round(performance.now()))); 1`);
+  await arm(); await waitFor(() => iso("[...__MT.clickers.values()].filter(c => c.paused).length === 3")); await key("Escape", "Escape", 27); await sleep(200); await here(); await sleep(2700);
+  const gaps = await inPage("when.map(w => w - when[0])");
+  ok("three auto-starts at one rate that waited spread out after the restart", gaps.length === 3 && Math.abs(gaps[1] - 1500) < 300 && Math.abs(gaps[2] - 2000) < 300, [gaps, await iso("[...__MT.clickers.values()].map(c => c.status)")]);
+  await clear();
   Q.close(); P.close();
 } catch (e) { ok("the run got to its end", false, e.stack); }
 clearTimeout(watchdog); chrome.kill("SIGKILL"); server.close();

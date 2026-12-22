@@ -1541,15 +1541,17 @@
     //
     // Our own UI, and Bug Jar's, must never swallow the click, so they are
     // skipped in the list: by reference, or a page could pass its own cover
-    // off as ours. (Bug Jar is in the top frame only; so is its UI.) They used to be hidden for the length of the hit
+    // off as ours. (Bug Jar is in the top frame only; so is its UI.) At every
+    // level: a shadow root's hit test also names what lies over it from
+    // outside. They used to be hidden for the length of the hit
     // test instead, and that broke the open panel on every tick: hiding a
     // field ends a press on its arrows without the "change" that commits it,
     // and closes an open dropdown (Magnus, 2026-12-22).
     function deepElementFromPoint(x, y) {
-        let el = document.elementsFromPoint(x, y)
-            .find(e => e !== host && !(typeof ReportKit === "object" && ReportKit.owns(e))) || null;
-        while (el && el.shadowRoot) {
-            const inner = el.shadowRoot.elementFromPoint(x, y);
+        let el = null;
+        for (let scope = document; scope; scope = el.shadowRoot) {
+            const inner = scope.elementsFromPoint(x, y)
+                .find(e => e !== host && !(typeof ReportKit === "object" && ReportKit.owns(e)));
             if (!inner || inner === el) break;
             el = inner;
         }
@@ -1721,8 +1723,8 @@
     }
     // Starts straight into the pause: its real start is what the restart runs.
     function startPaused(c, statusMsg) {
-        c.running = true; c.startedAt = Date.now();
-        c.go = () => { c.running = false; start(c, statusMsg); };
+        c.running = c.unstarted = true; c.startedAt = Date.now();
+        c.go = () => { c.running = c.unstarted = false; start(c, statusMsg); };
         c.paused = { at: Date.now(), left: 0 };
         updateIcon(c); refreshPanel(c); syncJarNote();
     }
@@ -2010,8 +2012,9 @@
         // lockstep. The first starter clicks immediately (unchanged); each
         // additional same-interval starter joins phase-offset, and its
         // status says so — a delayed first click is announced, not silent.
+        // One whose start waited for a pause joins when that start runs.
         const peers = [...clickers.values()].filter(o =>
-            o !== c && o.running && o.action !== "hold" &&
+            o !== c && o.running && !o.unstarted && o.action !== "hold" &&
             o.intervalMs === c.intervalMs).length;
         if (peers > 0) {
             const phase = Math.round(c.intervalMs * peers / (peers + 1));
@@ -2053,7 +2056,7 @@
     function stop(c, reason, sad = false) {
         c.awaitingPage = false;      // load patience belongs to one auto-start
         c.running = false;
-        c.paused = null; c.go = null;
+        c.paused = null; c.go = null; c.unstarted = false;
         clearTimeout(c.timer);
         // A pending auto-start is a form of running, for every purpose that
         // matters here: STOP ALL, the panic hotkey and REMOVE must all cancel
@@ -2398,7 +2401,10 @@
     let leaving = false;
     function personLeaves() { leaving = true; setTimeout(() => { leaving = false; }); }
     window.addEventListener("mousedown", (e) => {
-        if (!e.isTrusted || !panelFor || !drafts.size) return;
+        if (!e.isTrusted) return;
+        pressedAt = touchedAt = Date.now();
+        if (pressWanted) tellPress();
+        if (!panelFor || !drafts.size) return;
         const at = e.composedPath();
         // A draft whose field the page took the focus from: this press is
         // where the person leaves it.
@@ -2409,8 +2415,41 @@
     panel.addEventListener("focusout", (e) => { if (leaving) commit(e.target); });
     panel.addEventListener("input", (e) => {
         const f = e.target;
-        if (e.isTrusted && panelFor && (NUMBERS[f.className] || f.className === "p-sval"))
+        if (e.isTrusted && panelFor && (NUMBERS[f.className] || f.className === "p-sval")) {
             drafts.set(f, f.value);
+            touchedAt = Date.now();
+        }
+    });
+
+    // Another tab or window in front: the person has left. Unless our own
+    // click did it: a page that opens a window uses up the right to, which
+    // typing gave it, and an alert holds our click until it is closed.
+    let windowTookAt = 0;
+    const windowTaken = () => Date.now() - windowTookAt < 1000;
+    window.addEventListener("pagehide", () => { windowTookAt = Date.now(); });   // hidden comes next
+    document.addEventListener("visibilitychange", () => { if (document.hidden && !windowTaken()) commitAll(); });
+    // A focus that went into a frame proves nothing: the page can move it
+    // there, and so can a clicker's click in the frame. The person's press is
+    // heard only in the frame itself, so ask the tab's other frames for one,
+    // since the last key or press here or still to come. A frame can't tell
+    // a window that lost the focus from a page that took it; the top can.
+    let pressedAt = 0, touchedAt = 0, pressWanted = false;
+    function tellPress() {
+        pressWanted = false;
+        if (hasChrome && stillHere()) chrome.runtime.sendMessage({ type: "report-pressed" }).catch(() => {});
+    }
+    function pressAsked(since) {
+        if (pressedAt > since || (isTop && !document.hasFocus())) tellPress();
+        else pressWanted = true;
+    }
+    function pressedElsewhere() {
+        for (const f of [...drafts.keys()]) if (!f.matches(":focus")) commit(f);
+    }
+    window.addEventListener("blur", (e) => {
+        if (!e.isTrusted || !drafts.size || windowTaken()) return;
+        if (isTop && !document.hasFocus()) commitAll();
+        else if (hasChrome && stillHere())
+            chrome.runtime.sendMessage({ type: "report-press-ask", since: touchedAt }).catch(() => {});
     });
 
     // Our own click can make the page call focus(), in the middle of somebody's
@@ -2421,7 +2460,9 @@
     function keepingFocus(fire) {
         const c = panelFor, f = root.activeElement;
         const ours = c && document.hasFocus() && f && panel.contains(f) && f.matches("input, select");
+        const from = Date.now(), ua = navigator.userActivation, could = !!ua && ua.isActive;
         fire();
+        if ((could && !ua.isActive) || Date.now() - from > 200) windowTookAt = Date.now();
         if (ours && panelFor === c && root.activeElement !== f) f.focus({ preventScroll: true });
     }
 
@@ -2754,7 +2795,7 @@
                 ? "watch condition damaged — clear or re-pick sensor before starting"
                 : "idle",
             sad: sensorBroken,
-            timer: null, dueAt: 0, go: null, paused: null,   // see later() and pause()
+            timer: null, dueAt: 0, go: null, paused: null, unstarted: false,   // see later() and pause()
             widget: null, iconEl: null
         };
         c.color = PALETTE[(c.id - 1) % PALETTE.length];   // stable across reloads
@@ -3578,6 +3619,12 @@
                 break;
             case "MT_JAR_RESTART":
                 restartPaused();
+                break;
+            case "MT_PRESS_ASK":
+                pressAsked(msg.since);
+                break;
+            case "MT_PRESSED":
+                pressedElsewhere();
                 break;
         }
         sendResponse({
