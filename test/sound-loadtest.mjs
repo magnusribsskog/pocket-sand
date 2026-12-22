@@ -36,13 +36,16 @@ try {
   const page = await waitFor(async () => { try { return (await J("/json/list")).find(t => t.type === "page" && /page\.html$/.test(t.url)); } catch { return null; } }, 30000);   // Chromium can take ~10 s to expose DevTools under WSL (D-Bus timeouts)
   const P = conn(page.webSocketDebuggerUrl); await P.ready; await P.send("Runtime.enable");
   // wait for the content script's isolated world rather than scanning once after a fixed sleep
-  const ctx = await waitFor(async () => {
+  const findCtx = async () => {
     for (const c of P.events.filter(e => e.method === "Runtime.executionContextCreated").map(e => e.params.context).filter(c => c.auxData && c.auxData.type === "isolated")) {
       const r = await P.send("Runtime.evaluate", { expression: "!!window.__MT", contextId: c.id, returnByValue: true });
       if (r.result.result && r.result.result.value === true) return c;
     }
     return null;
-  }, 15000);
+  };
+  // The page can load before the extension has registered its content scripts; then reload once.
+  let ctx = await waitFor(findCtx, 8000);
+  if (!ctx) { await P.send("Page.reload"); ctx = await waitFor(findCtx, 15000); }
   const iso = async e => (await P.send("Runtime.evaluate", { expression: e, contextId: ctx.id, returnByValue: true, awaitPromise: true })).result.result.value;
   const extId = await iso("chrome.runtime.id");
   const pop = await J(`/json/new?chrome-extension://${extId}/popup.html`, { method: "PUT" });
