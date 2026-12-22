@@ -52,7 +52,7 @@ async function conn(ws) {
 }
 let passed = 0, failed = 0;
 const ok = (n, c, d = "") => { c ? passed++ : failed++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${c ? "" : "  — " + (typeof d === "string" ? d : JSON.stringify(d))}`); };
-const watchdog = setTimeout(() => { console.log("FAIL  the run took over 8 minutes"); chrome.kill("SIGKILL"); process.exit(1); }, 480000);
+const watchdog = setTimeout(() => { console.log("FAIL  the run took over 12 minutes"); chrome.kill("SIGKILL"); process.exit(1); }, 720000);
 
 try {
   const page = await waitFor(async () => (await J("/json/list")).find(t => t.type === "page" && t.url === URL0), 30000);
@@ -484,7 +484,7 @@ try {
 
   await iso(`window.o = make("alpha", { navGuard: true, sensor: { fp: __MT.fingerprint(document.getElementById("t")), cond: "contains", value: "Words" } }); 1`);
   await sleep(1200); await arm(); await inPage(`t.textContent = "Changed"; 1`); await key("Escape", "Escape", 27); await sleep(200); await here();
-  ok("one whose condition changed during the pause is refused", !!await waitFor(() => iso("!o.running"), 6000) && await n("alpha") === 0 && /refused/.test(await iso("o.status")), await iso("o.status"));
+  await sleep(4000); ok("one whose condition changed during the pause waits for it", await iso("o.running && !o.paused") && await n("alpha") === 0 && /^waiting.*Changed/.test(await iso("o.status")), await iso("o.status"));
   await inPage(`t.textContent = "Words here"; 1`); await clear();
 
   // The time limit does not run out during the pause; the user can still start one.
@@ -607,6 +607,115 @@ try {
   await clickAt(await inFr(field(".p-interval"))); await key("a", "KeyA", 65, 2); for (const k of "35") await key(k, "Digit" + k, 48 + +k);
   await clickAt(await blank()); await sleep(400); await stays("a frame's own panel, and a press in the page: marked", "35", inSub, 60000); await startAll(); await saves("START ALL saves it there too", 35, inSub);
   await clear();
+
+  // ── 3. Found by walking the checklist as a person ─────────────────────────
+  {
+  // 3a. A one-time click with a watch that is not true yet waits for it.
+  const say = text => inPage(`t.textContent = ${JSON.stringify(text)}; 1`);
+  const watched = async (o = {}) => { await clear(); await iso(`window.o = make("alpha", { navGuard: true, intervalMs: 300, sensor: { fp: __MT.fingerprint(document.getElementById("t")), cond: "contains", value: "Words" }, ...${JSON.stringify(o)} }, false); 1`); };
+  const now = async () => ({ clicks: await n("alpha"), ...await iso("({ running: o.running, status: o.status, icon: o.iconEl.textContent })") });
+  const waits = async (name, more = "") => { const s = await now(); ok(name, s.clicks === 0 && s.running && s.icon === "👁" && /^waiting/.test(s.status) && s.status.includes(more), s); };
+  const once = async (name, ms = 7000) => { await waitFor(async () => await n("alpha") > 0 || !await iso("o.running"), ms); await sleep(1000); const s = await now(); ok(name, s.clicks === 1 && !s.running && /fired once/.test(s.status), s); };
+  await watched(); await say("Not yet"); await iso("__MT.start(o); 1"); await sleep(4000);
+  await waits("a one-time click whose watch is not true yet waits, and says for what", "Not yet");
+  await say("Words"); await sleep(1500);
+  ok("when it becomes true the page settles first", await n("alpha") === 0 && /settl/.test(await iso("o.status")), await now());
+  await say("Not now"); await sleep(3500);
+  await waits("a watch that turns false again before the click sends it back to waiting", "Not now");
+  await say("Words"); await once("and then it clicks, once");
+  await watched({ sensor: { fp: await iso(`__MT.fingerprint(document.getElementById("t"))`), cond: "changes", value: "" } });
+  await iso("__MT.start(o); 1"); await sleep(3500); await waits("one that waits for a change waits"); await say("Other"); await once("and clicks once after it");
+
+  await say("Not yet");
+  for (const [name, end, why] of [["STOP in the panel", async () => { await openPanel("o"); await clickAt(await mid(field(".p-toggle"))); }, /stopped by you/],
+    ["STOP ALL", () => iso("__MT.stopAll(); 1"), /stop-all/], ["unticking the guard", async () => { await openPanel("o"); await clickAt(await mid(field(".p-navguard"))); }, /navigation handling/],
+    ["clearing the watch", async () => { await openPanel("o"); await clickAt(await mid(field(".p-spick"))); }, /watch cleared/], ["the time limit", () => waitFor(() => iso("!o.running"), 5000), /time limit/]]) {
+    await watched({ stopAfterMin: /limit/.test(name) ? 0.06 : 0, nav: { kind: "link", to: "https://elsewhere.example/", guard: true } }); await say("Not yet"); await iso("__MT.start(o); 1"); await sleep(3200);
+    const before = await iso("o.running"); await end(); await say("Words"); await sleep(3400);
+    const s = await now(); ok(`${name} ends the wait, and nothing is clicked later`, before && s.clicks === 0 && !s.running && why.test(s.status), { before, ...s });
+  }
+
+  // The page's own handlers run between the press and the click, and can turn the watch.
+  await inPage(`{ const a = document.createElement("a"); a.id = "lnk"; a.href = "#destination"; a.textContent = "Go"; a.style.cssText = "position:fixed;left:8px;top:8px;z-index:5"; document.body.append(a); } 1`);
+  for (const [name, type, spec, clicks] of [["on mouseup", "mouseup", {}, 0], ["on pointerdown", "pointerdown", {}, 0], ["back to where it began, for a watch on changes", "mouseup", { cond: "changes", value: "" }, 0], ["nothing: it clicks", "", {}, 1]]) {
+    await clear(); await say("Not yet");
+    await inPage(`{ const a = document.getElementById("lnk"), log = window.seen = []; if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+      for (const k of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) a["on" + k] = () => { log.push(k); if (k === ${JSON.stringify(type)}) t.textContent = "Not yet"; }; } 1`);
+    await iso(`window.o = make("lnk", { navGuard: true, intervalMs: 300, sensor: { fp: __MT.fingerprint(document.getElementById("t")), cond: "contains", value: "Words", ...${JSON.stringify(spec)} } }, false); __MT.start(o); 1`);
+    await sleep(700); await say("Words"); await waitFor(() => iso("!o.running"), 8000); await say("Words"); await sleep(3500);
+    const s = await iso("({ running: o.running, count: o.count, status: o.status })"), seen = await inPage("seen.join()"), hash = await inPage("location.hash");
+    ok(`a press that turns the watch (${name})`, !s.running && s.count === clicks && (clicks ? /fired once/ : /turned false during the press/).test(s.status) && seen === "pointerdown,mousedown,pointerup,mouseup" + (clicks ? ",click" : "") && hash === (clicks ? "#destination" : ""), { ...s, seen, hash }); }
+  await clear(); await inPage(`document.getElementById("lnk").remove(); history.replaceState(null, "", location.pathname + location.search); 1`);
+
+  // Dragged from a link to a button: no longer a one-time click, so the wait ends too, and clearing the watch must not let it go on.
+  await watched({ nav: { kind: "link", to: "https://elsewhere.example/", guard: true } }); await say("Not yet"); await iso("o.placed = true; __MT.start(o); 1"); await sleep(1000);
+  { const before = await iso("o.running"), [x, y] = await mid(`document.getElementById("beta")`), clicksBefore = await n("beta");
+    await iso(`o.x = ${x} + scrollX; o.y = ${y} + scrollY; __MT._reaimAfterDrag(o); 1`); await say("Words"); await sleep(3400);
+    const s = await now(); ok("dragging it from a link to a button ends the wait, and nothing is clicked", before && !s.running && /aimed at something else/.test(s.status) && await n("beta") === clicksBefore, { before, beta: await n("beta"), ...s }); }
+
+  await watched(); await say("Not yet"); await iso("__MT.start(o); 1"); await sleep(3200); await arm(); await say("Words"); await sleep(3500);
+  ok("a Bug Jar pause holds the wait too", await n("alpha") === 0 && await iso("o.running && !!o.paused"), await now());
+  await key("Escape", "Escape", 27); await sleep(200); await here(); await sleep(1500);
+  ok("after it the page settles from the beginning", await n("alpha") === 0 && await iso("o.running"), await now()); await once("and it clicks once");
+  await say("Words here"); await clear();
+
+  // 3b. The status is about the last tick.
+  const cover = on => inPage(on ? `{ const d = document.createElement("div"); d.id = "banner"; d.style.cssText = "position:absolute;left:0;top:0;width:300px;height:120px;background:#cde"; document.body.append(d); } 1` : "banner.remove(); 1");
+  for (const sensor of [false, true]) {
+    await clear(); await iso(`window.o = make("alpha", { intervalMs: 200, sensor: ${sensor} ? { fp: __MT.fingerprint(document.getElementById("t")), cond: "contains", value: "Words" } : null }); 1`); await openPanel("o");
+    const line = () => iso(`${field(".status")}.textContent`), w = sensor ? " (with a watch)" : "";
+    await cover(true); await sleep(700); const under = await line(); await cover(false); await sleep(700); const c1 = await n("alpha"); await sleep(500);
+    ok("a cover that is gone is gone from the status" + w, /covered/.test(under) && /^running/.test(await line()) && await n("alpha") > c1, [under, await line()]);
+    await cover(true); await sleep(700); await inPage("window.kept = alpha; kept.remove(); banner.remove(); 1"); await sleep(700); const lost = await line();
+    await inPage("document.body.prepend(kept); 1"); await sleep(700); const c2 = await n("alpha"); await sleep(500);
+    ok("a target that is missing is said to be missing, and only then" + w, /missing/.test(lost) && /^running/.test(await line()) && await n("alpha") > c2, [lost, await line()]);
+  }
+  await clear();
+  await iso(`window.o = make("alpha", { mode: "point", x: 100, y: 60, intervalMs: 200 }); 1`); await sleep(400); await inPage("document.body.style.height = '4000px'; scrollTo(0, 2000); 1"); await sleep(600); const off = await iso("o.status");
+  await inPage("scrollTo(0, 0); 1"); await sleep(600); ok("so is a point that was scrolled away", /off-screen/.test(off) && await iso("o.status") === "running", [off, await iso("o.status")]);
+  await inPage("document.body.style.height = ''; 1"); await clear();
+
+  // 3c. The whole panel is inside the window, wherever its clicker is.
+  const fits = async () => { const h = await inPage("innerHeight"), [, y, , t] = await box(field(".panel")), [, by, , bt] = await box(field(".b-close")); return { h, top: y, bottom: y + t, close: by + bt, in: y >= 0 && y + t <= h && by + bt <= h }; };
+  const low = async (o = {}) => { await clear(); await inPage(`window.low = document.createElement("button"); low.id = "lowest"; low.textContent = "Pick one of these apples"; low.style.cssText = "position:fixed;left:60px;bottom:4px"; low.onclick = () => n.low = (n.low || 0) + 1; document.body.append(low); 1`);
+    await iso(`{ const el = document.getElementById("lowest"), r = el.getBoundingClientRect(); window.o = __MT.makeClicker({ mode: "element", fp: __MT.fingerprint(el), x: r.right + 30, y: r.bottom, intervalMs: 200, stopAfterMin: 0, ...${JSON.stringify(o)} }); } 1`); };
+  const gone = () => inPage("low.remove(); 1");
+  // Another clicker's panel first, with little to say, so nothing tall is left in the fields.
+  const T = { fp: await iso(`__MT.fingerprint(document.getElementById("t"))`), cond: "contains", value: "No such words, whatever happens" };
+  const small = async () => { await iso(`window.s = make("beta", {}, false); 1`); await openPanel("s"); await clickAt(await mid(field(".b-close"))); };
+  await low({ sensor: T }); await small(); await iso("__MT.start(o); 1"); await openPanel("o"); let f = await fits();
+  ok("a panel for something low in the window opens wholly inside it", f.in, f); await gone();
+  await low(); await openPanel("o"); await iso("__MT.start(o); 1"); await sleep(400); const f0 = await fits();
+  await inPage(`{ const d = document.createElement("div"); d.id = "cover-with-quite-a-long-name-that-takes-more-than-one-line-of-the-panel-to-say"; d.className = "lid"; d.style.cssText = "position:fixed;left:0;bottom:0;width:100%;height:60px"; document.body.append(d); } 1`); await sleep(700); f = await fits();
+  ok("and stays inside when its status grows", f0.in && f.in && f.bottom - f.top > f0.bottom - f0.top, [f0, f]);
+  await inPage(`document.querySelector(".lid").remove(); 1`); await gone();
+  await P.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 260, deviceScaleFactor: 1, mobile: false }); await sleep(200);
+  await low({ sensor: T }); await openPanel("o"); f = await fits(); const [px, py] = await box(field(".panel"));
+  await mouse("mouseMoved", px + 20, py + 60); await P.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: px + 20, y: py + 60, deltaX: 0, deltaY: 2000 }); await waitFor(async () => (await fits()).in, 3000); const f2 = await fits();
+  ok("in a window too low for it, it scrolls to its buttons", f.top >= 0 && f.bottom <= f.h && f.close > f.h && f2.in, [f, f2]);
+  await gone(); await clear();
+  if (process.env.HEIGHT) await P.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: +process.env.HEIGHT, deviceScaleFactor: 1, mobile: false }); else await P.send("Emulation.clearDeviceMetricsOverride");
+  await sleep(200);
+
+  // 3d. The notice about the pause gives way to Bug Jar's card.
+  const cardBox = () => iso(`(h => { const r = h.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })([...document.querySelectorAll("[data-bug-jar-ui]")].find(h => chrome.dom.openOrClosedShadowRoot(h)?.querySelector("iframe")))`);
+  const cross = (p, q) => p[2] > 0 && q[2] > 0 && p[0] < q[0] + q[2] && q[0] < p[0] + p[2] && p[1] < q[1] + q[3] && q[1] < p[1] + p[3];
+  for (const [name, close] of [["Escape", () => key("Escape", "Escape", 27)], ["the page taking the card away", () => inPage(`document.querySelector("[data-bug-jar-ui]").remove(); 1`)]]) {
+    await iso(`window.a = make("alpha", { intervalMs: 300 }); 1`); await sleep(400); await arm(); await key("Escape", "Escape", 27); await sleep(200); const was = await box(NOTE);
+    await arm(); await iso(`window.seen = 0; { const f = () => { if (${NOTE}.getBoundingClientRect().height) seen++; if (seen < 1e6) requestAnimationFrame(f); }; f(); } 1`);
+    const [W, H] = await inPage("[innerWidth, innerHeight]"); await clickAt([W - 60, H - 60]); await waitFor(cardShown); await sleep(700);
+    const lies = [await cardBox(), await box(NOTE)];
+    ok("the card lies where the notice was, and the notice is not on it", cross(lies[0], was) && !cross(...lies), [was, ...lies]);
+    ok("the notice did not flash up before the card", await iso("seen") === 0, await iso("seen")); await iso("seen = 1e6; 1");
+    await iso("document.activeElement.blur(); 1"); await close(); await sleep(800);
+    ok(`after ${name} the notice is back`, !await cardShown() && await note() === WORDS && await iso("!!a.paused"), [await cardShown(), await note()]); await iso("ReportKit.close(); 1"); await clear();
+  }
+
+  // 3e. Pressing "here" is not leaving the field.
+  await begin(); await fill(".p-interval", "3"); await arm(); await key("Escape", "Escape", 27); await sleep(200); await stays("a draft is there while the notice is up");
+  await clickAt(await mid(`R.querySelector(".jn-here")`)); await sleep(300); await stays("pressing 'here' leaves it a draft, and marked"); ok("and restarts the clicker", await iso("c.running && !c.paused"));
+  await clickAt(await mid(field(".p-interval"))); await key("End", "End", 35); await key("5", "Digit5", 53); await enter(); await saves("typing goes on from there", 35); await clear();
+  }
 
   // Auto-start arriving during the pause, in the page and in a frame that loads then.
   await inSub(`make("inner", { intervalMs: 200, autoStart: true }, false); 1`); await sleep(600);

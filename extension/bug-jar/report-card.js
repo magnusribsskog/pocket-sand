@@ -44,6 +44,9 @@ const ReportKit = (() => {
 
     let card = null;   // { host, token }
     let opening = 0;   // only the newest open() may show a card
+    let coming = false;   // a card was asked for and is not on the page yet
+    // AutoClicker's notice gives way to the card (see syncJarNote there).
+    const cardChanged = () => { if (window.__MT_CARD) window.__MT_CARD(); };
 
     function clip(text, max = MAX_TEXT) {
         text = String(text ?? '');
@@ -242,6 +245,7 @@ const ReportKit = (() => {
         host.remove();
         chrome.runtime.sendMessage({ type: 'report-drop', token }).catch(() => {});
         document.removeEventListener('keydown', onKey, true);
+        cardChanged();
     }
 
     function onKey(e) {
@@ -271,9 +275,16 @@ const ReportKit = (() => {
         iframe { display: block; }
     `;
 
-    async function open(layers, page, x = 40, y = 40) {
+    async function open(...what) {
         close();
         const mine = ++opening;
+        coming = true;
+        cardChanged();
+        try { return await show(mine, ...what); }
+        finally { if (mine === opening) { coming = false; cardChanged(); } }
+    }
+
+    async function show(mine, layers, page, x = 40, y = 40) {
         const base = {
             found: new Date().toISOString(),
             url: shortAddress(),
@@ -546,5 +557,6 @@ const ReportKit = (() => {
     return { arm, disarm, close, describe, layersAt, textOf, domPath, UI, get armed() { return !!armed; }, get used() { return used; },
         // By reference: the mark is an attribute, and the page can write it too.
         owns: el => !!el && (el === (armed && armed.host) || el === (card && card.host)),
+        get cardUp() { return coming || !!(card && card.host.isConnected); },
         get busy() { return !!armed || !!(card && card.host.isConnected); } };
 })();
