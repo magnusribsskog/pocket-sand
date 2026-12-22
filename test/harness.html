@@ -256,7 +256,10 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
     c1.iconEl.dispatchEvent(new Event("animationend"));
     assert("finger: after the taps, fades to mini",
         c1.iconEl.classList.contains("mini") && !c1.iconEl.classList.contains("tapping"));
-    await wait(400);   // the shrink is a .25s transition — let it land
+    // The shrink is a .25s transition. Virtual time draws no frames, so it
+    // would stand at its start for ever: take it to its end instead.
+    await wait(400);
+    c1.iconEl.getAnimations().forEach(a => a.finish());
     assert("finger: mini is small and bears the clicker color",
         getComputedStyle(c1.iconEl).width === "14px" &&
         getComputedStyle(c1.iconEl).backgroundColor === norm(c1.color));

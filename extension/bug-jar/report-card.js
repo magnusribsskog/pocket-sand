@@ -413,11 +413,19 @@ const ReportKit = (() => {
     let armed = null;      // { timer, host, outline, pageButton, cancelButton, notice }
     let swallow = 0;       // the rest of the picking click is ours too, until it ends (or 5 s)
 
+    // AutoClicker pauses its clickers while the page is being reported. In this
+    // frame its script shares our world; the worker tells the other frames.
+    function tellClickers(on) {
+        if (window.__MT_JAR) window.__MT_JAR(on);
+        chrome.runtime.sendMessage({ type: 'report-pointing', on }).catch(() => {});
+    }
+
     function disarm() {
         if (!armed) return;
         clearTimeout(armed.timer);
         armed.host.remove();
         armed = null;
+        tellClickers(false);
     }
 
     function arm({ timeout = 60000 } = {}) {
@@ -467,6 +475,7 @@ const ReportKit = (() => {
 
         document.documentElement.append(host);
         armed = { timer: setTimeout(disarm, timeout), host, outline, pageButton, cancelButton, notice };
+        tellClickers(true);
         return true;
     }
 
@@ -476,7 +485,10 @@ const ReportKit = (() => {
     };
 
     // At document_start, so these come before any listener of the page's.
+    // Only a real press picks: a click made by a script, the page's own or
+    // AutoClicker's, is not the person's and passes by.
     window.addEventListener('pointerdown', e => {
+        if (!e.isTrusted) return;
         if (!armed) { swallow = 0; return; }   // a new press is the page's again
         if (e.button !== 0 && e.button !== 2) return;
         e.preventDefault();
@@ -494,6 +506,7 @@ const ReportKit = (() => {
     }, true);
     for (const type of ['mousedown', 'mouseup', 'pointerup', 'pointercancel', 'click', 'auxclick', 'contextmenu']) {
         window.addEventListener(type, e => {
+            if (!e.isTrusted) return;
             if (!armed && Date.now() > swallow) return;
             e.preventDefault();
             e.stopImmediatePropagation();
@@ -520,5 +533,6 @@ const ReportKit = (() => {
         if (msg && msg.type === 'report-arm') reply({ armed: arm() });
     });
 
-    return { arm, disarm, close, describe, layersAt, textOf, domPath, UI, get armed() { return !!armed; } };
+    return { arm, disarm, close, describe, layersAt, textOf, domPath, UI, get armed() { return !!armed; },
+        get busy() { return !!armed || !!(card && card.host.isConnected); } };
 })();

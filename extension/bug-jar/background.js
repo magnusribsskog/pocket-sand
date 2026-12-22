@@ -59,6 +59,20 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
             chrome.tabs.sendMessage(tabId, { type: 'report-scale', token: msg.token, scale }, { frameId: 0 }).catch(() => {});
             return;
         }
+        // AutoClicker's pause, between the top frame and the others.
+        case 'report-pointing':
+        case 'report-restart': {
+            if (tabId == null) return;
+            chrome.tabs.sendMessage(tabId, msg.type === 'report-restart' ? { type: 'MT_JAR_RESTART' }
+                : { type: 'MT_JAR', on: !!msg.on }).catch(() => {});
+            return;
+        }
+        case 'report-waiting': {
+            if (tabId == null) return;
+            chrome.tabs.sendMessage(tabId, { type: 'MT_WAITING' }, { frameId: 0 })
+                .then(r => reply(!!(r && r.waiting)), () => reply(false));
+            return true;   // the answer comes later
+        }
         case 'report-done': {
             if (tabId == null || !fromCard(sender)) return;
             chrome.tabs.sendMessage(tabId, { type: 'report-done', token: msg.token }, { frameId: 0 }).catch(() => {});

@@ -281,8 +281,12 @@
         }
         /* Storage / restore notice: surfaces skipped clickers and unsaved
            edits directly on the page, with explicit recovery actions. */
+        .notes {
+            position: fixed; right: 12px; bottom: 12px; display: flex;
+            flex-direction: column; align-items: flex-end; gap: 8px;
+        }
         .storenote {
-            position: fixed; right: 12px; bottom: 12px; max-width: min(380px, 94vw);
+            max-width: min(380px, 94vw);
             display: none; background: #191c26; color: #f6f6fa;
             border: 1px solid #555969; border-left: 4px solid #ffa502;
             border-radius: 10px; padding: 9px 12px;
@@ -297,7 +301,7 @@
             padding: 3px 9px; border-radius: 6px; background: #292d3b;
             color: #f6f6fa; border: 1px solid #555969;
         }
-        .storenote .sn-retry { background: #ffda65; color: #15171f; border-color: #ffda65; }
+        .storenote .sn-retry, .storenote .jn-here { background: #ffda65; color: #15171f; border-color: #ffda65; }
         .storenote .sn-discard, .storenote .sn-reset { color: #ff9995; border-color: #ff9995; background: none; }
         .storenote .sn-hide { margin-left: auto; color: #b3b8ca; background: none; }
     `;
@@ -342,7 +346,24 @@
         '<button type="button" class="sn-reset">Clear saved data</button>' +
         '<button type="button" class="sn-hide" aria-label="Hide notice">×</button>' +
         '</div>';
-    root.appendChild(storeNote);
+    // Bug Jar's pause (see jarPointing) has a notice of its own, so that the
+    // two can be on screen together. It has no way to be hidden: while it is
+    // up, clickers are waiting, and it is what says so.
+    const jarNote = document.createElement("div");
+    jarNote.className = "storenote jarnote";
+    jarNote.setAttribute("role", "status");
+    jarNote.innerHTML = "All clickers paused for Bug Jar. Click " +
+        '<button type="button" class="jn-here">here</button> to restart clickers.';
+    const notes = document.createElement("div");
+    notes.className = "notes";
+    notes.append(storeNote, jarNote);
+    root.appendChild(notes);
+    jarNote.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); });
+    jarNote.querySelector(".jn-here").addEventListener("click", () => {
+        restartPaused();
+        // The clickers in the page's other frames were paused with ours.
+        if (hasChrome) chrome.runtime.sendMessage({ type: "report-restart" }).catch(() => {});
+    });
     storeNote.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); });
     storeNote.querySelector(".sn-retry").addEventListener("click", () => { retryStorage(); });
     storeNote.querySelector(".sn-discard").addEventListener("click", (e) => {
@@ -1517,8 +1538,15 @@
 
     // document.elementFromPoint stops at a shadow HOST; the button inside a
     // web component would never get the event. Pierce open shadow roots.
+    //
+    // Our own UI, and Bug Jar's, must never swallow the click, so they are
+    // skipped in the list. They used to be hidden for the length of the hit
+    // test instead, and that broke the open panel on every tick: hiding a
+    // field ends a press on its arrows without the "change" that commits it,
+    // and closes an open dropdown (Magnus, 2026-12-22).
     function deepElementFromPoint(x, y) {
-        let el = document.elementFromPoint(x, y);
+        let el = document.elementsFromPoint(x, y)
+            .find(e => e !== host && !e.closest("[data-bug-jar-ui]")) || null;
         while (el && el.shadowRoot) {
             const inner = el.shadowRoot.elementFromPoint(x, y);
             if (!inner || inner === el) break;
@@ -1551,9 +1579,7 @@
         // report it as occlusion or the stop reason lies.
         if (cx < 0 || cy < 0 || cx > window.innerWidth || cy > window.innerHeight)
             return null;
-        host.style.display = "none";
         const hit = deepElementFromPoint(cx, cy);
-        host.style.display = "";
         if (!hit || hit === el || composedContains(el, hit)) return null;
         // hit CONTAINING el also counts as covered: that is el with
         // pointer-events:none, which no real click reaches either.
@@ -1580,11 +1606,7 @@
     function resolvePointTarget(c) {
         const cx = c.x - window.scrollX, cy = c.y - window.scrollY;
         if (cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight) return null;
-        // Our own UI must never swallow the click. display:none + restore is
-        // synchronous — no frame paints in between, so no flicker.
-        host.style.display = "none";
         const el = deepElementFromPoint(cx, cy);
-        host.style.display = "";
         return el ? { el, cx, cy } : null;
     }
 
@@ -1661,6 +1683,85 @@
         return c.misses >= MAX_MISSES && now - c.missSince >= patience;
     }
 
+    // ── Paused for Bug Jar ──────────────────────────────────────────────────
+    // Arming Bug Jar pauses every running clicker, so the report is about a
+    // page that holds still, and only the user starts them again: from the
+    // notice, or one by one (Magnus, 2026-12-22). A pause is not a stop. The
+    // clicker is still running, with its count and what was left of its
+    // interval, and nothing about the pause is saved. A held press stays held.
+    //
+    // A step that is due later goes through here, so a pause knows what it
+    // interrupted and how long that still had to go.
+    function later(c, ms, go) {
+        c.go = go; c.dueAt = Date.now() + ms;
+        c.timer = setTimeout(go, ms);
+    }
+    const halted = (c) => !!c.paused && !c.held;
+    function statusOf(c) {
+        return !c.paused ? c.status
+            : c.held ? "still holding — its timer is paused for Bug Jar"
+            : "paused for Bug Jar — click its icon to restart it";
+    }
+    function pause(c) {
+        if (!c.running || c.paused) return;
+        clearTimeout(c.timer);
+        if (c.navCancel) { c.navCancel(); c.navCancel = null; }
+        c.paused = { at: Date.now(), left: Math.max(0, c.dueAt - Date.now()) };
+        updateIcon(c); refreshPanel(c);
+    }
+    function unpause(c) {
+        const { at, left } = c.paused;
+        c.paused = null;
+        c.startedAt += Date.now() - at;   // the time limit did not run meanwhile
+        c.misses = 0;
+        if (c.go) later(c, left, c.go);
+        updateIcon(c); refreshPanel(c); syncJarNote();
+        if (!c.gated && !c.held) tapSequence(c);
+    }
+    // Starts straight into the pause: its real start is what the restart runs.
+    function startPaused(c, statusMsg) {
+        c.running = true; c.startedAt = Date.now();
+        c.go = () => { c.running = false; start(c, statusMsg); };
+        c.paused = { at: Date.now(), left: 0 };
+        updateIcon(c); refreshPanel(c); syncJarNote();
+    }
+    const anyPaused = () => [...clickers.values()].some(c => c.paused);
+    function restartPaused() {
+        for (const c of clickers.values()) if (c.paused) unpause(c);
+    }
+
+    // True from arming to the pick (or its cancelling). The notice waits for
+    // it to end, so it is never in the way of what is being pointed at.
+    let pointing = typeof ReportKit === "object" && !!ReportKit.armed;
+    let pointTimer = null;
+    function jarPointing(on) {
+        clearTimeout(pointTimer);
+        pointing = on;
+        if (on) {
+            for (const c of clickers.values()) pause(c);
+            // Bug Jar gives up after 60 s. If word of the end gets lost on
+            // its way to a frame, the notice must still come.
+            pointTimer = setTimeout(() => jarPointing(false), 61000);
+        }
+        syncJarNote();
+    }
+    // Bug Jar's page side shares this world in the top frame and calls this;
+    // the other frames hear it through the worker (MT_JAR).
+    window.__MT_JAR = (on) => { if (stillHere()) jarPointing(on); };
+    function syncJarNote() {
+        jarNote.style.display = !pointing && anyPaused() ? "block" : "none";
+    }
+    // Whether a clicker that starts by itself now should wait like the rest.
+    function pauseInForce() {
+        return pointing || anyPaused() ||
+               (typeof ReportKit === "object" && !!ReportKit.busy);
+    }
+    async function pauseInTopFrame() {
+        if (!hasChrome) return false;
+        try { return await chrome.runtime.sendMessage({ type: "report-waiting" }) === true; }
+        catch (_) { return false; }
+    }
+
     // ── Engine: jittered setTimeout chain with honest stop reasons ──────────
     function tick(c) {
         if (!c.running) return;
@@ -1734,8 +1835,7 @@
         updateIcon(c);
         if (panelFor === c) refreshPanel(c);   // live count + sensor reading
         const jitter = c.jitterMs > 0 ? (Math.random() * 2 - 1) * c.jitterMs : 0;
-        c.timer = setTimeout(() => tick(c),
-            Math.max(MIN_INTERVAL_MS, c.intervalMs + jitter));
+        later(c, Math.max(MIN_INTERVAL_MS, c.intervalMs + jitter), () => tick(c));
     }
 
     // What a clicker will go after, said in one line from the fingerprint
@@ -1771,11 +1871,9 @@
             quiet = setTimeout(() => finish(null), NAV_QUIET_MS);
         });
         // BODY, not documentElement, and the reason is load-bearing: our own
-        // overlay host is a child of <html>, and every hit test toggles its
-        // display attribute. Watching documentElement would make any other
-        // running clicker on the page count as page activity, so "stable"
-        // could never arrive and every guarded click would land on the 10s
-        // cap instead. Our UI also lives inside a shadow root, which a
+        // overlay host is a child of <html>, and nothing about it may count as
+        // page activity, or "stable" might never arrive and a guarded click
+        // would land on the 10s cap instead. Our UI also lives inside a shadow root, which a
         // MutationObserver does not enter — so with the host excluded, what
         // is left is exactly the page's own changes.
         obs.observe(document.body || document.documentElement, {
@@ -1800,7 +1898,10 @@
             ? statusMsg + " — waiting for the page to settle"
             : "waiting for the page to settle, then one click";
         updateIcon(c); refreshPanel(c);
-        c.navCancel = whenStable((why) => {
+        // After a pause it settles again from the beginning: the page had
+        // all that time to change.
+        c.dueAt = 0;
+        c.go = () => { c.navCancel = whenStable((why) => {
             c.navCancel = null;
             if (!c.running) return;
             c.status = (why ? why + " — " : "") + "settling, then one click";
@@ -1830,10 +1931,12 @@
                     ? `target covered by ${c.covered} — not clicked`
                     : "target element lost — not clicked", true);
             }, NAV_SETTLE_MS);
-        });
+        }); };
+        c.go();
     }
 
     function start(c, statusMsg) {
+        if (c.paused) return unpause(c);
         if (c.running) return;
         cancelGrace(c);          // an explicit start supersedes a pending one
         // A damaged watch condition must never degrade into an ungated click:
@@ -1883,7 +1986,7 @@
         if (peers > 0) {
             const phase = Math.round(c.intervalMs * peers / (peers + 1));
             c.status += ` (staggered ${phase}ms)`;
-            c.timer = setTimeout(() => tick(c), phase);
+            later(c, phase, () => tick(c));
         } else {
             tick(c);
         }
@@ -1911,7 +2014,8 @@
             const valve = c.stopAfterMin * 60000;
             if (!ms || valve < ms) { ms = valve; why = `released by safety valve (${c.stopAfterMin}m)`; }
         }
-        if (ms) c.timer = setTimeout(() => stop(c, why), ms);
+        c.go = null;
+        if (ms) later(c, ms, () => stop(c, why));
         updateIcon(c); refreshPanel(c);
         tapSequence(c);   // a fist pressing down taps too, once is honest
     }
@@ -1919,6 +2023,7 @@
     function stop(c, reason, sad = false) {
         c.awaitingPage = false;      // load patience belongs to one auto-start
         c.running = false;
+        c.paused = null; c.go = null;
         clearTimeout(c.timer);
         // A pending auto-start is a form of running, for every purpose that
         // matters here: STOP ALL, the panic hotkey and REMOVE must all cancel
@@ -1946,7 +2051,7 @@
         c.sad = sad;
         c.gated = false;
         c.exhausted = null;
-        updateIcon(c); refreshPanel(c);
+        updateIcon(c); refreshPanel(c); syncJarNote();
         reportBadge();
     }
 
@@ -2013,7 +2118,7 @@
             // click that started the thing three seconds early would be the
             // exact opposite of the escape it advertises.
             if (cancelGrace(c)) return;
-            c.running
+            c.running && !halted(c)
                 ? stop(c, c.action === "hold" ? "released by you" : "paused by you")
                 : start(c);
         });
@@ -2074,7 +2179,7 @@
         icon.addEventListener("keydown", (e) => {
             if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault(); e.stopPropagation();
-                c.running ? stop(c, c.action === "hold" ? "released by you" : "paused by you") : start(c);
+                c.running && !halted(c) ? stop(c, c.action === "hold" ? "released by you" : "paused by you") : start(c);
             } else if (e.key === "c" || e.key === "C") {
                 e.preventDefault(); e.stopPropagation();
                 openPanel(c);
@@ -2121,18 +2226,19 @@
         syncMute();          // start, stop and every state change pass through here
         if (!c.iconEl) return;
         const i = c.iconEl;
-        i.textContent = c.running
+        const live = c.running && !halted(c);
+        i.textContent = live
             ? (c.action === "hold" ? "✊"
                : c.covered ? "🚫"
                : c.gated   ? "👁" : "👆") : "▶";
-        i.classList.toggle("running", c.running);
+        i.classList.toggle("running", live);
         // A covered clicker is the same KIND of state as a gated one —
         // healthy, running, deliberately not clicking — so it gets the same
         // amber. It had none, and looked identical to a clicker that was
         // happily working, which is how it read in the field as "it died
         // silently" (Magnus, card 02). content.js:13 requires the reason to
         // be on the icon, not only in the status text nobody is hovering.
-        i.classList.toggle("gated", !!(c.running && (c.gated || c.covered)));
+        i.classList.toggle("gated", !!(live && (c.gated || c.covered)));
         i.classList.toggle("stopped-sad", c.sad && !c.running);
         i.style.setProperty("--mtc", c.sad ? "#ff4757" : c.color);
         // Identity debt is shown, not just logged: the ring is absent while
@@ -2141,17 +2247,17 @@
         i.classList.toggle("debt", ring < 1);
         i.style.setProperty("--mt-trust", String(Math.max(0, ring)));
         // A stopped icon must be findable; errors never miniaturize.
-        if (!c.running) i.classList.remove("mini", "tapping");
+        if (!live) i.classList.remove("mini", "tapping");
         // Waiting is quiet: a gated clicker goes straight to the mini
         // colorbearer (no taps — nothing is being tapped). Hover still
         // expands it to the watching eye.
-        if (c.running && c.gated) { i.classList.remove("tapping"); i.classList.add("mini"); }
+        if (live && c.gated) { i.classList.remove("tapping"); i.classList.add("mini"); }
         // Covered does NOT miniaturize, and the difference from gated is
         // deliberate. A gate is an expected condition the user configured and
         // is waiting on; a cover is something unexpected standing in the way,
         // and it belongs in the same class as errors — full size and findable.
         if (c.running && c.covered) i.classList.remove("mini", "tapping");
-        const desc = `Pocket Sand clicker #${c.id} — ${c.status}` +
+        const desc = `Pocket Sand clicker #${c.id} — ${statusOf(c)}` +
             (c.count ? ` · ${c.count} clicks` : "");
         i.title = desc +
             "\nleft-click: pause/resume · right-click: configure · " +
@@ -2203,7 +2309,7 @@
         </div>`;
     root.appendChild(panel);
     // The panel must never be a click target for a clicker beneath it —
-    // but it lives in our shadow root, which resolvePointTarget hides. Fine.
+    // but it lives in our shadow root, which deepElementFromPoint skips. Fine.
     panel.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); });
     panel.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
@@ -2279,7 +2385,7 @@
     function refreshPanel(c) {
         if (panelFor !== c || panel.style.display === "none") return;
         const st = $(".status");
-        st.textContent = c.status + (c.count ? ` · ${c.count} clicks` : "");
+        st.textContent = statusOf(c) + (c.count ? ` · ${c.count} clicks` : "");
         st.className = "status" + (c.sad ? " bad" : "");
         // Live, not set once at open: an element clicker that re-anchors is
         // aimed at something new, and the panel should say so while you
@@ -2391,7 +2497,7 @@
     }
     // The switch: the same spot, aimed the other way.
     function switchAim(c) {
-        const wasRunning = c.running;
+        const wasRunning = c.running, wasPaused = !!c.paused;
         if (wasRunning) stop(c, "re-aimed");
         // Remembered, so a later drag keeps the choice instead of undoing it.
         c.preferSpot = c.mode === "element";
@@ -2399,7 +2505,7 @@
         rebuildWidget(c);
         save();
         openPanel(c);
-        if (wasRunning) start(c, "re-aimed");
+        if (wasRunning) (wasPaused ? startPaused : start)(c, "re-aimed");
     }
     $(".p-aim").addEventListener("click", () => { if (panelFor) switchAim(panelFor); });
     // A dropped pin that is dragged somewhere else has been dropped THERE:
@@ -2543,7 +2649,8 @@
                 ? "watch condition damaged — clear or re-pick sensor before starting"
                 : "idle",
             sad: sensorBroken,
-            timer: null, widget: null, iconEl: null
+            timer: null, dueAt: 0, go: null, paused: null,   // see later() and pause()
+            widget: null, iconEl: null
         };
         c.color = PALETTE[(c.id - 1) % PALETTE.length];   // stable across reloads
         try {
@@ -2604,7 +2711,7 @@
     }
 
     function startAll(why) {
-        for (const c of clickers.values()) if (!c.running) start(c, why);
+        for (const c of clickers.values()) if (!c.running || c.paused) start(c, why);
     }
 
     function removeAll() {
@@ -3058,15 +3165,19 @@
         let left = Math.round(AUTOSTART_GRACE_MS / 1000);
         c.status = `auto-starting in ${left}s — click the icon to hold`;
         updateIcon(c);
-        c.graceTimer = setInterval(() => {
+        c.graceTimer = setInterval(async () => {
             if (--left > 0) {
                 c.status = `auto-starting in ${left}s — click the icon to hold`;
                 updateIcon(c);
                 return;
             }
-            clearInterval(c.graceTimer); c.graceTimer = null;
+            clearInterval(c.graceTimer);
+            const wait = pauseInForce() ||
+                (window !== window.top && await pauseInTopFrame());
+            if (!c.graceTimer) return;   // held or removed while the top frame answered
+            c.graceTimer = null;
             c.awaitingPage = true;       // see LOAD_PATIENCE_MS
-            start(c, "auto-started on page load");
+            (wait ? startPaused : start)(c, "auto-started on page load");
         }, 1000);
     }
 
@@ -3354,8 +3465,15 @@
             case "MT_REMOVE_ALL":
                 removeAll();
                 break;
+            case "MT_JAR":               // the top frame heard it directly
+                if (window !== window.top) jarPointing(!!msg.on);
+                break;
+            case "MT_JAR_RESTART":
+                restartPaused();
+                break;
         }
         sendResponse({
+            waiting: pauseInForce(),
             count: clickers.size,
             running: [...clickers.values()].filter(c => c.running).length
         });
