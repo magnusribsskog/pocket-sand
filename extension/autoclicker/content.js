@@ -637,6 +637,19 @@
     // navigate" but "is REPEATING this click destructive". A same-document
     // fragment jump navigates and is harmless at 10Hz. A mailto: opens a mail
     // composer and is catastrophic at 10Hz without navigating anywhere at all.
+    // Only the host and the path are kept. The address is there for one sentence
+    // in the panel, and it is saved with the clicker: a query can carry a search,
+    // a name or a login token, and none of that belongs in storage.
+    function plainAddress(to) {
+        try { const u = new URL(to); return u.origin === "null" ? u.protocol + "//" + u.pathname : u.origin + u.pathname; }
+        catch (_) { return ""; }
+    }
+    // Clickers saved before this rule, and imported ones, are cut on the way in.
+    function plainNav(n) {
+        if (!n || typeof n !== "object") return null;
+        return /^(link|newtab|submit)$/.test(n.kind) ? { ...n, to: plainAddress(n.to) } : n;
+    }
+
     function navIntent(el) {
         if (!el || !el.closest) return null;
 
@@ -661,8 +674,8 @@
             if (!/^https?:$/.test(u.protocol))
                 return { kind: "handler", to: u.protocol.replace(":", ""), guard: true };
             if (target && target !== "_self")
-                return { kind: "newtab", to: u.href, guard: true };
-            return { kind: "link", to: u.href, guard: true };
+                return { kind: "newtab", to: plainAddress(u.href), guard: true };
+            return { kind: "link", to: plainAddress(u.href), guard: true };
         }
 
         // A <button> with NO type attribute inside a form is a SUBMIT button.
@@ -680,7 +693,7 @@
                     to = new URL(form.getAttribute("action") || location.href,
                                  location.href).href;
                 } catch (_) { /* keep the current URL as the honest default */ }
-                return { kind: ft && ft !== "_self" ? "newtab" : "submit", to, guard: true };
+                return { kind: ft && ft !== "_self" ? "newtab" : "submit", to: plainAddress(to), guard: true };
             }
         }
         return null;
@@ -2840,7 +2853,7 @@
             // treating it as a one-shot because of it. `nav` is a snapshot
             // taken at pick time — a note about what was true then, not a
             // live reading, which is why it is described and not re-derived.
-            nav: cfg.nav || null,
+            nav: plainNav(cfg.nav),
             navGuard: cfg.navGuard ?? false,
             navCancel: null,
             action: cfg.action ?? "click",       // "click" | "hold"
@@ -3721,6 +3734,7 @@
         _setCtx: (x, y) => { lastCtx = { x, y }; },
         _parseNum: parseNum,
         _navIntent: navIntent,
+        _plainNav: plainNav,
         _navSentence: navSentence,
         _refindScored: refindScored,
         _agreement: agreement,
