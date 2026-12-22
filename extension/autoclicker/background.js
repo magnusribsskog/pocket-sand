@@ -193,11 +193,17 @@ function fmtBadge(n) {
     return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
 }
 
-// The content script's lifeline (0.5.19). Nothing is said on it; its only
-// job is to drop when this extension unloads, so orphaned copies in open
-// pages can tell they have been cut off.
+// The content script's lifeline (0.5.19). Nothing is said on it; its job is to
+// drop. When this extension unloads, orphaned copies in open pages can tell
+// they have been cut off. And when a frame is removed from its page, this end
+// can tell: the frame's own goodbye message is often lost, because the frame
+// is gone before it is delivered, and its tab would stay muted.
 chrome.runtime.onConnect.addListener((port) => {
     if (port.name !== "mt-life") return;
+    port.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        setMuteHold(port.sender, false);
+    });
 });
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
@@ -249,17 +255,23 @@ let muteQueue = Promise.resolve();
 function enqueueMute(fn) {
     muteQueue = muteQueue.then(fn).catch(() => {});
 }
-chrome.runtime.onMessage.addListener((msg, sender) => {
-    if (!msg || msg.type !== "MT_MUTE" || !sender.tab || sender.tab.id == null) return;
-    const tabId = sender.tab.id, frameId = sender.frameId || 0, key = "mute:" + tabId;
+function setMuteHold(sender, on) {
+    if (!sender || !sender.tab || sender.tab.id == null) return;
+    // By document, not by frame: a page that is on its way out must not
+    // release the hold of the page that takes its place in the same frame.
+    const tabId = sender.tab.id, who = sender.documentId || sender.frameId || 0, key = "mute:" + tabId;
     // One at a time: two frames reporting together would each read the old
     // set and one of them would be lost.
     enqueueMute(async () => {
-        const frames = new Set((await chrome.storage.session.get(key))[key] || []);
-        msg.on ? frames.add(frameId) : frames.delete(frameId);
-        await chrome.storage.session.set({ [key]: [...frames] });
+        const holds = new Set((await chrome.storage.session.get(key))[key] || []);
+        if (holds.has(who) === on) return;
+        on ? holds.add(who) : holds.delete(who);
+        await chrome.storage.session.set({ [key]: [...holds] });
         await applyMute(tabId);
     });
+}
+chrome.runtime.onMessage.addListener((msg, sender) => {
+    if (msg && msg.type === "MT_MUTE") setMuteHold(sender, !!msg.on);
 });
 // A page that navigates away takes its clickers with it: release the tab.
 chrome.tabs.onUpdated.addListener((tabId, info) => {

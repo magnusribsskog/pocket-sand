@@ -458,6 +458,7 @@
                 void chrome.runtime.lastError;
                 lifePort = null;
                 if (!alive()) retire();
+                else if (muteSent) holdLife();   // the worker napped; it must still hear this frame go
             });
         } catch (_) { stillHere(); }
     }
@@ -2320,6 +2321,7 @@
         const want = running && (document.visibilityState === "hidden" || soundOff);
         if (want === muteSent) return;
         muteSent = want;
+        if (want) holdLife();
         try { chrome.runtime.sendMessage({ type: "MT_MUTE", on: want }).catch(() => {}); } catch (_) {}
     }
     document.addEventListener("visibilitychange", syncMute);
