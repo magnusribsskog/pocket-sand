@@ -1532,17 +1532,22 @@
         el.dispatchEvent(fixPage(new MouseEvent("mousedown", base), clientX, clientY));
     }
 
-    function fireUp(el, clientX, clientY) {
+    // The page's handlers run at every one of these, so the click is not one
+    // moment with the press: `still` is asked right before it, and its no
+    // leaves the click out. False then.
+    function fireUp(el, clientX, clientY, still) {
         const { base, ptr } = evOpts(clientX, clientY);
         el.dispatchEvent(fixPage(new PointerEvent("pointerup", ptr), clientX, clientY));
         el.dispatchEvent(fixPage(new MouseEvent("mouseup", base), clientX, clientY));
+        if (still && !still()) return false;
         el.dispatchEvent(fixPage(new MouseEvent("click", base), clientX, clientY));
         // native order: a press released on the same element yields a click
+        return true;
     }
 
-    function fireClick(el, clientX, clientY) {
+    function fireClick(el, clientX, clientY, still) {
         fireDown(el, clientX, clientY);
-        fireUp(el, clientX, clientY);
+        return fireUp(el, clientX, clientY, still);
     }
 
     // document.elementFromPoint stops at a shadow HOST; the button inside a
@@ -1676,12 +1681,13 @@
         return { el: c.el, cx, cy };
     }
 
-    function doClick(c) {
+    function doClick(c, still) {
         if (!stillHere()) return false;
         const t = resolveTarget(c);
         if (!t) return false;
-        keepingFocus(() => fireClick(t.el, t.cx, t.cy));
-        return true;
+        let clicked = false;
+        keepingFocus(() => { clicked = fireClick(t.el, t.cx, t.cy, still); });
+        return clicked;
     }
 
     // One miss more. True when it is time to give up: enough misses, over
@@ -2014,10 +2020,21 @@
                 c.timer = setTimeout(() => {
                     if (!c.running || !stillHere() || timeUp(c)) return;
                     if (!open()) { if (c.running) next(c, look); return; }
-                    if (doClick(c)) {
+                    // The press itself can turn the watch. Then there is no
+                    // click, and no second try either: the page has already
+                    // had a press and may have acted on it.
+                    let turned = false;
+                    const still = () => {
+                        const from = c._sensorLast, yes = c.running && !!evalSensor(c).pass;
+                        c._sensorLast = from;
+                        turned = !yes;
+                        return yes;
+                    };
+                    if (doClick(c, c.sensor ? still : null)) {
                         c.count++; c.lastClickAt = Date.now(); reportBadge();
                         return stop(c, "navigation click fired once");
                     }
+                    if (turned) return stop(c, "the watch turned false during the press — not clicked", true);
                     // Not a miss to retry: this click was always going to be the
                     // only one, so a failure here ends it rather than looping.
                     return stop(c, c.covered

@@ -635,6 +635,18 @@ try {
     const s = await now(); ok(`${name} ends the wait, and nothing is clicked later`, before && s.clicks === 0 && !s.running && why.test(s.status), { before, ...s });
   }
 
+  // The page's own handlers run between the press and the click, and can turn the watch.
+  await inPage(`{ const a = document.createElement("a"); a.id = "lnk"; a.href = "#destination"; a.textContent = "Go"; a.style.cssText = "position:fixed;left:8px;top:8px;z-index:5"; document.body.append(a); } 1`);
+  for (const [name, type, spec, clicks] of [["on mouseup", "mouseup", {}, 0], ["on pointerdown", "pointerdown", {}, 0], ["back to where it began, for a watch on changes", "mouseup", { cond: "changes", value: "" }, 0], ["nothing: it clicks", "", {}, 1]]) {
+    await clear(); await say("Not yet");
+    await inPage(`{ const a = document.getElementById("lnk"), log = window.seen = []; if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+      for (const k of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) a["on" + k] = () => { log.push(k); if (k === ${JSON.stringify(type)}) t.textContent = "Not yet"; }; } 1`);
+    await iso(`window.o = make("lnk", { navGuard: true, intervalMs: 300, sensor: { fp: __MT.fingerprint(document.getElementById("t")), cond: "contains", value: "Words", ...${JSON.stringify(spec)} } }, false); __MT.start(o); 1`);
+    await sleep(700); await say("Words"); await waitFor(() => iso("!o.running"), 8000); await say("Words"); await sleep(3500);
+    const s = await iso("({ running: o.running, count: o.count, status: o.status })"), seen = await inPage("seen.join()"), hash = await inPage("location.hash");
+    ok(`a press that turns the watch (${name})`, !s.running && s.count === clicks && (clicks ? /fired once/ : /turned false during the press/).test(s.status) && seen === "pointerdown,mousedown,pointerup,mouseup" + (clicks ? ",click" : "") && hash === (clicks ? "#destination" : ""), { ...s, seen, hash }); }
+  await clear(); await inPage(`document.getElementById("lnk").remove(); history.replaceState(null, "", location.pathname + location.search); 1`);
+
   // Dragged from a link to a button: no longer a one-time click, so the wait ends too, and clearing the watch must not let it go on.
   await watched({ nav: { kind: "link", to: "https://elsewhere.example/", guard: true } }); await say("Not yet"); await iso("o.placed = true; __MT.start(o); 1"); await sleep(1000);
   { const before = await iso("o.running"), [x, y] = await mid(`document.getElementById("beta")`), clicksBefore = await n("beta");
