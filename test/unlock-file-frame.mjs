@@ -26,7 +26,7 @@ writeFileSync(join(tmp, "outer.html"),
 
 const out = [];
 const ok = (name, cond, detail = "") => out.push(`${cond ? "PASS" : "FAIL"}  ${name}${cond || !detail ? "" : "  — " + detail}`);
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: "chromium" });
 try {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
