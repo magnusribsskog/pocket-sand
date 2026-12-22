@@ -345,9 +345,12 @@
     root.appendChild(storeNote);
     storeNote.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); });
     storeNote.querySelector(".sn-retry").addEventListener("click", () => { retryStorage(); });
-    storeNote.querySelector(".sn-discard").addEventListener("click", () => {
-        if (!skipped.length || storeState !== "ready") return;
-        skipped = [];
+    storeNote.querySelector(".sn-discard").addEventListener("click", (e) => {
+        // A double-click's second click can land on the button after it came back for another clicker.
+        if (e.detail > 1) return;
+        if (!skipped.some(s => s.stored) || storeState !== "ready") return;
+        // Only what is known to be in storage: an unsaved one exists nowhere else.
+        skipped = skipped.filter(s => !s.stored);
         syncNotice();
         save();
     });
@@ -2866,7 +2869,7 @@
         storeNote.querySelector(".sn-msg").textContent = parts.join(" ");
         storeNote.classList.toggle("err", showFailed || showCorrupt || showSaveErr);
         storeNote.querySelector(".sn-discard").style.display =
-            (showSkipped && storeState === "ready") ? "" : "none";
+            (skipped.some(s => s.stored) && storeState === "ready") ? "" : "none";
         storeNote.querySelector(".sn-reset").style.display = showCorrupt ? "" : "none";
         storeNote.style.display = "block";
     }
@@ -2929,8 +2932,8 @@
             if (storeKey === key && gen === editGen && latestAttemptByRoute.get(key) === attemptId) {
                 unsaved = false;
                 saveErr = null;
-                syncNotice();
             }
+            if (storeKey === key) syncNotice();     // even a late write changes what is saved
         };
         const onFail = (err) => {
             const msg = (err && err.message) || "storage write failed";

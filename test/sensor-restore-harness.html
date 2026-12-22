@@ -1027,6 +1027,9 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     assert("notice: still not called saved while the write fails",
         /It isn't saved yet\./.test(pmMsg()) && !/still saved/.test(pmMsg()) &&
         !(S[pmKey] || []).some(x => x && x.id === 41), pmMsg());
+    const discardBtn = shadow.querySelector(".sn-discard");
+    assert("Remove saved: hidden when none of the skipped clickers is known to be saved",
+        discardBtn.style.display === "none", `display="${discardBtn.style.display}"`);
     // The write works, the clicker still cannot load: now the promise is true.
     window.__setHook = null;
     shadow.querySelector(".sn-retry").click();
@@ -1041,35 +1044,160 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     await wait(350);
     assert("notice: another clicker's failed save doesn't take the promise back",
         /couldn't save your changes/.test(pmMsg()) && /It's still saved\./.test(pmMsg()), pmMsg());
-    // One stored, one not.
+    // One stored, one not: `savedId` is in storage, `newId` never got there. Writes to the route keep failing.
     window.__setHook = null; window.__getHook = null;
-    const pmMixKey = "mt:" + location.origin + "/promise-mix";
-    S[pmMixKey] = [bombRec(50)];
-    failPm = true;
-    window.__getHook = async (keys, data) => {
-        if (failPm && [].concat(keys).includes(pmMixKey)) throw new Error("read failed");
-        const snap = {};
-        for (const k of [].concat(keys)) if (data[k] !== undefined) snap[k] = data[k];
-        return snap;
+    const openMix = async (path, savedId, newId) => {
+        const key = "mt:" + location.origin + path;
+        S[key] = [bombRec(savedId)];
+        let failRead = true;
+        window.__getHook = async (keys, data) => {
+            if (failRead && [].concat(keys).includes(key)) throw new Error("read failed");
+            const snap = {};
+            for (const k of [].concat(keys)) if (data[k] !== undefined) snap[k] = data[k];
+            return snap;
+        };
+        Element.prototype.getBoundingClientRect = origRect;
+        MT._routeChange(path);
+        await wait(80);
+        MT.makeClicker(bombRec(newId));
+        MT._routeChange("/promise-away");
+        await wait(60);
+        armBomb();
+        failRead = false;
+        window.__setHook = async (obj, data) => {
+            if (Object.prototype.hasOwnProperty.call(obj, key)) throw new Error("write failed");
+            Object.assign(data, obj);
+        };
+        MT._routeChange(path);
+        await wait(200);
+        return key;
     };
-    Element.prototype.getBoundingClientRect = origRect;
-    MT._routeChange("/promise-mix");
-    await wait(80);
-    MT.makeClicker(bombRec(51));
-    MT._routeChange("/promise-away");
-    await wait(60);
-    armBomb();
-    failPm = false;
-    window.__setHook = async (obj, data) => {
-        if (Object.prototype.hasOwnProperty.call(obj, pmMixKey)) throw new Error("write failed");
-        Object.assign(data, obj);
-    };
-    MT._routeChange("/promise-mix");
-    await wait(200);
+    const idsIn = (key) => (S[key] || []).map(x => x && x.id).join(",");
+    const liveIds = () => [...MT.clickers.keys()].sort((a, b) => a - b).join(",");
+    const pmMixKey = await openMix("/promise-mix", 50, 51);
     assert("notice: one stored and one not says some aren't saved",
         /couldn't load 2 of your clickers/.test(pmMsg()) && /Some of them aren't saved yet\./.test(pmMsg()) &&
         !/still saved/.test(pmMsg()), pmMsg());
     window.__setHook = null; window.__getHook = null;
+    Element.prototype.getBoundingClientRect = origRect;
+
+    // 6n: Remove saved takes only what is known to be saved.
+    assert("Remove saved: offered when one of two is saved", discardBtn.style.display !== "none");
+    discardBtn.click();
+    assert("Remove saved (mixed): the notice now counts only the unsaved one",
+        /couldn't load clicker #51\. It isn't saved yet\./.test(pmMsg()) && !/#50|2 of your/.test(pmMsg()) &&
+        discardBtn.style.display === "none", `${pmMsg()} button="${discardBtn.style.display}"`);
+    await wait(450);
+    assert("Remove saved (mixed): #50 leaves storage and #51 is saved",
+        idsIn(pmMixKey) === "51" && /clicker #51\. It's still saved\./.test(pmMsg()),
+        `stored=[${idsIn(pmMixKey)}], ${pmMsg()}`);
+    shadow.querySelector(".sn-retry").click();
+    await wait(350);
+    assert("Remove saved (mixed): Retry brings back #51, and #50 stays gone",
+        liveIds() === "51" && idsIn(pmMixKey) === "51" && pmMsg() === "(hidden)",
+        `live=[${liveIds()}], stored=[${idsIn(pmMixKey)}], ${pmMsg()}`);
+    MT._routeChange("/promise-away");
+    await wait(60);
+    MT._routeChange("/promise-mix");
+    await wait(150);
+    assert("Remove saved (mixed): the same after leaving and coming back", liveIds() === "51", `live=[${liveIds()}]`);
+
+    // The write that should remove the saved one fails: say so, keep the unsaved one, and finish on Retry.
+    const rmFailKey = await openMix("/remove-fails", 60, 61);
+    discardBtn.click();
+    await wait(450);
+    assert("Remove saved (write fails): the notice says so and keeps the unsaved one",
+        /couldn't save your changes/.test(pmMsg()) && /clicker #61\. It isn't saved yet\./.test(pmMsg()) &&
+        !/#60/.test(pmMsg()) && idsIn(rmFailKey) === "60" && discardBtn.style.display === "none",
+        `stored=[${idsIn(rmFailKey)}], ${pmMsg()}`);
+    window.__setHook = null; window.__getHook = null;
+    Element.prototype.getBoundingClientRect = origRect;
+    shadow.querySelector(".sn-retry").click();
+    await wait(150);
+    assert("Remove saved (write fails): Retry finishes the removal and loads the other",
+        liveIds() === "61" && idsIn(rmFailKey) === "61" && pmMsg() === "(hidden)",
+        `live=[${liveIds()}], stored=[${idsIn(rmFailKey)}], ${pmMsg()}`);
+
+    // All saved: every one goes.
+    const rmAllKey = "mt:" + location.origin + "/remove-all-saved";
+    S[rmAllKey] = [bombRec(70), bombRec(71)];
+    armBomb();
+    MT._routeChange("/remove-all-saved");
+    await wait(150);
+    const rmAllBefore = pmMsg(), rmAllShown = discardBtn.style.display !== "none";
+    discardBtn.click();
+    await wait(450);
+    Element.prototype.getBoundingClientRect = origRect;
+    assert("Remove saved (all saved): both go and the notice closes",
+        /2 of your clickers \(#70, #71\)\. They're still saved\./.test(rmAllBefore) && rmAllShown &&
+        idsIn(rmAllKey) === "" && pmMsg() === "(hidden)",
+        `before: ${rmAllBefore}, stored=[${idsIn(rmAllKey)}], after: ${pmMsg()}`);
+
+    // 6o: a write that lands late, after a newer edit, still updates what the notice says is saved.
+    const heldWrites = [];
+    const holdWrites = () => {
+        heldWrites.length = 0;
+        window.__setHook = (obj, data) => new Promise((ok, no) => heldWrites.push({
+            land() { Object.assign(data, obj); ok(); },
+            fail() { no(new Error("write failed")); }
+        }));
+    };
+    const lateKey = await openMix("/late-write", 80, 81);
+    holdWrites();
+    shadow.querySelector(".sn-retry").click();
+    await wait(20);
+    const lateBefore = pmMsg();
+    MT.save();              // the newer edit, its own write still 200 ms away
+    heldWrites[0].land();
+    await wait(20);
+    assert("late write: the notice says both are saved while a newer edit is pending",
+        /Some of them aren't saved yet\./.test(lateBefore) && heldWrites.length === 1 &&
+        idsIn(lateKey).split(",").sort().join(",") === "80,81" &&
+        /They're still saved\./.test(pmMsg()) && !/aren't saved yet/.test(pmMsg()),
+        `before: ${lateBefore}, stored=[${idsIn(lateKey)}], after: ${pmMsg()}`);
+    // Dismissed: the same kind of late write must not bring the notice back.
+    await wait(250);
+    shadow.querySelector(".sn-hide").click();
+    MT.save();
+    heldWrites[1].land();
+    await wait(20);
+    assert("late write: a dismissed notice stays dismissed",
+        heldWrites.length === 2 && pmMsg() === "(hidden)", `writes=${heldWrites.length}, ${pmMsg()}`);
+    await wait(250);
+    heldWrites[2].land();
+    await wait(20);
+
+    // The newer write fails first, then the older one lands: saved clickers, unsaved changes, and it says both.
+    await openMix("/late-after-failure", 82, 83);
+    holdWrites();
+    shadow.querySelector(".sn-retry").click();
+    await wait(20);
+    MT.save();
+    await wait(250);
+    heldWrites[1].fail();
+    await wait(20);
+    heldWrites[0].land();
+    await wait(20);
+    assert("late write: a newer failure is still reported",
+        /couldn't save your changes/.test(pmMsg()) && /They're still saved\./.test(pmMsg()), pmMsg());
+
+    // 6p: the second click of a double-click lands after the unsaved one was saved and the button came back.
+    const dblKey = await openMix("/double-click", 90, 91);
+    window.__setHook = null;
+    const clickDiscard = (detail) => discardBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true, detail }));
+    clickDiscard(1);
+    await wait(300);
+    const dblBack = idsIn(dblKey) === "91" && discardBtn.style.display !== "none";
+    clickDiscard(2);
+    await wait(350);
+    assert("Remove saved (double-click): the second click doesn't take the newly saved one",
+        dblBack && idsIn(dblKey) === "91" && /clicker #91\. It's still saved\./.test(pmMsg()),
+        `button back=${dblBack}, stored=[${idsIn(dblKey)}], ${pmMsg()}`);
+    clickDiscard(1);
+    await wait(350);
+    assert("Remove saved: a separate later click does remove it",
+        idsIn(dblKey) === "" && pmMsg() === "(hidden)", `stored=[${idsIn(dblKey)}], ${pmMsg()}`);
+    window.__getHook = null;
     Element.prototype.getBoundingClientRect = origRect;
 
     MT.removeAll();
