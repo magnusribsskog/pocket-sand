@@ -28,7 +28,7 @@ const PAGE = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">${BTN(
 ${BTN("thief", 40, 800)}<input id="own" style="position:absolute;left:800px;top:700px">${COUNT}
 <script>thief.addEventListener("click", () => own.focus());</script>`;
 const FRAME = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">${BTN("inner", 40)}${COUNT}`;
-const server = createServer((q, r) => { r.setHeader("content-type", "text/html"); r.end(q.url.startsWith("/frame") ? FRAME : PAGE); });
+const server = createServer((q, r) => { r.setHeader("content-type", "text/html"); r.end(q.url.startsWith("/frame-tiny") ? FRAME.replace("top:40px", "top:4px") : q.url.startsWith("/frame") ? FRAME : PAGE); });
 await new Promise(r => server.listen(0, "127.0.0.1", r));
 const URL0 = `http://127.0.0.1:${server.address().port}/page.html`;
 const PORT = 9400 + Math.floor(Math.random() * 90);
@@ -292,9 +292,10 @@ try {
   await key("Escape", "Escape", 27); await sleep(200);
   await openPanel("a"); await clickAt(await mid(field(".p-toggle"))); await key("Escape", "Escape", 27);
   ok("STOP on a paused clicker stops it", await iso("!a.running && !a.paused"));
-  await iso("__MT.removeClicker(b); 1");
-  ok("with none left paused here, the notice goes", await note() === false);
+  await iso("__MT.removeClicker(b); 1"); await sleep(400);
+  ok("with none left paused here but one in the frame, the notice stays", await note() === WORDS, await note());
   await inSub("__MT.stopAll(); 1");
+  ok("and goes with the last one", !!await waitFor(async () => await note() === false, 3000), await note());
   await arm(); await key("Escape", "Escape", 27); await sleep(200);
   ok("with nothing running there is no pause and no notice", await note() === false && await iso("!a.paused && !g.paused"));
   await clear();
@@ -316,6 +317,55 @@ try {
     await clear();
   }
 
+  // The page cannot pass its own cover off as ours.
+  await iso(`window.a = make("alpha", { intervalMs: 200 }, false); 1`);
+  await inPage(`window.cover = Object.assign(document.createElement("div"), { id: "cover" }); cover.style.cssText = "position:fixed;inset:0;background:#888;z-index:111"; document.body.append(cover); 1`);
+  await iso("__MT.start(a); 1"); await sleep(900);
+  const covered0 = await n("alpha");
+  await inPage(`cover.setAttribute("data-bug-jar-ui", ""); 1`); await sleep(900);
+  ok("a page's cover marked data-bug-jar-ui still covers", covered0 === 0 && await n("alpha") === 0, [covered0, await n("alpha"), await iso("a.status")]);
+  await iso(`window.b = make("beta", { mode: "point", x: 100, y: 160, intervalMs: 200 }); 1`); await sleep(700);
+  ok("for a point clicker too", await n("beta") === 0, await n("beta"));
+  await inPage("cover.remove(); 1"); await clear();
+  await inSub(`window.i = make("inner", { intervalMs: 200 }, false); 1`);
+  await inSub(`window.cover = document.createElement("div"); cover.setAttribute("data-bug-jar-ui", ""); cover.style.cssText = "position:fixed;inset:0;background:#888;z-index:111"; document.body.append(cover); __MT.start(i); 1`); await sleep(900);
+  ok("and in a frame", await inSub("i.count") === 0, await inSub("i.count"));
+  await inSub("cover.remove(); 1"); await clear();
+
+  // One notice for the whole tab, in the top frame.
+  const tiny = async () => {
+    await inPage(`window.tf = document.createElement("iframe"); tf.src = "/frame-tiny.html"; tf.style.cssText = "position:absolute;left:800px;top:500px;width:170px;height:48px"; document.body.append(tf); 1`);
+    const w = await world("/frame-tiny.html", 10000); await evalAt(HELP, w);
+    await evalAt(`window.t = make("inner", { intervalMs: 300 }); 1`, w); await sleep(500);
+    await arm(); await key("Escape", "Escape", 27); await sleep(400);
+    return x => evalAt(x, w);
+  };
+  const gone = () => waitFor(async () => await note() === false, 3000);
+  { let inTiny = await tiny();
+    ok("a clicker paused in a small frame: the notice is in the top page", await note() === WORDS && await inTiny("!!t.paused"), await note());
+    ok("and not in the frame", await inTiny(`R.querySelector(".jarnote").getBoundingClientRect().height === 0`));
+    const at = await inTiny("t.count"); await sleep(1300);
+    ok("it stays up", await note() === WORDS); await here(); await sleep(700);
+    ok("and 'here' restarts the one in the frame", await inTiny("t.running && !t.paused && t.count") > at && !!await gone());
+    for (const [how, end] of [["restarted", "__MT.start(t)"], ["stopped", "__MT.stop(t)"], ["removed", "__MT.removeClicker(t)"]]) {
+      await inPage("tf.remove(); 1"); inTiny = await tiny(); const up = await note();
+      await inTiny(end + "; 1");
+      ok(`the notice goes when the frame's clicker is ${how}`, up === WORDS && !!await gone(), up);
+    }
+    await inPage("tf.remove(); 1"); await tiny(); const up = await note(); await inPage("tf.remove(); 1");
+    ok("and when the frame itself goes away", up === WORDS && !!await gone(), up); }
+  await clear();
+
+  // The page takes the shield away.
+  for (const [how, js] of [["removes", "remove()"], ["moves", "parentNode === document.body || document.body.append(document.querySelector('[data-bug-jar-ui]'))"]]) {
+    await iso(`window.a = make("alpha", { intervalMs: 300 }); 1`); await sleep(400); await arm();
+    await inPage(`document.querySelector("[data-bug-jar-ui]").${js}; 1`); await sleep(150);
+    ok(`a page that ${how} the shield disarms Bug Jar, with the notice up`, await iso("!ReportKit.armed && !!a.paused") && await note() === WORDS, [await iso("ReportKit.armed"), await note()]);
+    await inPage("ev.length = 0; 1"); await clickAt([100, 160]); await sleep(300);
+    ok("and the next press is the page's", (await inPage("ev.join()")) === "beta:mousedown,beta:mouseup,beta:click" && !await cardShown(), [await inPage("ev"), await cardShown()]);
+    await clear();
+  }
+
   // Hold: stays held, its timer waits.
   await iso(`window.h = make("alpha", { action: "hold", holdMs: 1500 }); 1`); await sleep(200); await arm(); await sleep(2000);
   ok("a held press stays held through the pause", (await inPage("ev.join()")) === "alpha:mousedown" && await iso("h.running && !!h.held"), await inPage("ev"));
@@ -329,6 +379,11 @@ try {
   await key("Escape", "Escape", 27); await sleep(200); await here();
   ok("it fires once after the restart", !!await waitFor(async () => await n("alpha") === 1 && await iso("!o.running"), 6000), await iso("o.status"));
   await clear();
+
+  await iso(`window.o = make("alpha", { navGuard: true, sensor: { fp: __MT.fingerprint(document.getElementById("t")), cond: "contains", value: "Words" } }); 1`);
+  await sleep(1200); await arm(); await inPage(`t.textContent = "Changed"; 1`); await key("Escape", "Escape", 27); await sleep(200); await here();
+  ok("one whose condition changed during the pause is refused", !!await waitFor(() => iso("!o.running"), 6000) && await n("alpha") === 0 && /refused/.test(await iso("o.status")), await iso("o.status"));
+  await inPage(`t.textContent = "Words here"; 1`); await clear();
 
   // The time limit does not run out during the pause; the user can still start one.
   await iso(`window.a = make("alpha", { intervalMs: 300, stopAfterMin: 0.05 }); 1`); await sleep(500); await arm(); await sleep(3200);

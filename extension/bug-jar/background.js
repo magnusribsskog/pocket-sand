@@ -67,6 +67,21 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
                 : { type: 'MT_JAR', on: !!msg.on }).catch(() => {});
             return;
         }
+        // The top frame has the one notice for the whole tab. The others say
+        // when they start or stop having paused clickers; it asks them all,
+        // so that a frame that has gone away is not counted.
+        case 'report-paused': {
+            if (tabId == null) return;
+            chrome.tabs.sendMessage(tabId, { type: 'MT_JAR_NOTE', on: !!msg.on }, { frameId: 0 }).catch(() => {});
+            return;
+        }
+        case 'report-any-paused': {
+            if (tabId == null) return;
+            chrome.scripting.executeScript({ target: { tabId, allFrames: true }, injectImmediately: true,
+                func: () => window !== window.top && !!window.__MT_PAUSED && window.__MT_PAUSED() })
+                .then(rs => reply(rs.some(r => r.result === true)), () => reply(null));
+            return true;   // the answer comes later
+        }
         case 'report-waiting': {
             if (tabId == null) return;
             chrome.tabs.sendMessage(tabId, { type: 'MT_WAITING' }, { frameId: 0 })

@@ -410,6 +410,7 @@ const ReportKit = (() => {
                          border: 1px solid rgba(255,255,255,0.8); border-radius: 12px; padding: 3px 10px; cursor: pointer; }
     `;
 
+    let used = false;      // whether it was ever armed on this page
     let armed = null;      // { timer, host, outline, pageButton, cancelButton, notice }
     let swallow = 0;       // the rest of the picking click is ours too, until it ends (or 5 s)
 
@@ -423,6 +424,7 @@ const ReportKit = (() => {
     function disarm() {
         if (!armed) return;
         clearTimeout(armed.timer);
+        armed.watch.disconnect();
         armed.host.remove();
         armed = null;
         tellClickers(false);
@@ -474,7 +476,15 @@ const ReportKit = (() => {
         });
 
         document.documentElement.append(host);
-        armed = { timer: setTimeout(disarm, timeout), host, outline, pageButton, cancelButton, notice };
+        // Without its shield it would be armed unseen, and take the person's
+        // next press: when the page takes the shield away, that is the end.
+        const watch = new MutationObserver(() => {
+            if (!host.isConnected || host.parentNode !== document.documentElement) disarm();
+        });
+        watch.observe(document, { childList: true });
+        watch.observe(document.documentElement, { childList: true });
+        used = true;
+        armed = { timer: setTimeout(disarm, timeout), watch, host, outline, pageButton, cancelButton, notice };
         tellClickers(true);
         return true;
     }
@@ -533,6 +543,8 @@ const ReportKit = (() => {
         if (msg && msg.type === 'report-arm') reply({ armed: arm() });
     });
 
-    return { arm, disarm, close, describe, layersAt, textOf, domPath, UI, get armed() { return !!armed; },
+    return { arm, disarm, close, describe, layersAt, textOf, domPath, UI, get armed() { return !!armed; }, get used() { return used; },
+        // By reference: the mark is an attribute, and the page can write it too.
+        owns: el => !!el && (el === (armed && armed.host) || el === (card && card.host)),
         get busy() { return !!armed || !!(card && card.host.isConnected); } };
 })();

@@ -1540,13 +1540,14 @@
     // web component would never get the event. Pierce open shadow roots.
     //
     // Our own UI, and Bug Jar's, must never swallow the click, so they are
-    // skipped in the list. They used to be hidden for the length of the hit
+    // skipped in the list: by reference, or a page could pass its own cover
+    // off as ours. (Bug Jar is in the top frame only; so is its UI.) They used to be hidden for the length of the hit
     // test instead, and that broke the open panel on every tick: hiding a
     // field ends a press on its arrows without the "change" that commits it,
     // and closes an open dropdown (Magnus, 2026-12-22).
     function deepElementFromPoint(x, y) {
         let el = document.elementsFromPoint(x, y)
-            .find(e => e !== host && !e.closest("[data-bug-jar-ui]")) || null;
+            .find(e => e !== host && !(typeof ReportKit === "object" && ReportKit.owns(e))) || null;
         while (el && el.shadowRoot) {
             const inner = el.shadowRoot.elementFromPoint(x, y);
             if (!inner || inner === el) break;
@@ -1748,12 +1749,41 @@
     // Bug Jar's page side shares this world in the top frame and calls this;
     // the other frames hear it through the worker (MT_JAR).
     window.__MT_JAR = (on) => { if (stillHere()) jarPointing(on); };
+    // One notice for the whole tab, in the top frame: another frame can be too
+    // small to show one. The others only say when their answer changes.
+    window.__MT_PAUSED = () => !retired && anyPaused();   // the worker asks this
+    const isTop = window === window.top;
+    let elsewhere = false;       // top: another frame has paused clickers
+    let told = false;            // other frames: what the top was last told
+    let asked = 0, askTimer = null;
     function syncJarNote() {
-        jarNote.style.display = !pointing && anyPaused() ? "block" : "none";
+        const on = anyPaused();
+        if (isTop) jarNote.style.display = !pointing && (on || elsewhere) ? "block" : "none";
+        else if (on !== told) {
+            told = on;
+            if (hasChrome) chrome.runtime.sendMessage({ type: "report-paused", on }).catch(() => {});
+        }
     }
+    function setElsewhere(on) {
+        asked++;                 // an answer still on its way is out of date
+        elsewhere = on;
+        syncJarNote();
+        // A frame that is removed says nothing, so keep asking while it matters.
+        clearTimeout(askTimer);
+        if (on) askTimer = setTimeout(askFrames, 1000);
+    }
+    async function askFrames() {
+        if (!hasChrome || !stillHere()) return;
+        const mine = ++asked;
+        let on = null;
+        try { on = await chrome.runtime.sendMessage({ type: "report-any-paused" }); } catch (_) {}
+        if (mine === asked) setElsewhere(typeof on === "boolean" ? on : elsewhere);
+    }
+    // Bug Jar can have come and gone before this script was here to listen.
+    if (isTop && typeof ReportKit === "object" && ReportKit.used) askFrames();
     // Whether a clicker that starts by itself now should wait like the rest.
     function pauseInForce() {
-        return pointing || anyPaused() ||
+        return pointing || anyPaused() || elsewhere ||
                (typeof ReportKit === "object" && !!ReportKit.busy);
     }
     async function pauseInTopFrame() {
@@ -3530,6 +3560,9 @@
                 break;
             case "MT_JAR":               // the top frame heard it directly
                 if (window !== window.top) jarPointing(!!msg.on);
+                break;
+            case "MT_JAR_NOTE":          // a frame's paused clickers came or went
+                if (msg.on) setElsewhere(true); else askFrames();
                 break;
             case "MT_JAR_RESTART":
                 restartPaused();
