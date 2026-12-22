@@ -294,9 +294,27 @@ const PAGE_PFX = "mt:";
         drawUnlock();
     });
 
+    // ── GrammarFixer ─────────────────────────────────────────────────────────
+    // Per site, like Unlock, and this only writes the list. The worker loads the
+    // tool on that site, in open tabs too; a page that has it follows the list itself.
+    const GRAMMAR_KEY = "grammar:sites";
+    const grammarEl = document.getElementById("grammar");
+    const grammarSites = async () => (await chrome.storage.local.get(GRAMMAR_KEY))[GRAMMAR_KEY] || [];
+    async function drawGrammar() {
+        showSwitch(grammarEl, site ? (await grammarSites()).includes(site) : null);
+    }
+    grammarEl.addEventListener("click", async () => {
+        if (!site) return;
+        const sites = new Set(await grammarSites());
+        if (sites.has(site)) sites.delete(site); else sites.add(site);
+        await chrome.storage.local.set({ [GRAMMAR_KEY]: [...sites].sort() });
+        drawGrammar();
+    });
+
     render(await frames("state"));
     drawAwake();
     drawUnlock();
+    drawGrammar();
     drawPierce();
     drawArm();
     drawPages();

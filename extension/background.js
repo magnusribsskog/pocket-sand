@@ -17,9 +17,12 @@
 //   - storage.local also holds Unlock's site list (unlock:sites), which the
 //     popup and options page write and every page reads itself: Unlock has
 //     no worker part.
+//   - storage.local "grammar:sites" is GrammarFixer's site list. Its worker part registers its
+//     page scripts for those sites only; no other page loads them.
 //   - the context menu: AutoClicker creates all items
 //     in one removeAll() callback; each worker answers only its own.
 //   - toast() lives in autoclicker/background.js; Grab and Clean Link use it too.
 importScripts("autoclicker/background.js", "piercer/background.js", "awake/background.js",
               "grab/background.js", "cleanlink/background.js");
 importScripts("bug-jar/background.js");
+importScripts("grammar/background.js");

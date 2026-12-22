@@ -226,18 +226,19 @@ $("im").addEventListener("click", async () => {
     draw();
 });
 
-// ── Unlocked sites (Pocket Sand 0.7.0) ───────────────────────────────────────
-// The list the popup's Unlock switch writes. Forgetting a site here locks it
-// in every open tab at once: each page follows the list through onChanged.
-const UNLOCK_KEY = "unlock:sites";
-async function drawUnlocked() {
-    const sites = (await chrome.storage.local.get(UNLOCK_KEY))[UNLOCK_KEY] || [];
-    const host = $("unlocked");
+// ── Site lists: Unlock (Pocket Sand 0.7.0) and GrammarFixer ──────────────────
+// The lists the popup's switches write. Forgetting a site here switches the tool off in
+// every open tab at once: each page follows its list through onChanged.
+const SITE_LISTS = { "unlock:sites": ["unlocked", "No unlocked sites."], "grammar:sites": ["grammar", "GrammarFixer is off everywhere."] };
+async function drawSites(key) {
+    const [id, none] = SITE_LISTS[key];
+    const sites = (await chrome.storage.local.get(key))[key] || [];
+    const host = $(id);
     host.textContent = "";
     if (!sites.length) {
         const d = document.createElement("div");
         d.className = "empty";
-        d.textContent = "No unlocked sites.";
+        d.textContent = none;
         host.appendChild(d);
         return;
     }
@@ -252,16 +253,16 @@ async function drawUnlocked() {
         b.className = "danger";
         b.textContent = "forget";
         b.addEventListener("click", async () => {
-            const cur = (await chrome.storage.local.get(UNLOCK_KEY))[UNLOCK_KEY] || [];
-            await chrome.storage.local.set({ [UNLOCK_KEY]: cur.filter(x => x !== site) });
+            const cur = (await chrome.storage.local.get(key))[key] || [];
+            await chrome.storage.local.set({ [key]: cur.filter(x => x !== site) });
         });
         row.append(u, b);
         host.appendChild(row);
     }
 }
 chrome.storage.onChanged.addListener((ch, area) => {
-    if (area === "local" && ch[UNLOCK_KEY]) drawUnlocked();
+    if (area === "local") for (const key of Object.keys(SITE_LISTS)) if (ch[key]) drawSites(key);
 });
 
 draw();
-drawUnlocked();
+Object.keys(SITE_LISTS).forEach(drawSites);
