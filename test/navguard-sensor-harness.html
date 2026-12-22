@@ -6,7 +6,7 @@
   Run:
     CHROME=/opt/ms-playwright/chromium-1255/chrome-linux64/chrome
     $CHROME - -headless=new - -no-sandbox - -window-size=1400,1000 \
-      - -virtual-time-budget=35000 \
+      - -virtual-time-budget=40000 \
       - -dump-dom file:///path/to/checkout/test/navguard-sensor-harness.html
   (flags written with a space here because double-dash ends HTML comments)
 
@@ -102,8 +102,8 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     await wait(3600);   // NAV_QUIET_MS (800) + NAV_SETTLE_MS (2000) + slack
     assert("forced navGuard + false watch (lte 5 on Score 12): zero clicks",
         btnClicks === 0, `btnClicks=${btnClicks}`);
-    assert("forced navGuard + false watch: stopped with visible refused status",
-        !cFalse.running && /refused/i.test(cFalse.status) && /Score 12/.test(cFalse.status),
+    assert("forced navGuard + false watch: waits, and says for what",
+        cFalse.running && /^waiting/.test(cFalse.status) && /Score 12/.test(cFalse.status),
         `running=${cFalse.running}, status="${cFalse.status}"`);
     MT.removeClicker(cFalse);
 
@@ -130,7 +130,7 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
                   cond: "gte", value: "1" }
     });
     MT.start(cLost);
-    await wait(3600);
+    await wait(6000);   // MISS_PATIENCE_MS (5000) + slack
     assert("forced navGuard + lost watch: zero clicks, stopped sad with reason",
         btnClicks === 0 && !cLost.running && cLost.sad && /sensor element lost/i.test(cLost.status),
         `btnClicks=${btnClicks}, running=${cLost.running}, sad=${cLost.sad}, status="${cLost.status}"`);
@@ -148,14 +148,14 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     await wait(1200);   // page went quiet (800ms), now inside NAV_SETTLE_MS (2000ms)
     score.textContent = "Score 3";
     await wait(2400);
-    assert("navGuard evaluates immediately before dispatch: true->false during settle refuses",
-        btnClicks === 0 && !cFlip.running && /refused/i.test(cFlip.status),
+    assert("navGuard evaluates immediately before dispatch: true->false during settle waits again",
+        btnClicks === 0 && cFlip.running && /^waiting/.test(cFlip.status),
         `btnClicks=${btnClicks}, running=${cFlip.running}, status="${cFlip.status}"`);
     MT.removeClicker(cFlip);
     score.textContent = "Score 12";
 
     // 5 ── Real <a href> link (placed via MT_PLACE so navGuard comes from navIntent):
-    // false watch refuses; true watch fires once and does not repeat.
+    // false watch waits; true watch fires once and does not repeat.
     const lr = link.getBoundingClientRect();
     MT._setCtx(lr.left + lr.width / 2 + scrollX, lr.top + lr.height / 2 + scrollY);
     await new Promise(res => MT.handleMessage({ type: "MT_PLACE" }, null, res));
@@ -170,8 +170,9 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     MT.start(linkClicker);
     await wait(3600);
     assert("real link + false watch (lte 5 on Score 12): link NOT followed",
-        linkNavs === 0 && !linkClicker.running && /refused/i.test(linkClicker.status),
+        linkNavs === 0 && linkClicker.running && /^waiting/.test(linkClicker.status),
         `linkNavs=${linkNavs}, running=${linkClicker.running}, status="${linkClicker.status}"`);
+    MT.stop(linkClicker, "stopped");
 
     linkNavs = 0;
     linkClicker.sensor = { fp: structuredClone(fpScore), fp0: structuredClone(fpScore), cond: "gte", value: "5" };

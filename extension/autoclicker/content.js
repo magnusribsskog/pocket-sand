@@ -176,7 +176,7 @@
             box-shadow: 0 2px 6px rgba(0,0,0,.5);
         }
         .panel {
-            position: absolute; width: min(284px, 96vw); max-height: 94vh; overflow: auto; color-scheme: dark; background: #191c26; color: #ccc;
+            position: absolute; width: min(284px, 96vw); max-height: calc(100vh - 16px); overflow: auto; color-scheme: dark; background: #191c26; color: #ccc;
             border: 1px solid #555969; border-radius: 14px; padding: 14px;
             font-family: "Segoe UI", Lato, system-ui, sans-serif; font-size: 13px;
             box-shadow: 0 4px 16px rgba(0,0,0,.6);
@@ -1777,10 +1777,20 @@
     let elsewhere = false;       // top: another frame has paused clickers
     let told = false;            // other frames: what the top was last told
     let asked = 0, askTimer = null;
+    // The notice also waits while Bug Jar's card is open: they would share a
+    // corner, and the card says there what became of the report. The page can
+    // take the card away without a word, so keep looking until it is gone.
+    let cardTimer = null;
+    window.__MT_CARD = () => { if (stillHere()) syncJarNote(); };
     function syncJarNote() {
         const on = anyPaused();
-        if (isTop) jarNote.style.display = !pointing && (on || elsewhere) ? "block" : "none";
-        else if (on !== told) {
+        if (isTop) {
+            const due = !pointing && (on || elsewhere);
+            const card = typeof ReportKit === "object" && ReportKit.cardUp;
+            jarNote.style.display = due && !card ? "block" : "none";
+            clearTimeout(cardTimer);
+            if (due && card) cardTimer = setTimeout(window.__MT_CARD, 500);
+        } else if (on !== told) {
             told = on;
             if (hasChrome) chrome.runtime.sendMessage({ type: "report-paused", on }).catch(() => {});
         }
@@ -1814,52 +1824,76 @@
     }
 
     // ── Engine: jittered setTimeout chain with honest stop reasons ──────────
+    //
+    // One look at the watch, if there is one. True when it lets a click
+    // through; otherwise the status says what it is waiting for, or the
+    // clicker has stopped.
+    function watchOpen(c) {
+        if (!c.sensor) return true;
+        const s = evalSensor(c);
+        if (s.invalid) { stop(c, s.why, true); return false; }
+        if (s.lost && c.exhausted) {
+            if (c.sensorBadge) c.sensorBadge.style.display = "none";
+            stop(c, c.exhausted, true);
+            return false;
+        }
+        syncSensorBadge(c);          // watched element may have moved
+        if (s.lost) {
+            // A missing sensor is a fault, not a wait: the gate cannot
+            // be honestly evaluated, so we don't click on a guess.
+            c.gated = false;
+            if (missed(c)) stop(c, "sensor element lost", true);
+            else c.status = "sensor element missing — retrying";
+            return false;
+        }
+        const wasGated = c.gated;
+        c.gated = !s.pass;
+        if (c.gated) {
+            c.misses = 0; c.covered = null;   // it waits for the watch now, not for a cover
+            c.status = s.why;
+        } else {
+            c.status = "running";
+            // The gate just opened: NOW clicking begins, so NOW
+            // the finger taps. Arming was silent on purpose.
+            if (wasGated) tapSequence(c);
+        }
+        return s.pass;
+    }
+    function timeUp(c) {
+        if (!(c.stopAfterMin > 0 && Date.now() - c.startedAt >= c.stopAfterMin * 60000)) return false;
+        stop(c, `time limit reached (${c.stopAfterMin}m)`);
+        return true;
+    }
+    // Shows where it stands, and goes on one interval from now.
+    function next(c, go) {
+        updateIcon(c); refreshPanel(c);        // live count + sensor reading
+        const jitter = c.jitterMs > 0 ? (Math.random() * 2 - 1) * c.jitterMs : 0;
+        later(c, Math.max(MIN_INTERVAL_MS, c.intervalMs + jitter), () => go(c));
+    }
+
     function tick(c) {
         if (!c.running) return;
         if (!stillHere()) return;
         holdLife();
         if (c.stopAfterN > 0 && c.count >= c.stopAfterN)
             return stop(c, `click limit reached (${c.stopAfterN})`);
-        if (c.stopAfterMin > 0 && Date.now() - c.startedAt >= c.stopAfterMin * 60000)
-            return stop(c, `time limit reached (${c.stopAfterMin}m)`);
-            // The valve outranks the gate: a clicker waiting on a sensor
-            // still stops when its time is up. A valve that a gate could
-            // hold open forever wouldn't be a valve.
+        // The valve outranks the gate: a clicker waiting on a sensor
+        // still stops when its time is up. A valve that a gate could
+        // hold open forever wouldn't be a valve.
+        if (timeUp(c)) return;
 
-        let act = true;
-        if (c.sensor) {
-            const s = evalSensor(c);
-            if (s.invalid) return stop(c, s.why, true);
-            if (s.lost && c.exhausted) {
-                if (c.sensorBadge) c.sensorBadge.style.display = "none";
-                const why = c.exhausted; c.exhausted = null;
-                return stop(c, why, true);
-            }
-            syncSensorBadge(c);          // watched element may have moved
-            if (s.lost) {
-                // A missing sensor is a fault, not a wait: the gate cannot
-                // be honestly evaluated, so we don't click on a guess.
-                act = false; c.gated = false;
-                if (missed(c))
-                    return stop(c, "sensor element lost", true);
-                c.status = "sensor element missing — retrying";
-            } else {
-                const wasGated = c.gated;
-                c.gated = !s.pass;
-                if (c.gated) {
-                    act = false; c.misses = 0;
-                    c.status = s.why;
-                } else {
-                    c.status = "running";
-                    // The gate just opened: NOW clicking begins, so NOW
-                    // the finger taps. Arming was silent on purpose.
-                    if (wasGated) tapSequence(c);
-                }
-            }
-        }
+        const act = watchOpen(c);
+        if (!c.running) return;
 
+        // The status is about this tick. Whatever a click has to say about
+        // itself it writes here; a reason for an earlier wait does not stay.
+        const said = c.status, waited = c.waited;
+        c.waited = true;
         if (act) {
+            c.status = "";
             if (doClick(c)) {
+                c.waited = false;
+                if (!c.status) c.status = waited ? "running" : said;
                 c.count++; c.misses = 0; c.awaitingPage = false;
                 c.lastClickAt = Date.now();   // the trap detector's evidence
                 reportBadge();
@@ -1881,12 +1915,11 @@
                     return stop(c, c.mode === "point"
                         ? c.pinGone || "target off-screen too long"
                         : c.itemGone || "target element lost", true);
+                if (!c.status) c.status = c.mode === "point"
+                    ? "target off-screen — waiting" : "target element missing — retrying";
             }
         }
-        updateIcon(c);
-        if (panelFor === c) refreshPanel(c);   // live count + sensor reading
-        const jitter = c.jitterMs > 0 ? (Math.random() * 2 - 1) * c.jitterMs : 0;
-        later(c, Math.max(MIN_INTERVAL_MS, c.intervalMs + jitter), () => tick(c));
+        next(c, tick);
     }
 
     // What a clicker will go after, said in one line from the fingerprint
@@ -1938,52 +1971,62 @@
     // a global scheduler to be "last": everything else on the page repeats and
     // this waits, so by construction it fires after the others have had their
     // turn. That is the whole of what an ordering would have bought here.
+    //
+    // With a watch, it first waits until the watch is true, looking as often
+    // as any watched clicker does. Then the page settles, and the watch is
+    // looked at once more right before the click: if it is no longer true,
+    // everything starts over. So a wait can be long, but no click ever rests
+    // on an old reading or an unsettled page, and there is still only one.
     function startNavOnce(c, statusMsg) {
         if (c.count) { editGen++; unsaved = true; }
         c.lifetime = (c.lifetime || 0) + (c.count || 0);
         c.running = true; c.count = 0; c.misses = 0; c.startedAt = Date.now();
         c.sad = false; c.gated = false; c.exhausted = null;
         c._sensorLast = undefined;
-        if (c.sensor && c.sensor.cond === "changes") evalSensor(c);
-        c.status = statusMsg
-            ? statusMsg + " — waiting for the page to settle"
-            : "waiting for the page to settle, then one click";
-        updateIcon(c); refreshPanel(c);
-        // After a pause it settles again from the beginning: the page had
-        // all that time to change.
-        c.dueAt = 0;
-        c.go = () => { c.navCancel = whenStable((why) => {
-            c.navCancel = null;
-            if (!c.running) return;
-            c.status = (why ? why + " — " : "") + "settling, then one click";
+        // "changes" stays true for as long as the reading differs from the
+        // one it started from, so the look before the click can see it too.
+        const open = () => {
+            const from = c._sensorLast, yes = watchOpen(c);
+            if (yes) c._sensorLast = from;
+            return yes;
+        };
+        const look = () => {
+            if (!c.running || !stillHere()) return;
+            holdLife();
+            if (timeUp(c)) return;
+            if (open()) settle();
+            else if (c.running) next(c, look);
+        };
+        const settle = () => {
+            c.misses = 0;
+            c.status = statusMsg
+                ? statusMsg + " — waiting for the page to settle"
+                : "waiting for the page to settle, then one click";
             updateIcon(c); refreshPanel(c);
-            c.timer = setTimeout(() => {
-                if (!c.running || !stillHere()) return;
-                if (c.sensor) {
-                    const s = evalSensor(c);
-                    if (s.lost && c.exhausted) {
-                        if (c.sensorBadge) c.sensorBadge.style.display = "none";
-                        const why = c.exhausted; c.exhausted = null;
-                        return stop(c, `${why} — not clicked`, true);
+            // After a pause it starts from the beginning: the page had all
+            // that time to change.
+            c.dueAt = 0; c.go = look;
+            c.navCancel = whenStable((why) => {
+                c.navCancel = null;
+                if (!c.running) return;
+                c.status = (why ? why + " — " : "") + "settling, then one click";
+                updateIcon(c); refreshPanel(c);
+                c.timer = setTimeout(() => {
+                    if (!c.running || !stillHere() || timeUp(c)) return;
+                    if (!open()) { if (c.running) next(c, look); return; }
+                    if (doClick(c)) {
+                        c.count++; c.lastClickAt = Date.now(); reportBadge();
+                        return stop(c, "navigation click fired once");
                     }
-                    syncSensorBadge(c);
-                    if (s.lost)
-                        return stop(c, "sensor element lost — not clicked", true);
-                    if (!s.pass)
-                        return stop(c, `navigation click refused — ${s.why}`, !!s.invalid);
-                }
-                if (doClick(c)) {
-                    c.count++; c.lastClickAt = Date.now(); reportBadge();
-                    return stop(c, "navigation click fired once");
-                }
-                // Not a miss to retry: this click was always going to be the
-                // only one, so a failure here ends it rather than looping.
-                return stop(c, c.covered
-                    ? `target covered by ${c.covered} — not clicked`
-                    : "target element lost — not clicked", true);
-            }, NAV_SETTLE_MS);
-        }); };
-        c.go();
+                    // Not a miss to retry: this click was always going to be the
+                    // only one, so a failure here ends it rather than looping.
+                    return stop(c, c.covered
+                        ? `target covered by ${c.covered} — not clicked`
+                        : "target element lost — not clicked", true);
+                }, NAV_SETTLE_MS);
+            });
+        };
+        look();
     }
 
     function start(c, statusMsg) {
@@ -2025,7 +2068,7 @@
         c.running = true; c.count = 0; c.misses = 0; c.startedAt = Date.now();
         c.status = statusMsg || "running";
         c.sad = false;
-        c.gated = false;
+        c.gated = c.waited = false;
         c._sensorLast = undefined;      // "changes" re-baselines every start
         // Stagger (v0.4): N clickers on the same interval must not fire in
         // lockstep. The first starter clicks immediately (unchanged); each
@@ -2417,7 +2460,8 @@
     function commitAll() { for (const f of [...drafts.keys()]) commit(f); }
 
     // Only what the person does to the panel or to this document saves a draft:
-    // Enter, Tab, a press outside the field, CLOSE, START, STOP, START ALL. A
+    // Enter, Tab, a press outside the field, CLOSE, START, STOP, START ALL. (A
+    // press in the pause notice is about the clickers, not about the field.) A
     // focus that is gone says nothing: the page can take it, bring up a window
     // or never let us hear of a press. So any other draft stays, and says so.
     function syncDrafts() {
@@ -2433,6 +2477,7 @@
     window.addEventListener("mousedown", (e) => {
         if (!e.isTrusted || !drafts.size) return;
         const at = e.composedPath();
+        if (at.includes(jarNote)) return;
         for (const f of [...drafts.keys()]) if (!at.includes(f)) commit(f);
     }, true);
     panel.addEventListener("input", (e) => {
@@ -2505,16 +2550,28 @@
         $(".p-navguard").checked = !!c.navGuard;
         syncPanelRows();
         // Clamp into the viewport: a panel that renders off-screen strands
-        // its own REMOVE button (field report, Magnus 2026-07-19).
+        // its own REMOVE button (field report, Magnus 2026-07-19). Measured
+        // with its text in it, which is what makes it as tall as it is.
         panel.style.display = "block";
+        refreshPanel(c);
         const pw = panel.offsetWidth  || 284;
-        const ph = panel.offsetHeight || 240;
+        const ph = panelH = panel.offsetHeight || 240;
         const minL = window.scrollX + 8, maxL = window.scrollX + innerWidth  - pw - 8;
         const minT = window.scrollY + 8, maxT = window.scrollY + innerHeight - ph - 8;
         panel.style.left = Math.min(Math.max(c.x + 20, minL), Math.max(minL, maxL)) + "px";
         panel.style.top  = Math.min(Math.max(c.y - 20, minT), Math.max(minT, maxT)) + "px";
-        refreshPanel(c);
     }
+    // Its text can grow while it is open. Then it moves up by what would
+    // stick out, unless the person had already scrolled its end out of sight.
+    let panelH = 0;
+    new ResizeObserver(() => {
+        const r = panel.getBoundingClientRect(), before = r.top + panelH;
+        const grew = panel.offsetHeight > panelH;
+        panelH = panel.offsetHeight;
+        const over = Math.min(r.bottom + 8 - innerHeight, r.top - 8);
+        if (grew && over > 0 && before <= innerHeight)
+            panel.style.top = parseFloat(panel.style.top) - over + "px";
+    }).observe(panel);
 
     function refreshPanel(c) {
         if (panelFor !== c || panel.style.display === "none") return;
@@ -2598,6 +2655,8 @@
         const c = panelFor;
         if (c.sensor || c.sensorBroken) {   // ✕ clear
             const wasBroken = c.sensorBroken;
+            // Only the watch was holding the page's one-way click back.
+            if (c.running && c.navGuard && c.action !== "hold") stop(c, "stopped — watch cleared");
             c.sensor = null; c.sensorEl = null; c.sensorBroken = false; c.sensorRaw = null;
             c.gated = false;
             c._sensorLast = undefined;
@@ -2779,7 +2838,7 @@
             sensorBroken,
             sensorRaw: sensorBroken ? cfg.sensor : null,
             sensorEl: null, sensorBadge: null, gated: false,
-            running: false, count: 0, misses: 0,
+            running: false, count: 0, misses: 0, waited: false,   // waited: the last tick did not click
             status: sensorBroken
                 ? "watch condition damaged — clear or re-pick sensor before starting"
                 : "idle",
@@ -3252,7 +3311,8 @@
         let flush = unsaved || !!saveTimer;
         for (const c of clickers.values()) {
             if (c.count) flush = true;
-            if (!c.running || !c.autoStart || !c.lastClickAt || !led) continue;
+            // A one-time click has stopped its clicker by now; it left all the same.
+            if (!(c.running || c.navGuard) || !c.autoStart || !c.lastClickAt || !led) continue;
             // A link click navigates DURING our click, before lastClickAt is
             // stamped, so the page can lead by a few ms.
             const gap = led - c.lastClickAt;
