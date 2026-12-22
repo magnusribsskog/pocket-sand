@@ -8,6 +8,8 @@ Run these from the top of the repository:
 chrome --headless=new --window-size=1400,1000 \
   --virtual-time-budget=120000 \
   --dump-dom file:///absolute/path/to/checkout/test/harness.html
+node test/run-harnesses.mjs                 # all the HTML harnesses, one after the other
+node test/run-harnesses-test.mjs            # that the runner itself can't be fooled
 node test/extension-loadtest.mjs
 node test/bug-jar-loadtest.mjs
 node test/live-clicker-loadtest.mjs
