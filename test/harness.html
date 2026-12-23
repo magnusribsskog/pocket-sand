@@ -906,6 +906,7 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
                         const gk = [...MT.clickers.values()][0];
                         assert("grace key Enter: pending before keydown", gk && !!gk.graceTimer && !gk.running);
                         gk.iconEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+                            gk.iconEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true }));   // still held down
                         assert("grace key Enter: cancels grace and stays held",
                             gk && !gk.graceTimer && !gk.running && /held/.test(gk.status));
                         MT.stopAll();
@@ -916,6 +917,7 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
                             const gs = [...MT.clickers.values()][0];
                             assert("grace key Space: pending before keydown", gs && !!gs.graceTimer && !gs.running);
                             gs.iconEl.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+                            gs.iconEl.dispatchEvent(new KeyboardEvent("keydown", { key: " ", repeat: true, bubbles: true, cancelable: true }));   // still held down
                             assert("grace key Space: cancels grace and stays held",
                                 gs && !gs.graceTimer && !gs.running && /held/.test(gs.status));
                             MT.stopAll();

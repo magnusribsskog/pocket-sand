@@ -2299,6 +2299,7 @@
         icon.addEventListener("keydown", (e) => {
             if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault(); e.stopPropagation();
+                if (e.repeat) return;    // a key held down: the first press held the grace, the next would start it
                 if (cancelGrace(c)) return;
                 c.running && !halted(c) ? stop(c, c.action === "hold" ? "released by you" : "paused by you") : start(c);
             } else if (e.key === "c" || e.key === "C") {
