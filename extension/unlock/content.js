@@ -43,7 +43,8 @@
     let on = false;
     // The site this frame belongs to: the top-level page's origin.
     const anc = location.ancestorOrigins;
-    const SITE = anc && anc.length ? anc[anc.length - 1] : location.origin;
+    let SITE = anc && anc.length ? anc[anc.length - 1] : location.origin;
+    if (SITE === "null" && location.protocol === "file:") SITE = "file://";
 
     // Our own UI (AutoClicker icons are configured by right-click) must keep
     // its events: never stop one whose path runs through a Pocket Sand host.
