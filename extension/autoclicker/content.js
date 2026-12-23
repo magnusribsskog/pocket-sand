@@ -637,6 +637,10 @@
     // navigate" but "is REPEATING this click destructive". A same-document
     // fragment jump navigates and is harmless at 10Hz. A mailto: opens a mail
     // composer and is catastrophic at 10Hz without navigating anywhere at all.
+    // Only the host and the path are kept. The address is there for one sentence
+    // in the panel, and it is saved with the clicker: see plain-address.js.
+    const plain = globalThis.PocketSandPlain, plainAddress = plain.address;
+
     function navIntent(el) {
         if (!el || !el.closest) return null;
 
@@ -655,14 +659,14 @@
             // from href="" — which is a RELOAD, and does leave. The attribute
             // still knows the difference; the resolved URL has forgotten it.
             if (raw.startsWith("#") && (!target || target === "_self"))
-                return { kind: "anchor", to: raw, guard: false };
+                return { kind: "anchor", to: "", guard: false };
             let u;
             try { u = new URL(a.href, location.href); } catch (_) { return null; }
             if (!/^https?:$/.test(u.protocol))
                 return { kind: "handler", to: u.protocol.replace(":", ""), guard: true };
             if (target && target !== "_self")
-                return { kind: "newtab", to: u.href, guard: true };
-            return { kind: "link", to: u.href, guard: true };
+                return { kind: "newtab", to: plainAddress(u.href), guard: true };
+            return { kind: "link", to: plainAddress(u.href), guard: true };
         }
 
         // A <button> with NO type attribute inside a form is a SUBMIT button.
@@ -680,7 +684,7 @@
                     to = new URL(form.getAttribute("action") || location.href,
                                  location.href).href;
                 } catch (_) { /* keep the current URL as the honest default */ }
-                return { kind: ft && ft !== "_self" ? "newtab" : "submit", to, guard: true };
+                return { kind: ft && ft !== "_self" ? "newtab" : "submit", to: plainAddress(to), guard: true };
             }
         }
         return null;
@@ -689,7 +693,7 @@
     // Said the way it will be read, not the way it is stored.
     function navSentence(n) {
         if (!n) return "";
-        if (n.kind === "anchor") return `jumps to ${n.to} on this page`;
+        if (n.kind === "anchor") return "jumps to another place on this page";
         if (n.kind === "handler") return `hands off to your ${n.to}: handler`;
         if (n.kind === "newtab")  return `opens ${n.to} in a new tab`;
         if (n.kind === "submit")  return `submits this form to ${n.to}`;
@@ -2840,7 +2844,7 @@
             // treating it as a one-shot because of it. `nav` is a snapshot
             // taken at pick time — a note about what was true then, not a
             // live reading, which is why it is described and not re-derived.
-            nav: cfg.nav || null,
+            nav: plain.nav(cfg.nav),   // clickers saved before the rule are cut on the way in
             navGuard: cfg.navGuard ?? false,
             navCancel: null,
             action: cfg.action ?? "click",       // "click" | "hold"
@@ -3241,9 +3245,9 @@
         }
         const entries = [];
         for (const c of clickers.values())
-            entries.push({ slot: c._slot ?? Infinity, data: serializeClicker(c) });
+            entries.push({ slot: c._slot ?? Infinity, data: plain.record(serializeClicker(c)) });
         for (const s of skipped)
-            entries.push({ slot: s.slot, data: s.raw });
+            entries.push({ slot: s.slot, data: plain.record(s.raw) });   // kept, but not its query
         entries.sort((a, b) => a.slot - b.slot);
         const data = entries.map(e => e.data);
         const writtenSkipped = [...skipped];

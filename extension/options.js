@@ -161,6 +161,13 @@ async function draw() {
 }
 
 function bundle(pages) {
+    // Every way out goes through here, and a record that no page could load goes the
+    // same way. A page key that names no page is left out: nothing could use it.
+    const clean = {};
+    for (const [k, list] of Object.entries(pages)) {
+        const key = PocketSandPlain.pageKey(k);
+        if (key) clean[key] = (clean[key] || []).concat(PocketSandPlain.record(list));
+    }
     return {
         // Import also accepts the marker used before the rename, so older exports still work.
         pocketsand: "autoclicker",
@@ -169,7 +176,7 @@ function bundle(pages) {
         // Origin-binding (CONSULTATIONS #6): the page key IS the origin plus
         // path, so a bundle can never be silently about a different site than
         // the one it came from. Import shows these before it writes anything.
-        pages
+        pages: clean
     };
 }
 
@@ -177,8 +184,10 @@ $("ex-all").addEventListener("click", async () => {
     const pages = await allPages();
     const n = Object.values(pages).reduce((a, l) => a + l.length, 0);
     if (!n) return say("Nothing to export.", true);
-    io.value = JSON.stringify(bundle(pages), null, 2);
-    say(`Exported ${n} clicker(s) across ${Object.keys(pages).length} page(s).`);
+    const b = bundle(pages), lists = Object.values(b.pages), sent = lists.reduce((a, l) => a + l.length, 0);
+    io.value = JSON.stringify(b, null, 2);
+    say(`Exported ${sent} clicker(s) across ${lists.length} page(s).`
+        + (sent < n ? ` ${n - sent} left out: no page could load them.` : ""));
 });
 
 $("copy").addEventListener("click", async () => {
@@ -200,8 +209,9 @@ $("im").addEventListener("click", async () => {
 
     const existing = await allPages();
     let added = 0, pageCount = 0;
-    for (const [key, list] of Object.entries(data.pages)) {
-        if (!key.startsWith(PAGE_PFX) || !Array.isArray(list)) continue;
+    for (const [from, list] of Object.entries(data.pages)) {
+        const key = PocketSandPlain.pageKey(from);
+        if (!key || !Array.isArray(list)) continue;
         const cur = existing[key] ? existing[key].slice() : [];
         // Ids are page-local, so an import into a page that already has
         // clickers must not collide with them — reissue above the high-water
@@ -209,7 +219,7 @@ $("im").addEventListener("click", async () => {
         let next = cur.reduce((m, c) => Math.max(m, c.id || 0), 0) + 1;
         for (const raw of list) {
             if (!raw || typeof raw !== "object") continue;
-            cur.push(Object.assign({}, raw, {
+            cur.push(Object.assign(PocketSandPlain.record(raw), {
                 id: next++,
                 autoStart: false,   // armed-not-running, always
                 trapped: false,     // the sender's trap history is not ours
@@ -218,6 +228,7 @@ $("im").addEventListener("click", async () => {
             added++;
         }
         await writePage(key, cur);
+        existing[key] = cur;      // two addresses in a bundle can be the same page
         pageCount++;
     }
     if (!added) return say("Nothing in that bundle could be imported.", true);
