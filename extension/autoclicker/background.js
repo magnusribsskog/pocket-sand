@@ -193,11 +193,17 @@ function fmtBadge(n) {
     return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
 }
 
-// The content script's lifeline (0.5.19). Nothing is said on it; its only
-// job is to drop when this extension unloads, so orphaned copies in open
-// pages can tell they have been cut off.
+// The content script's lifeline (0.5.19). Nothing is said on it; its job is to
+// drop. When this extension unloads, orphaned copies in open pages can tell
+// they have been cut off. And when a frame is removed from its page, this end
+// can tell: the frame's own goodbye message is often lost, because the frame
+// is gone before it is delivered, and its tab would stay muted.
 chrome.runtime.onConnect.addListener((port) => {
     if (port.name !== "mt-life") return;
+    port.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        setMuteHold(port.sender, false);
+    });
 });
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
@@ -245,31 +251,59 @@ async function applyMute(tabId) {
 async function forgetMute(tabId) {
     await chrome.storage.session.remove("mute:" + tabId).catch(() => {});
 }
-chrome.runtime.onMessage.addListener((msg, sender) => {
-    if (!msg || msg.type !== "MT_MUTE" || !sender.tab || sender.tab.id == null) return;
-    const tabId = sender.tab.id, frameId = sender.frameId || 0, key = "mute:" + tabId;
+let muteQueue = Promise.resolve();
+function enqueueMute(fn) {
+    muteQueue = muteQueue.then(fn).catch(() => {});
+}
+function setMuteHold(sender, on) {
+    if (!sender || !sender.tab || sender.tab.id == null) return;
+    // By document, not by frame: a page that is on its way out must not
+    // release the hold of the page that takes its place in the same frame.
+    const tabId = sender.tab.id, who = sender.documentId || sender.frameId || 0, key = "mute:" + tabId;
     // One at a time: two frames reporting together would each read the old
     // set and one of them would be lost.
-    muteQueue = muteQueue.then(async () => {
-        const frames = new Set((await chrome.storage.session.get(key))[key] || []);
-        msg.on ? frames.add(frameId) : frames.delete(frameId);
-        await chrome.storage.session.set({ [key]: [...frames] });
+    enqueueMute(async () => {
+        const holds = new Set((await chrome.storage.session.get(key))[key] || []);
+        if (holds.has(who) === on) return;
+        on ? holds.add(who) : holds.delete(who);
+        await chrome.storage.session.set({ [key]: [...holds] });
         await applyMute(tabId);
-    }).catch(() => {});
+    });
+}
+chrome.runtime.onMessage.addListener((msg, sender) => {
+    if (msg && msg.type === "MT_MUTE") setMuteHold(sender, !!msg.on);
 });
-let muteQueue = Promise.resolve();
 // A page that navigates away takes its clickers with it: release the tab.
 chrome.tabs.onUpdated.addListener((tabId, info) => {
-    if (info.status === "loading") forgetMute(tabId).then(() => applyMute(tabId));
+    if (info.status === "loading") enqueueMute(async () => { await forgetMute(tabId); await applyMute(tabId); });
 });
-chrome.tabs.onRemoved.addListener((tabId) => { forgetMute(tabId); });
-// A reload of the extension drops every page's copy mid-mute. Session
-// storage is cleared with it, so give back every tab still muted by us.
-(async () => {
+chrome.tabs.onRemoved.addListener((tabId) => { enqueueMute(() => forgetMute(tabId)); });
+// Every time the worker starts. A frame removed while it slept had nobody to say goodbye to, so ask
+// each document that holds a mute whether it is still there. Only Chrome's own word that this document
+// is missing releases its hold. No answer in time, no permission or any other error keeps it: a refusal
+// is not a goodbye. (test/subframe-mute-loadtest.mjs pins the sentence Chrome uses.)
+// And a reload of the extension drops every page's copy mid-mute. Session storage is cleared with it,
+// so give back every tab still muted by us.
+async function documentGone(tabId, documentId) {
+    let timer;
+    const late = new Promise(r => { timer = setTimeout(() => r(false), 2000); });
+    const asked = chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, func: () => true })
+        .then(() => false, (err) => !!err && err.message === `No document with id ${documentId} in tab with id ${tabId}`);
+    try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
+}
+enqueueMute(async () => {
+    const all = await chrome.storage.session.get(null);
+    for (const key of Object.keys(all).filter(k => k.startsWith("mute:"))) {
+        const tabId = Number(key.slice(5));
+        const gone = await Promise.all(all[key].map(who => typeof who === "string" ? documentGone(tabId, who) : false));
+        if (!gone.includes(true)) continue;
+        await chrome.storage.session.set({ [key]: all[key].filter((_, i) => !gone[i]) });
+        await applyMute(tabId);
+    }
     const tabs = await chrome.tabs.query({ muted: true }).catch(() => []);
     for (const tab of tabs) {
         const key = "mute:" + tab.id;
         const frames = (await chrome.storage.session.get(key))[key] || [];
-        if (!frames.length && mutedByUs(tab)) chrome.tabs.update(tab.id, { muted: false }).catch(() => {});
+        if (!frames.length && mutedByUs(tab)) await chrome.tabs.update(tab.id, { muted: false }).catch(() => {});
     }
-})();
+});

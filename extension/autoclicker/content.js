@@ -458,6 +458,7 @@
                 void chrome.runtime.lastError;
                 lifePort = null;
                 if (!alive()) retire();
+                else if (muteSent) { holdLife(); sayMute(); }   // the worker napped, or took this for a goodbye
             });
         } catch (_) { stillHere(); }
     }
@@ -2330,9 +2331,14 @@
         const want = running && (document.visibilityState === "hidden" || soundOff);
         if (want === muteSent) return;
         muteSent = want;
-        try { chrome.runtime.sendMessage({ type: "MT_MUTE", on: want }).catch(() => {}); } catch (_) {}
+        if (want) holdLife();
+        sayMute();
+    }
+    function sayMute() {
+        try { chrome.runtime.sendMessage({ type: "MT_MUTE", on: muteSent }).catch(() => {}); } catch (_) {}
     }
     document.addEventListener("visibilitychange", syncMute);
+    window.addEventListener("pageshow", syncMute);
     // Guarded: a setting that cannot be read must never keep the clicker
     // itself from loading (narrower chrome.* stubs found that at once).
     if (hasChrome) try {
@@ -3352,6 +3358,10 @@
             if (gap > -100 && gap < NAV_ATTRIBUTION_MS) { c.trapped = true; flush = true; }
         }
         if (flush && storeState === "ready") saveNow();
+        if (muteSent && hasChrome && !retired) {
+            muteSent = false;
+            try { chrome.runtime.sendMessage({ type: "MT_MUTE", on: false }).catch(() => {}); } catch (_) {}
+        }
     });
 
     function rawIdOf(cfg) {
