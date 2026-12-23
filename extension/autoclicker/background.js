@@ -278,13 +278,31 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
     if (info.status === "loading") enqueueMute(async () => { await forgetMute(tabId); await applyMute(tabId); });
 });
 chrome.tabs.onRemoved.addListener((tabId) => { enqueueMute(() => forgetMute(tabId)); });
-// A reload of the extension drops every page's copy mid-mute. Session
-// storage is cleared with it, so give back every tab still muted by us.
-(async () => {
+// Every time the worker starts. A frame removed while it slept had nobody to say goodbye to, so ask
+// each document that holds a mute whether it is still there. One that doesn't answer in time keeps its
+// hold; one let go by mistake says so itself when it reconnects (content.js, holdLife).
+// And a reload of the extension drops every page's copy mid-mute. Session storage is cleared with it,
+// so give back every tab still muted by us.
+async function documentGone(tabId, documentId) {
+    let timer;
+    const late = new Promise(r => { timer = setTimeout(() => r(false), 2000); });
+    const asked = chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, func: () => true })
+        .then(() => false, () => true);
+    try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
+}
+enqueueMute(async () => {
+    const all = await chrome.storage.session.get(null);
+    for (const key of Object.keys(all).filter(k => k.startsWith("mute:"))) {
+        const tabId = Number(key.slice(5));
+        const gone = await Promise.all(all[key].map(who => typeof who === "string" ? documentGone(tabId, who) : false));
+        if (!gone.includes(true)) continue;
+        await chrome.storage.session.set({ [key]: all[key].filter((_, i) => !gone[i]) });
+        await applyMute(tabId);
+    }
     const tabs = await chrome.tabs.query({ muted: true }).catch(() => []);
     for (const tab of tabs) {
         const key = "mute:" + tab.id;
         const frames = (await chrome.storage.session.get(key))[key] || [];
         if (!frames.length && mutedByUs(tab)) chrome.tabs.update(tab.id, { muted: false }).catch(() => {});
     }
-})();
+});
