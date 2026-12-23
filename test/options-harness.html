@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<!--
+  Pocket Sand — settings page harness (2026-12-23)
+
+  WHY THIS EXISTS. AutoClicker stopped keeping the query of a link, and the settings
+  page went on exporting and importing it whole (Sophie): the rule sat in the page
+  script, and options.js moves records about without it. This runs the real options.js
+  on a pretend storage full of secrets, and looks for them in all that comes out.
+-->
+<head><meta charset="utf-8"><title>settings harness</title>
+<script>
+  const SECRET = /DUMMY_\w+/g;
+  const url = (p) => `https://user:DUMMY_PASS@example.test${p}?q=DUMMY_QUERY#DUMMY_HASH`;
+  const fp = () => ({ tag: "A", css: "a", text: "go", hpath: url("/a") });
+  const old = (id, more) => ({ id, mode: "element", intervalMs: 100, fp: fp(), fp0: fp(), autoStart: true,
+    nav: { kind: "link", to: url("/a"), guard: true }, navGuard: true, sensor: { op: ">=", value: 3, fp: fp() }, ...more });
+  const PAGE = "mt:https://site.test/page";
+  const store = { [PAGE]: [old(1), old(2, { nav: { kind: "anchor", to: "#DUMMY_HASH", guard: false } }),
+      old(3, { nav: { kind: "nobody knows", to: url("/b") }, pin: { deep: [{ fp: fp() }] } }), "not a clicker"],
+    "mt:file:///home/me/page.html": [old(1)], "mt:nullblank": [old(1)], "mtcfg:armed": true };
+  window.chrome = { runtime: { id: "harness" }, storage: { onChanged: { addListener() {} }, local: {
+    get: async k => structuredClone(k === null ? store : k in store ? { [k]: store[k] } : {}),
+    set: async o => { Object.assign(store, structuredClone(o)); }, remove: async k => { delete store[k]; } } } };
+</script></head>
+<body><div id="pages"></div><div id="unlocked"></div><button id="ex-all"></button><textarea id="io"></textarea>
+<button id="im"></button><button id="copy"></button><button id="clear"></button><div id="msg"></div>
+<script src="../extension/autoclicker/plain-address.js"></script>
+<script src="../extension/options.js"></script>
+<pre id="result">running</pre>
+<script>
+const out = []; let pass = 0, fail = 0;
+const assert = (n, c, d) => { c ? pass++ : fail++; out.push(`${c ? "PASS" : "FAIL"}  ${n}${c || d === undefined ? "" : "  -- " + String(d).slice(0, 300)}`); };
+const el = id => document.getElementById(id), rest = () => new Promise(r => setTimeout(r, 50)), secrets = s => [...new Set(s.match(SECRET) || [])].join();
+const press = async b => { b.click(); await rest(); };
+(async () => {
+  await rest();
+  assert("the pretend storage does hold secrets", secrets(JSON.stringify(store)) === "DUMMY_PASS,DUMMY_QUERY,DUMMY_HASH");
+  const before = JSON.stringify(store);
+  await press(el("ex-all"));
+  let b = JSON.parse(el("io").value);
+  assert("Export all: no secret in the box", !secrets(el("io").value), secrets(el("io").value));
+  assert("and every page and clicker is in it", Object.keys(b.pages).length === 3 && b.pages[PAGE].length === 4, el("io").value);
+  assert("a link still says where it leads", b.pages[PAGE][0].nav.to === "https://example.test/a" && b.pages[PAGE][0].navGuard === true);
+  assert("the link round the target is kept, in the target and in the sensor",
+    b.pages[PAGE][0].fp.hpath === "https://example.test/a" && b.pages[PAGE][0].sensor.fp.hpath === "https://example.test/a");
+  assert("a jump within the page keeps its kind and no address", b.pages[PAGE][1].nav.kind === "anchor" && b.pages[PAGE][1].nav.to === "");
+  assert("a record no page could load goes out clean too", b.pages[PAGE][2].nav === null && b.pages[PAGE][3] === "not a clicker");
+  assert("exporting changes nothing that is stored", JSON.stringify(store) === before);
+  const one = [...document.querySelectorAll("#pages .page")].find(p => p.querySelector(".url").textContent === "https://site.test/page");
+  await press(one.querySelector(".phead button"));
+  b = JSON.parse(el("io").value);
+  assert("the button beside one page: no secret, and only that page", !secrets(el("io").value) && Object.keys(b.pages).join() === PAGE, el("io").value);
+
+  // What somebody else sends: format 1, whole addresses, and page keys nobody checked.
+  for (const k of Object.keys(store)) delete store[k];
+  const send = pages => { el("io").value = JSON.stringify({ mousetools: "autoclicker", formatVersion: 1, pages }); return press(el("im")); };
+  await send({ [PAGE]: [old(7)], [PAGE + "?q=DUMMY_QUERY"]: [old(7)], "mt:https://user:DUMMY_PASS@site.test/page#DUMMY_HASH": [old(7)],
+    "mt:javascript:DUMMY_HASH": [old(1)], "mt:": [old(1)], "unlock:sites": [old(1)] });
+  assert("Import: no secret is stored, in a record or in a page's name", !secrets(JSON.stringify(store)), JSON.stringify(store));
+  assert("addresses that differ only in what is cut are one page, and nothing is lost",
+    Object.keys(store).join() === PAGE && store[PAGE].map(c => c.id).join() === "1,2,3", JSON.stringify(Object.keys(store)));
+  assert("imported clickers are still stopped and unconfirmed", store[PAGE].every(c => c.imported === true && c.autoStart === false));
+  await press(el("ex-all"));
+  assert("and what was imported goes out clean", !secrets(el("io").value));
+  await send({ "mt:https://": [old(1)] });
+  assert("a bundle with no page in it is refused", /Nothing in that bundle/.test(el("msg").textContent), el("msg").textContent);
+})().catch(e => assert("the harness itself", false, e.stack)).finally(() => {
+  el("result").textContent = (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + out.join("\n");
+});
+</script>
+</body></html>

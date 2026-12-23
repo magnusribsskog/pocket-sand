@@ -52,6 +52,7 @@ document.getElementById("btn-a").addEventListener("mouseup", () => aUp++);
 document.getElementById("btn-b").addEventListener("click", () => bClicks++);
 </script>
 
+<script src="../extension/autoclicker/plain-address.js"></script>
 <script src="../extension/autoclicker/content.js"></script>
 
 <script>
@@ -955,6 +956,8 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
             '<a id="n-dl" href="/file.zip" download>save</a>' +
             '<a id="n-mail" href="mailto:a@b.example">mail</a>' +
             '<a id="n-wrap" href="https://elsewhere.example/y"><span id="n-inner">inner</span></a>' +
+            '<a id="n-cred" href="https://user:pass@elsewhere.example/z">c</a>' +
+            '<form action="/submitted?token=1#x" method="post"><button id="n-qsub">go</button></form>' +
             '<form id="n-form" action="/submitted"><button id="n-sub">go</button>' +
             '<button id="n-btn" type="button">no</button>' +
             '<input id="n-isub" type="submit"></form>';
@@ -965,6 +968,23 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
             nav(q("n-link")) && nav(q("n-link")).kind === "link"
             && nav(q("n-link")).guard === true
             && /elsewhere\.example\/deep\/path/.test(nav(q("n-link")).to));
+        assert("nav: the query of a link is not kept",
+            nav(q("n-link")).to === "https://elsewhere.example/deep/path");
+        assert("nav: nor the query or hash of a form's address",
+            nav(q("n-qsub")).to.endsWith("/submitted") && !/[?#]/.test(nav(q("n-qsub")).to));
+        assert("nav: nor a name and password in a link",
+            nav(q("n-cred")).to === "https://elsewhere.example/z");
+        {
+            const plain = PocketSandPlain, old = plain.nav({ kind: "link", to: "https://elsewhere.example/a?token=1#b", guard: true });
+            assert("nav: a clicker saved with a full address is cut when it comes back",
+                old.to === "https://elsewhere.example/a" && old.guard === true);
+            assert("nav: a mail link keeps only its scheme, and nothing stays nothing",
+                plain.nav({ kind: "handler", to: "mailto" }).to === "mailto" && plain.nav({ kind: "handler", to: "mailto:a@b.example" }).to === ""
+                && plain.nav(null) === null);
+            assert("nav: a jump within the page keeps no address, saved or fresh",
+                nav(q("n-frag")).to === "" && plain.nav({ kind: "anchor", to: "#token=1" }).to === ""
+                && !/#|undefined/.test(MT._navSentence(nav(q("n-frag")))));
+        }
         // The distinction that keeps the warning from crying wolf.
         assert("nav: a same-page fragment is NOT guarded",
             nav(q("n-frag")) && nav(q("n-frag")).kind === "anchor"

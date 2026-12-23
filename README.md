@@ -15,13 +15,13 @@ Pocket Sand will never contain telemetry. All user configuration is stored local
 - **Self-healing.** A replaced element is found again by scoring candidates on those properties. Ties are rejected, as are matches on appearance and position alone. Each repair is checked against the original target, not the previous repair.
 - **Conditions.** Gate clicking on a second element: `≥`, `≤`, `=`, contains, or changes. Parses K/M/B/T suffixes.
 - **Timing.** 30 ms minimum interval, optional ± jitter, or press and hold. Multiple clickers per page, with staggered starts when they share an interval.
-- **Events.** Dispatches the full pointer and mouse sequence without moving the cursor. Waits while the target is covered.
-- **Iframes.** Supported natively. Games and sites that check `isTrusted` to refuse scripted clicks are respected, not bypassed.
-- **Navigation.** Links can be clicked once, after the page settles. Auto-start is off by default, has a 3-second grace period, and is refused if the clicker navigated away from the page last time.
+- **Events.** Dispatches the full pointer and mouse sequence without moving the cursor. An element clicker waits while its target is covered. A clicker on a canvas, a video or a bare spot clicks whatever is on top there.
+- **Iframes.** Supported natively. Sites that check `isTrusted` to refuse scripted clicks are respected, not bypassed. The clicks do carry the normal click count of 1, which some games look at.
+- **Navigation.** Links and buttons that send a form are clicked once by default, after the page settles; the panel has a switch for it. Auto-start is off by default, has a 3-second grace period, and is refused if the clicker navigated away from the page last time.
 - **Persistence.** Clickers are kept in local storage, with JSON export and import. They survive resizing, navigation, closing the tab and closing the browser, and can be removed from the clicker icon or the popup.
 - **Stopping.** By click count or time, 10 minutes by default. Every stop states its reason. `Alt+Shift+S` stops all clickers in the tab.
 
-**Limits.** Chrome throttles timers in background tabs. Rows that differ only by a number can't be told apart by the row check.
+**Limits.** Chrome throttles timers in background tabs. Before clicking, an element clicker checks that its target still sits in the row you chose, by the row's text. Rows that differ only by a number can't be told apart that way.
 
 </details>
 
@@ -34,7 +34,7 @@ Designed for extreme ease of use by non-technical staff who need to communicate 
 - **Layers.** Lists up to four layers under the pointer, so a button can be reported along with the overlay covering it.
 - **Recorded.** Your description, the element's role, label, visible text, DOM path, size, position and disabled state, what covered it, viewport, browser, extension version, time and URL. Query strings and fragments are left out unless you include them.
 - **Never recorded.** Form values, editable text, hidden text, HTML or screenshots.
-- **Review.** Everything is shown before it's saved. The report card runs in an isolated extension frame, so the page can't read what you type.
+- **Review.** You can see everything before it's saved; the full record, with the page's text, is under **Technical details** on the card. The report card runs in an isolated extension frame, so the page can't read what you type.
 - **Collection.** Holds up to 200 reports from any number of sites, in local storage. Sorted by site, and can be copied or removed individually.
 - **Export.** One `.org` file, grouped by site and page. Each entry has your description first, then the exact data as JSON, ready for a maintainer or an AI assistant. Nothing is sent anywhere.
 - **Convert.** [`tools/bug-jar-convert.mjs`](tools/bug-jar-convert.mjs) turns the `.org` file into Markdown, CSV, JSON or GitHub issue payloads. [`tools/bug-jar-to-github.mjs`](tools/bug-jar-to-github.mjs) opens the issues through GitHub's `gh` command, showing each one and asking first. Both run on your own computer with [Node](https://nodejs.org) 20 or later, and neither needs any packages.
@@ -135,7 +135,7 @@ Pocket Sand is not on the Chrome Web Store yet, so for now you load it by hand:
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Choose **Load unpacked** and select the `extension/` folder inside it.
 
-To try it, right-click a button on a regular web page, choose **Place Clicker-Icon**, then press **START**. The other tools are in the right-click menu and in the popup on the toolbar.
+To try it, open a regular web page (reload it if it was already open), right-click a button, choose **Place Clicker-Icon**, then press **START**. The other tools are in the right-click menu and in the popup on the toolbar.
 
 <details>
 <summary>Updating, and limiting it to certain sites</summary>
@@ -184,7 +184,7 @@ It also uses three ordinary web features: the EyeDropper API for the colour pick
 
 ## Size and memory
 
-Nine utilities, about 375 KiB unpacked.
+Nine utilities, about 420 KiB unpacked.
 
 Measured with version 0.8.0, before Bug Jar: in our Chromium tests, Pocket Sand added approximately 26 MiB of RAM with one tab open and 43 MiB with ten, or 20 and 36 MiB in a browser already running another extension. Actual usage varies with pages and active tools.
 
@@ -196,7 +196,7 @@ Pocket Sand requests access to every website you visit so its early-load script 
 
 You should not have to take our word for what it does with that access.
 
-The source code and tests are available in this repository, and [PRIVACY.md](PRIVACY.md) documents what Pocket Sand stores and which permissions it requests. The bugs you catch with Bug Jar stay on this device until you download or remove them; nothing is sent. [Site access](docs/SITE-ACCESS.md) explains why it needs them and how to limit them.
+The source code and tests are available in this repository, and [PRIVACY.md](PRIVACY.md) documents what Pocket Sand stores and which permissions it requests. The bugs you catch with Bug Jar stay on this device until you remove or download them, and the last download is kept until you forget it. Nothing is sent. [Site access](docs/SITE-ACCESS.md) explains why it needs them and how to limit them.
 
 ## Who pays?
 
