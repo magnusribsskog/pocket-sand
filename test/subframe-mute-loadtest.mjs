@@ -200,16 +200,17 @@ try {
   const refused = await inWorker(`(async () => {
     const real = chrome.scripting.executeScript, out = {};
     const says = { permission: 'Cannot access contents of url "https://example.test/". Extension manifest must request permission to access this host.',
-      transient: "Tabs cannot be edited right now (user may be dragging a tab).", "another document": "No document with id 0123 in tab with id ${tabId}", empty: "" };
+      transient: "Tabs cannot be edited right now (user may be dragging a tab).", "another document": "No document with id 0123 in tab with id ${tabId}",
+      "a longer tab number": "No document with id ${frameDoc} in tab with id ${tabId}3", "more after it": "No document with id ${frameDoc} in tab with id ${tabId} yet", empty: "" };
     try { for (const [name, text] of Object.entries(says)) { chrome.scripting.executeScript = () => Promise.reject(new Error(text)); out[name] = await documentGone(${tabId}, "${frameDoc}"); }
       chrome.scripting.executeScript = () => new Promise(() => {}); out.silence = await documentGone(${tabId}, "${frameDoc}"); }
     finally { chrome.scripting.executeScript = real; } return out; })()`);
-  ok("no permission, a passing error, somebody else's absence or no answer: not gone", Object.keys(refused).length === 5 && Object.values(refused).every(v => v === false), JSON.stringify(refused));
+  ok("no permission, a passing error, somebody else's absence or no answer: not gone", Object.keys(refused).length === 7 && Object.values(refused).every(v => v === false), JSON.stringify(refused));
 
   await silence(subCtx); await putToSleep();
   await run(null, `document.getElementById("f").remove(); 1`); await wake();
   const sentence = await ext(`chrome.scripting.executeScript({ target: { tabId: ${tabId}, documentIds: ["${frameDoc}"] }, func: () => 1 }).then(() => "it answered", e => e.message)`);
-  ok("Chrome still says it in these words when a document is missing", sentence.startsWith(`No document with id ${frameDoc} in tab with id ${tabId}`), sentence);
+  ok("Chrome still says it in these words when a document is missing", sentence === `No document with id ${frameDoc} in tab with id ${tabId}`, sentence);
   ok("and the worker takes that as gone", (await inWorker(`documentGone(${tabId}, "${frameDoc}")`)) === true);
   ok("a frame removed while the worker sleeps, no other holder: released when it wakes",
     await waitFor(async () => (await tabMuted()) === false, 4000) === true, `${await tabMuted()} ${await holds()}`);

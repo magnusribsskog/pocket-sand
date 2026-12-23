@@ -288,7 +288,7 @@ async function documentGone(tabId, documentId) {
     let timer;
     const late = new Promise(r => { timer = setTimeout(() => r(false), 2000); });
     const asked = chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, func: () => true })
-        .then(() => false, (err) => String(err && err.message).startsWith(`No document with id ${documentId} in tab with id ${tabId}`));
+        .then(() => false, (err) => !!err && err.message === `No document with id ${documentId} in tab with id ${tabId}`);
     try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
 }
 enqueueMute(async () => {
