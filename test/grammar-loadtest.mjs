@@ -25,8 +25,19 @@ const HTML = `<!DOCTYPE html><html lang="en"><body><main>
 <textarea id="ta">i dont want edits</textarea><div id="ed" contenteditable>i dont want edits</div>
 <p id="de">Ich glaube nicht, dass wir heute noch im Haus bleiben wollen, weil das Wetter so schön ist und die Kinder draußen spielen möchten.</p>
 <p id="later">i dont like waiting for this</p><div id="host"></div><p id="rewritten">i dont know what they said</p>
-</main></body></html>`;
-const server = createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(HTML); });
+<p id="inlabel">i dont mind, so choose <label>dont ask</label> and i dont care</p>
+<p><a href="/x"><x-card id="card"></x-card></a></p><p><x-btn id="slotted">i dont press things</x-btn></p>
+<p><x-box id="boxed">i dont mind living in a box</x-box></p>
+</main><iframe src="OTHER"></iframe>
+<script>for (const [id, html] of [["card", "<p>i dont want this link changed</p>"], ["slotted", "<button><slot></slot></button>"], ["boxed", "<div><slot></slot></div>"]])
+document.getElementById(id).attachShadow({ mode: "open" }).innerHTML = html;</script></body></html>`;
+// One page that says it is German with too little text to tell, one that shows the chosen site in a frame, and one to put in a frame.
+const PAGES = {
+  "/de": `<!DOCTYPE html><html lang="de"><body><p id="short">i dont</p></body></html>`,
+  "/embeds": `<!DOCTYPE html><html lang="en"><body><iframe src="CHOSEN"></iframe></body></html>`,
+  "/plain": `<!DOCTYPE html><html lang="en"><body><p id="a">i dont think a frame is the site you chose</p></body></html>`,
+};
+const server = createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end((PAGES[q.url] || HTML).replace("OTHER", `${URL2}plain`).replace("CHOSEN", `${URL1}plain`)); });
 await new Promise(r => server.listen(0, "0.0.0.0", r));
 const web = server.address().port, URL1 = `http://127.0.0.1:${web}/`, URL2 = `http://localhost:${web}/`;
 
@@ -89,6 +100,18 @@ try {
   ok("code, buttons and everything you can type in are untouched", await P.ev(`[pre.textContent, btn.textContent, ta.value, ed.textContent].join("|")`)
     === "dont capitalize i|i dont know|i dont want edits|i dont want edits", await P.ev(`[pre.textContent, btn.textContent, ta.value, ed.textContent].join("|")`));
   ok("a German paragraph is untouched", /noch im Haus bleiben/.test(await text(P, "de")), await text(P, "de"));
+  const inlabel = await until(async () => { const t = await text(P, "inlabel"); return /don't/.test(t) && t; });
+  ok("a label inside a sentence is not changed, the sentence around it is", inlabel === "I don't mind, so choose dont ask and I don't care", String(inlabel));
+  ok("text put into a plain box by a slot is fixed", await until(async () => await text(P, "boxed") === "I don't mind living in a box") === true, await text(P, "boxed"));
+  ok("a link is a link, also when its words are in a shadow root", await P.ev("card.shadowRoot.textContent") === "i dont want this link changed", await P.ev("card.shadowRoot.textContent"));
+  ok("and a button is a button when its words come in by a slot", await text(P, "slotted") === "i dont press things", await text(P, "slotted"));
+  // Every frame of a tab: where it is from, whether the engine is there, whether the page's attachShadow is ours.
+  const framesOf = (url) => W.ev(`(async () => { const [t] = await chrome.tabs.query({ url: "${url}" }), target = { tabId: t.id, allFrames: true };
+    const a = await chrome.scripting.executeScript({ target, func: () => [location.origin, typeof GrammarFixer !== "undefined", document.getElementById("a")?.textContent] });
+    const b = await chrome.scripting.executeScript({ target, world: "MAIN", func: () => !!Element.prototype.attachShadow.__grammarFixerWrapped });
+    return a.map(x => [...x.result, b.find(y => y.frameId === x.frameId)?.result]); })()`);
+  const other = (await framesOf(URL1)).find(f => f[0] + "/" === URL2);
+  ok("a frame from another site in an open tab gets none of it", !!other && other[1] === false && other[3] === false && /i dont/.test(other[2]), JSON.stringify(other));
   await P.ev(`(() => { const p = document.createElement("p"); p.id = "new"; p.textContent = "i dont think we have met"; document.querySelector("main").append(p); })()`);
   ok("text added later is fixed", await until(async () => await text(P, "new") === "I don't think we have met") === true, await text(P, "new"));
 
@@ -96,6 +119,16 @@ try {
   const Q = await open(URL2);
   await until(() => inTab(URL2, "() => !!window.__MT")); await sleep(500);
   ok("another site gets none of it", await loaded(URL2) === false && await text(Q, "a") === RAW, await text(Q, "a"));
+
+  const E = await open(`${URL2}embeds`);
+  const guest = await until(async () => (await framesOf(`${URL2}embeds`)).find(f => f[0] + "/" === URL1)); await sleep(700);
+  const later1 = guest && (await framesOf(`${URL2}embeds`)).find(f => f[0] + "/" === URL1);
+  ok("the chosen site in a frame on another site: nothing changed, and the page's attachShadow is its own", !!later1 && later1[3] === false && /i dont/.test(later1[2]), JSON.stringify(later1));
+  await E.send("Page.close");
+  const D = await open(`${URL1}de`);
+  await until(() => inTab(`${URL1}de`, "() => !!window.__MTG?.on")); await sleep(700);
+  ok("too short to tell, on a page that says it is German: left alone", await text(D, "short") === "i dont", await text(D, "short"));
+  await D.send("Page.close");
 
   // After a reload the registration carries it, and the page-world hook hears shadow roots made late.
   await P.send("Page.reload");
