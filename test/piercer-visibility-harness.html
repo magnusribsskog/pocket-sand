@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><title>Pocket Sand — Piercer visibility harness</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; }
+  .fx { display: none; position: absolute; left: 40px; top: 40px; width: 300px; height: 140px; }
+  .fx.on { display: block; }
+  .abs { position: absolute; }
+  #result { position: absolute; left: 380px; top: 20px; white-space: pre; font: 12px monospace; }
+</style>
+<script>
+  window.chrome = {
+    runtime: {
+      id: "harness",
+      onMessage: { addListener() {} },
+      sendMessage() { return Promise.resolve(); },
+      getURL: p => p
+    },
+    storage: {
+      local: { get() { return Promise.resolve({}); }, set() { return Promise.resolve(); } },
+      onChanged: { addListener() {} }
+    }
+  };
+</script>
+<script src="../extension/piercer/content.js"></script>
+</head>
+<body>
+
+<!-- 1. Bottom-only visible border over a button -> visible, must NOT pierce -->
+<div class="fx" id="border-bottom">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;border-bottom:2px solid #222"></div>
+</div>
+
+<!-- 2. Left-only visible border over a button -> visible, must NOT pierce -->
+<div class="fx" id="border-left">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;border-left:2px solid #222"></div>
+</div>
+
+<!-- 3. Right-only visible border over a button -> visible, must NOT pierce -->
+<div class="fx" id="border-right">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;border-right:2px solid #222"></div>
+</div>
+
+<!-- 4. Child with opaque background & text inside an opacity:0 parent -> invisible, MUST pierce -->
+<div class="fx" id="ancestor-op0-bg">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;opacity:0">
+    <div class="abs" style="inset:0;background:#224;color:#fff">Hidden trap text</div>
+  </div>
+</div>
+
+<!-- 5. Multiplicative ancestor opacity (0.3 * 0.3 = 0.09 < 0.1) -> invisible, MUST pierce -->
+<div class="fx" id="ancestor-op-mult">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;opacity:0.3">
+    <div class="abs" style="inset:0;opacity:0.3">
+      <div class="abs" style="inset:0;background:#224"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 6. Visible semi-transparent ancestor (opacity:0.5) -> visible, must NOT pierce -->
+<div class="fx" id="ancestor-op-visible">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;opacity:0.5">
+    <div class="abs" style="inset:0;background:#224"></div>
+  </div>
+</div>
+
+<!-- 7. Protected control inside an opacity:0 parent -> still guarded, must NOT pierce -->
+<div class="fx" id="ancestor-op0-protected">
+  <span class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px;background:#2a2;color:#fff">Upload</span>
+  <div class="abs" style="left:40px;top:40px;width:120px;height:36px;z-index:10;opacity:0">
+    <input type="file" class="abs" style="inset:0">
+  </div>
+</div>
+
+<div id="result">RUNNING…</div>
+<script>
+(() => {
+  const MTP = window.__MTP;
+  let pass = 0, fail = 0;
+  const out = [];
+  function assert(name, cond, detail) {
+    cond ? pass++ : fail++;
+    out.push(`${cond ? "PASS" : "FAIL"}  ${name}` + (cond || !detail ? "" : `  (${detail})`));
+  }
+
+  MTP.start();
+  for (const [id, expectArmed, label] of [
+    ["border-bottom", false, "bottom-only border is treated as visible (not pierced)"],
+    ["border-left", false, "left-only border is treated as visible (not pierced)"],
+    ["border-right", false, "right-only border is treated as visible (not pierced)"],
+    ["ancestor-op0-bg", true, "opaque child with text inside opacity:0 ancestor is pierced"],
+    ["ancestor-op-mult", true, "child inside nested opacity 0.3 * 0.3 = 0.09 ancestors is pierced"],
+    ["ancestor-op-visible", false, "child inside opacity:0.5 ancestor stays visible (not pierced)"],
+    ["ancestor-op0-protected", false, "file input inside opacity:0 ancestor stays protected (not pierced)"],
+  ]) {
+    const fx = document.getElementById(id);
+    fx.classList.add("on");
+    const aim = fx.querySelector("[data-aim]");
+    const r = aim.getBoundingClientRect();
+    const d = MTP.evaluate(r.left + r.width / 2, r.top + r.height / 2);
+    assert(label, d.armed === expectArmed, `armed=${d.armed}, verdict="${d.verdict}"`);
+    fx.classList.remove("on");
+  }
+  MTP.stop();
+
+  document.getElementById("result").textContent =
+    (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + out.join("\n");
+})();
+</script>
+</body>
+</html>

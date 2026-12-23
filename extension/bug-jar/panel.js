@@ -4,7 +4,16 @@
     const reports = byId('reports');
     const site = byId('report-site');
     const status = byId('report-status');
-    const group = f => new URL(f.url).origin;
+    function groupUrl(url) {
+        try {
+            const u = new URL(url);
+            if (u.protocol === 'file:') return '(local file)';
+            return u.origin && u.origin !== 'null' ? u.origin : u.protocol;
+        } catch {
+            return '(local file)';
+        }
+    }
+    const group = f => groupUrl(f.url);
     let snapshot = [], last = [], revision = 0;
 
     function node(tag, text) {
@@ -150,7 +159,7 @@
     };
     action(byId('report-open'), async () => {
         const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
-        await refresh(tab?.url ? new URL(tab.url).origin : '');
+        await refresh(tab?.url ? groupUrl(tab.url) : '');
         byId('toolbox').hidden = true;
         reports.hidden = false;
         byId('report-back').focus();
