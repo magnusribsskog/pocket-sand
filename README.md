@@ -81,6 +81,17 @@ Switch it on from the popup. It applies to that site in every tab, also after a 
 </details>
 
 <details>
+<summary><strong>GrammarFixer</strong>: quietly fixes small English slips in what you read, on the sites you choose.</summary>
+
+It puts back missing apostrophes (`dont`, `youre`), the capital in `I`, and capitals at the start of sentences, so that untidy comments are easier to read. It is careful on purpose: slang stays, and when a word could mean something else, it is left alone.
+
+It is off until you switch it on from the popup, one site at a time. Sites you haven't chosen don't load any of it, with one exception: if they show a site you did choose in a frame, the files load in that frame and do nothing. It changes only what you see: never what you type, and never links, code or ordinary buttons. Short labels are left alone too; a longer text that a page has marked as a button or a label may be tidied. Switch it off and the page's own words come back.
+
+**Limits.** English only. Chrome's built-in language detector is asked first, and what it recognises as another language is left alone. A few words are often too little for it. Then the rest of the page decides, or its own language setting, and only if neither tells are the words treated as English. A comment section that comes from another site, such as Disqus, isn't fixed. If Purple Tuxedo of Shame is already fixing the page, GrammarFixer stands aside.
+
+</details>
+
+<details>
 <summary><strong>Copy clean link</strong>: copies a link without common tracking tags.</summary>
 
 Right-click a web link and choose **Copy clean link**. It edits the address on your computer and never visits it.
