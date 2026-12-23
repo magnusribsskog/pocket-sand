@@ -187,8 +187,30 @@ try {
   ok("a frame that is still clicking says so again when it reconnects",
     await waitFor(async () => (await tabMuted()) === true, 4000) === true, `${await tabMuted()} ${await holds()}`);
 
+  // What counts as gone. The worker's own function, asked about real documents and then about refusals.
+  const inWorker = async (expression) => {
+    await wake(); const W = conn((await worker()).webSocketDebuggerUrl); await W.ready;
+    const r = await W.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }); W.close();
+    if (!r.result || r.result.exceptionDetails) throw new Error(expression.slice(0, 80) + JSON.stringify(r)); return r.result.result.value;
+  };
+  const [tabId, frameDoc] = await ext(`(async () => { const t = (await chrome.tabs.query({})).find(t => (t.url || "").startsWith(${JSON.stringify(baseUrl)}));
+    const r = await chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, func: () => location.pathname });
+    return [t.id, r.find(x => x.result === "/frame").documentId]; })()`);
+  ok("a living document is not gone", (await inWorker(`documentGone(${tabId}, "${frameDoc}")`)) === false);
+  const refused = await inWorker(`(async () => {
+    const real = chrome.scripting.executeScript, out = {};
+    const says = { permission: 'Cannot access contents of url "https://example.test/". Extension manifest must request permission to access this host.',
+      transient: "Tabs cannot be edited right now (user may be dragging a tab).", "another document": "No document with id 0123 in tab with id ${tabId}", empty: "" };
+    try { for (const [name, text] of Object.entries(says)) { chrome.scripting.executeScript = () => Promise.reject(new Error(text)); out[name] = await documentGone(${tabId}, "${frameDoc}"); }
+      chrome.scripting.executeScript = () => new Promise(() => {}); out.silence = await documentGone(${tabId}, "${frameDoc}"); }
+    finally { chrome.scripting.executeScript = real; } return out; })()`);
+  ok("no permission, a passing error, somebody else's absence or no answer: not gone", Object.keys(refused).length === 5 && Object.values(refused).every(v => v === false), JSON.stringify(refused));
+
   await silence(subCtx); await putToSleep();
   await run(null, `document.getElementById("f").remove(); 1`); await wake();
+  const sentence = await ext(`chrome.scripting.executeScript({ target: { tabId: ${tabId}, documentIds: ["${frameDoc}"] }, func: () => 1 }).then(() => "it answered", e => e.message)`);
+  ok("Chrome still says it in these words when a document is missing", sentence.startsWith(`No document with id ${frameDoc} in tab with id ${tabId}`), sentence);
+  ok("and the worker takes that as gone", (await inWorker(`documentGone(${tabId}, "${frameDoc}")`)) === true);
   ok("a frame removed while the worker sleeps, no other holder: released when it wakes",
     await waitFor(async () => (await tabMuted()) === false, 4000) === true, `${await tabMuted()} ${await holds()}`);
 

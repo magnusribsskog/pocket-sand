@@ -279,15 +279,16 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 });
 chrome.tabs.onRemoved.addListener((tabId) => { enqueueMute(() => forgetMute(tabId)); });
 // Every time the worker starts. A frame removed while it slept had nobody to say goodbye to, so ask
-// each document that holds a mute whether it is still there. One that doesn't answer in time keeps its
-// hold; one let go by mistake says so itself when it reconnects (content.js, holdLife).
+// each document that holds a mute whether it is still there. Only Chrome's own word that this document
+// is missing releases its hold. No answer in time, no permission or any other error keeps it: a refusal
+// is not a goodbye. (test/subframe-mute-loadtest.mjs pins the sentence Chrome uses.)
 // And a reload of the extension drops every page's copy mid-mute. Session storage is cleared with it,
 // so give back every tab still muted by us.
 async function documentGone(tabId, documentId) {
     let timer;
     const late = new Promise(r => { timer = setTimeout(() => r(false), 2000); });
     const asked = chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, func: () => true })
-        .then(() => false, () => true);
+        .then(() => false, (err) => String(err && err.message).startsWith(`No document with id ${documentId} in tab with id ${tabId}`));
     try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
 }
 enqueueMute(async () => {
@@ -303,6 +304,6 @@ enqueueMute(async () => {
     for (const tab of tabs) {
         const key = "mute:" + tab.id;
         const frames = (await chrome.storage.session.get(key))[key] || [];
-        if (!frames.length && mutedByUs(tab)) chrome.tabs.update(tab.id, { muted: false }).catch(() => {});
+        if (!frames.length && mutedByUs(tab)) await chrome.tabs.update(tab.id, { muted: false }).catch(() => {});
     }
 });
