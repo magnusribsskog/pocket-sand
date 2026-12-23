@@ -116,6 +116,11 @@
   const d1 = ReportKit.describe(btn1);
   assert("describe(shadow button) resolves aria-labelledby inside shadow root",
     d1.name === "Shadow Submit", `name="${d1.name}"`);
+  const other = document.createElement("div"); other.id = "sh-title"; other.textContent = "Something else entirely"; document.body.appendChild(other);
+  const lost = document.createElement("button"); lost.setAttribute("aria-labelledby", "sh-title"); lost.setAttribute("aria-label", "Save"); sr1.appendChild(lost);
+  assert("an id that is missing in the shadow root is not looked up in the page outside",
+    ReportKit.describe(lost).name === "Save", `name="${ReportKit.describe(lost).name}"`);
+  other.remove(); lost.remove();
   assert("describe(shadow button) marks shadow boundary in domPath",
     d1.dom.includes("⟨shadow⟩"), `dom="${d1.dom}"`);
   fx1.classList.remove("on");

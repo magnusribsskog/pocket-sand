@@ -138,8 +138,8 @@ const ReportKit = (() => {
         const by = el.getAttribute('aria-labelledby');
         if (by) {
             const root = el.getRootNode && el.getRootNode();
-            const byId = id => (root && typeof root.getElementById === 'function' ? root.getElementById(id) : null)
-                || document.getElementById(id);
+            // Only where the element itself lives: the page outside may use the same id for something else.
+            const byId = id => root && typeof root.getElementById === 'function' ? root.getElementById(id) : null;
             const text = by.split(/\s+/).map(id => textOf(byId(id), 120)).filter(Boolean).join(' ');
             if (text) return clip(text, 120);
         }
