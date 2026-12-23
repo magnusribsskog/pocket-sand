@@ -39,15 +39,19 @@ function grammarSync() {
 }
 
 // A page that was already open when its site was switched on has no script yet. Give it one,
-// but never twice: the engine declares globals, and a second copy would throw.
+// but never twice: the engine declares globals, and a second copy would throw. Only the site's own
+// frames get it, and by document, so a frame that moves on in the meantime isn't given it by mistake.
 async function grammarOpenTabs(site) {
     let tabs = [];
     try { tabs = await chrome.tabs.query({ url: grammarPattern(site) }); } catch (_) { return; }
     for (const tab of tabs) {
         try {
-            const seen = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => !!window.__MTG });
-            const frameIds = seen.filter(r => r.result === false).map(r => r.frameId);
-            if (frameIds.length) await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds }, files: GRAMMAR_FILES });
+            const seen = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, args: [site], func: (site) => {
+                const anc = location.ancestorOrigins, name = (o) => o === "null" && location.protocol === "file:" ? "file://" : o;
+                return !window.__MTG && name(location.origin) === site && (!anc || !anc.length || name(anc[anc.length - 1]) === site);
+            } });
+            const documentIds = seen.filter(r => r.result === true).map(r => r.documentId);
+            if (documentIds.length) await chrome.scripting.executeScript({ target: { tabId: tab.id, documentIds }, files: GRAMMAR_FILES });
         } catch (_) { /* a page Chrome keeps extensions out of, or a tab that just closed */ }
     }
 }

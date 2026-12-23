@@ -41,7 +41,7 @@ Set `--window-size`: the headless default is too small for some fixtures. Run th
 | `live-clicker-loadtest.mjs` | editing a clicker while it runs, the panel as a form, Bug Jar pausing the clickers, a one-time click waiting for its watch, and where the panel and the pause notice are | 258 |
 | `sound-loadtest.mjs` | tab muting | 8 |
 | `grab-loadtest.mjs` | Unlock, Image under the pointer and Copy clean link | 40 |
-| `grammar-loadtest.mjs` | GrammarFixer: off until switched on, one site at a time, what it may change, and the page's own words coming back | 25 |
+| `grammar-loadtest.mjs` | GrammarFixer: off until switched on, one site at a time, what it may change, and the page's own words coming back | 32 |
 | `cleanlink.mjs` | which links are cleaned, unwrapped or left alone | pass or fail |
 | `qr-check.py` | the QR encoder, compared with another encoder (segno) at every size and level, and decoded by another reader (zxing-cpp) | 325 |
 

@@ -8,7 +8,9 @@
 //   - The unit is the paragraph, not the text node. Fixed piece by piece, the text after a link
 //     looks like the start of a sentence, and gets a capital it should not have.
 //   - Links, code, buttons, labels and anything editable are read as context and never changed.
+//     That holds across open shadow roots and slots too: a link is a link wherever its words are kept.
 //   - Chrome's own language detector is asked first. A paragraph it is sure is not English is left alone.
+//     When it can't tell, the page's own lang decides, and a page that says nothing is taken for English.
 //   - Switching the site off puts back the page's own words, wherever the page has not changed them since.
 //   - If Purple Tuxedo is already fixing this page, this one stays out of the way.
 (() => {
@@ -21,6 +23,7 @@
     const originOf = (o) => o === "null" && location.protocol === "file:" ? "file://" : o;
     const SITE = originOf(anc && anc.length ? anc[anc.length - 1] : location.origin);
     const HERE = originOf(location.origin);
+    if (HERE !== SITE) return;           // a frame on somebody else's page is not the site you switched on
 
     const SKIP = "script,style,noscript,template,textarea,input,select,option,button,pre,code,kbd,samp,a," +
         "[contenteditable],[role=textbox],[aria-hidden=true],[data-grammar-fixer-ui]";
@@ -43,6 +46,24 @@
     const tuxIsHere = () => !!document.querySelector("html > [data-grammar-fixer-ui], shreddit-comment[data-processed]");
 
     // ── Which text ──────────────────────────────────────────────────────────
+    // Is this inside something never to be changed? Asked the way the page is drawn: from a slotted node
+    // to its slot, and from a shadow root to its host, since closest() stops at both.
+    // A label is short. A whole review wrapped in role="button" is not a label.
+    function shielded(node) {
+        const short = (n) => (n.textContent || "").trim().length <= MAX_LABEL;
+        const crossed = [];              // what a slot or a host holds isn't in the label's own textContent
+        for (let n = node; n;) {
+            if (isElement(n)) {
+                if (n.matches(SKIP) || n.matches("[hidden]")) return true;
+                if (n.matches(LABEL) && short(n) && crossed.every(short)) return true;
+            }
+            if (n.assignedSlot) { crossed.push(n); n = n.assignedSlot; }
+            else if (n.parentNode) n = n.parentNode;
+            else if (n.host) { crossed.push(n); n = n.host; }
+            else return false;
+        }
+        return false;
+    }
     function skipped(node) {
         if (!node.nodeValue || !node.nodeValue.trim()) return true;
         const p = node.parentElement;
@@ -62,10 +83,11 @@
     function pieces(block) {
         const out = [];
         (function walk(parent) {
+            let kept = null;             // the same answer for every text in one parent, unless a slot takes them apart
             for (const child of parent.childNodes) {
                 if (child.nodeType === Node.TEXT_NODE) {
                     if (child.nodeValue) out.push({ node: child, text: child.nodeValue,
-                        frozen: editable(child.parentElement) || !!(child.parentElement && child.parentElement.closest(SKIP)) });
+                        frozen: editable(child.parentElement) || (child.assignedSlot ? shielded(child) : (kept ??= shielded(parent))) });
                 } else if (isElement(child)) {
                     if (child.tagName === "BR" || !inline(child)) out.push({ node: null, text: "\n", frozen: true });
                     else if (child.matches(EXCLUDE)) out.push({ node: null, text: " ", frozen: true });
@@ -89,11 +111,7 @@
     function untouchable(block) {
         const el = isElement(block) ? block : block.host;
         if (!block.isConnected || !el || editable(el)) return true;
-        if (!isElement(block)) return false;
-        if (block.closest(SKIP) || block.closest("[hidden]")) return true;
-        // A label is short. A whole review wrapped in role="button" is not a label.
-        const label = block.closest(LABEL);
-        return !!label && (label.textContent || "").trim().length <= MAX_LABEL;
+        return shielded(block);
     }
 
     // ── Which language ──────────────────────────────────────────────────────
@@ -117,7 +135,9 @@
         const known = verdicts.get(block);
         if (known && known.text === text) return known.language;
         const r = await detect(text);
-        const language = r && r.isReliable && r.languages.length ? r.languages[0].language : await pageLanguage();
+        const says = (document.documentElement.lang || "").toLowerCase();
+        const language = r && r.isReliable && r.languages.length ? r.languages[0].language
+            : await pageLanguage() || (says && !says.startsWith("en") ? says.split("-")[0] : undefined);
         verdicts.set(block, { text, language });
         return language;
     }
@@ -138,7 +158,7 @@
         let changed = false;
         result.parts.forEach((after, i) => {
             const node = parts[i].node;
-            if (!node || after === parts[i].text || skipped(node) || reversed(node)) return;
+            if (!node || after === parts[i].text || skipped(node) || shielded(node) || reversed(node)) return;
             const old = written.get(node);
             if (!old) writtenRefs.add(new WeakRef(node));
             written.set(node, { before: old && old.after === node.nodeValue ? old.before : node.nodeValue, after });
@@ -213,8 +233,7 @@
         fixes = 0;
     }
 
-    // A frame from somewhere else is not the site you switched on.
-    const listed = (sites) => HERE === SITE && (sites || []).includes(SITE);
+    const listed = (sites) => (sites || []).includes(SITE);
     try {
         chrome.storage.onChanged.addListener((ch, area) => {
             if (area === "local" && ch[SITES_KEY]) set(listed(ch[SITES_KEY].newValue));

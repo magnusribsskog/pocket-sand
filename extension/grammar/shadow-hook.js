@@ -13,9 +13,15 @@
  * page listens for it by accident. content.js hears it in the capture phase
  * and starts observing host.shadowRoot. Closed roots are not announced: a
  * closed room stays closed.
+ *
+ * In a frame on somebody else's page nothing is wrapped: content.js does
+ * nothing there either.
  */
 (() => {
     'use strict';
+
+    const anc = location.ancestorOrigins, name = (o) => o === 'null' && location.protocol === 'file:' ? 'file://' : o;
+    if (anc && anc.length && name(anc[anc.length - 1]) !== name(location.origin)) return;
 
     const EVENT = 'grammar-fixer-v01:shadow-root';
     const proto = Element.prototype;
