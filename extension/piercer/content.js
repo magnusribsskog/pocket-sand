@@ -234,10 +234,29 @@
     }
 
     // ── Visibility: "would a human know this layer is here?" ────────────────
+    function colorAlpha(color) {
+        if (!color) return 0;
+        const s = color.trim().toLowerCase();
+        if (s === "transparent") return 0;
+        const m = s.match(/^[a-z-]+\(([^)]+)\)$/);
+        if (!m) return 1;
+        const body = m[1];
+        const slash = body.indexOf("/");
+        let raw = null;
+        if (slash !== -1) {
+            raw = body.slice(slash + 1).trim();
+        } else if (body.includes(",")) {
+            const parts = body.split(",");
+            if (parts.length >= 4) raw = parts[3].trim();
+        }
+        if (raw === null) return 1;
+        if (raw === "none") return 0;
+        const n = parseFloat(raw);
+        if (Number.isNaN(n)) return 0;
+        return raw.endsWith("%") ? n / 100 : n;
+    }
     function isTransparent(color) {
-        if (!color || color === "transparent") return true;
-        const m = color.match(/rgba?\([^)]*,\s*([\d.]+)\)$/);
-        return !!m && parseFloat(m[1]) === 0;
+        return colorAlpha(color) <= 0;
     }
     function hasOwnText(el) {
         for (const n of el.childNodes)
@@ -248,8 +267,20 @@
     // when calibration is the whole point, "why did it stop here" is the
     // datum, and a bare true/false throws it away.
     const SVG_NS = "http://www.w3.org/2000/svg";
+    const BORDER_SIDES = ["Top", "Right", "Bottom", "Left"];
+    function effectiveOpacity(el, cs) {
+        let op = parseFloat(cs.opacity);
+        if (Number.isNaN(op)) op = 1;
+        let p = el.parentElement || (el.parentNode && el.parentNode.host) || null;
+        while (p && p.nodeType === 1 && op >= 0.1) {
+            const pop = parseFloat(getComputedStyle(p).opacity);
+            if (!Number.isNaN(pop)) op *= pop;
+            p = p.parentElement || (p.parentNode && p.parentNode.host) || null;
+        }
+        return op;
+    }
     function visibleWhy(el, cs) {
-        if (parseFloat(cs.opacity) < 0.1) return null;
+        if (effectiveOpacity(el, cs) < 0.1) return null;
         if (cs.visibility === "hidden") return null;
         // localName, NOT tagName. tagName uppercases HTML elements but
         // returns SVG-namespace elements exactly as authored — "svg",
@@ -268,8 +299,10 @@
         if (hasOwnText(el)) return "has its own text";
         if (cs.backgroundImage !== "none") return "has a background image";
         if (!isTransparent(cs.backgroundColor)) return `background ${cs.backgroundColor}`;
-        if (parseFloat(cs.borderTopWidth) > 0 && !isTransparent(cs.borderTopColor))
-            return "has a visible border";
+        for (const side of BORDER_SIDES) {
+            if (parseFloat(cs["border" + side + "Width"]) > 0 && !isTransparent(cs["border" + side + "Color"]))
+                return "has a visible border";
+        }
         if (cs.boxShadow && cs.boxShadow !== "none") return "has a box-shadow";
         return null;
     }
