@@ -5,6 +5,9 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:                # a newer push to the same branch replaces the run before it
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,20 +26,23 @@ jobs:
           - { name: bug jar, run: node test/bug-jar-loadtest.mjs }
           - name: no browser
             run: |
+              node test/run-harnesses-test.mjs
               node test/bug-jar-basket.mjs
               node test/bug-jar-org.mjs
               node test/bug-jar-convert.mjs
               python3 test/bug-jar-to-github.py
               node test/cleanlink.mjs
-              python3 -m venv /tmp/qr && /tmp/qr/bin/pip install -q segno zxing-cpp pillow
+              python3 -m venv /tmp/qr && /tmp/qr/bin/pip install -q --require-hashes -r test/requirements-qr.txt
               node test/qr-matrices.mjs | /tmp/qr/bin/python test/qr-check.py
     name: ${{ matrix.name }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
         with:
           node-version: 24
       - if: matrix.name != 'no browser'
-        run: npx --yes playwright install --with-deps --no-shell chromium
+        run: npx --yes playwright@1.66.1 install --with-deps --no-shell chromium
       - shell: bash
         run: ${{ matrix.run }}

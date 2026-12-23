@@ -123,7 +123,7 @@ async function deliver(tabId, frameId, type) {
     try {
         await chrome.scripting.executeScript({
             target: { tabId, frameIds: [frameId] },
-            files: ["autoclicker/content.js"]   // path from the merged root (0.6.0)
+            files: ["autoclicker/plain-address.js", "autoclicker/content.js"]   // path from the merged root (0.6.0)
         });
         await chrome.tabs.sendMessage(tabId, { type }, { frameId });
     } catch (_) {
