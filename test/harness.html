@@ -52,6 +52,7 @@ document.getElementById("btn-a").addEventListener("mouseup", () => aUp++);
 document.getElementById("btn-b").addEventListener("click", () => bClicks++);
 </script>
 
+<script src="../extension/autoclicker/plain-address.js"></script>
 <script src="../extension/autoclicker/content.js"></script>
 
 <script>
@@ -974,12 +975,15 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
         assert("nav: nor a name and password in a link",
             nav(q("n-cred")).to === "https://elsewhere.example/z");
         {
-            const old = MT._plainNav({ kind: "link", to: "https://elsewhere.example/a?token=1#b", guard: true });
+            const plain = PocketSandPlain, old = plain.nav({ kind: "link", to: "https://elsewhere.example/a?token=1#b", guard: true });
             assert("nav: a clicker saved with a full address is cut when it comes back",
                 old.to === "https://elsewhere.example/a" && old.guard === true);
-            assert("nav: a jump and a mail link are left alone",
-                MT._plainNav({ kind: "anchor", to: "#x" }).to === "#x" && MT._plainNav({ kind: "handler", to: "mailto" }).to === "mailto"
-                && MT._plainNav(null) === null);
+            assert("nav: a mail link keeps only its scheme, and nothing stays nothing",
+                plain.nav({ kind: "handler", to: "mailto" }).to === "mailto" && plain.nav({ kind: "handler", to: "mailto:a@b.example" }).to === ""
+                && plain.nav(null) === null);
+            assert("nav: a jump within the page keeps no address, saved or fresh",
+                nav(q("n-frag")).to === "" && plain.nav({ kind: "anchor", to: "#token=1" }).to === ""
+                && !/#|undefined/.test(MT._navSentence(nav(q("n-frag")))));
         }
         // The distinction that keeps the warning from crying wolf.
         assert("nav: a same-page fragment is NOT guarded",

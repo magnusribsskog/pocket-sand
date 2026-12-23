@@ -638,17 +638,8 @@
     // fragment jump navigates and is harmless at 10Hz. A mailto: opens a mail
     // composer and is catastrophic at 10Hz without navigating anywhere at all.
     // Only the host and the path are kept. The address is there for one sentence
-    // in the panel, and it is saved with the clicker: a query can carry a search,
-    // a name or a login token, and none of that belongs in storage.
-    function plainAddress(to) {
-        try { const u = new URL(to); return u.origin === "null" ? u.protocol + "//" + u.pathname : u.origin + u.pathname; }
-        catch (_) { return ""; }
-    }
-    // Clickers saved before this rule, and imported ones, are cut on the way in.
-    function plainNav(n) {
-        if (!n || typeof n !== "object") return null;
-        return /^(link|newtab|submit)$/.test(n.kind) ? { ...n, to: plainAddress(n.to) } : n;
-    }
+    // in the panel, and it is saved with the clicker: see plain-address.js.
+    const plain = globalThis.PocketSandPlain, plainAddress = plain.address;
 
     function navIntent(el) {
         if (!el || !el.closest) return null;
@@ -668,7 +659,7 @@
             // from href="" — which is a RELOAD, and does leave. The attribute
             // still knows the difference; the resolved URL has forgotten it.
             if (raw.startsWith("#") && (!target || target === "_self"))
-                return { kind: "anchor", to: raw, guard: false };
+                return { kind: "anchor", to: "", guard: false };
             let u;
             try { u = new URL(a.href, location.href); } catch (_) { return null; }
             if (!/^https?:$/.test(u.protocol))
@@ -702,7 +693,7 @@
     // Said the way it will be read, not the way it is stored.
     function navSentence(n) {
         if (!n) return "";
-        if (n.kind === "anchor") return `jumps to ${n.to} on this page`;
+        if (n.kind === "anchor") return "jumps to another place on this page";
         if (n.kind === "handler") return `hands off to your ${n.to}: handler`;
         if (n.kind === "newtab")  return `opens ${n.to} in a new tab`;
         if (n.kind === "submit")  return `submits this form to ${n.to}`;
@@ -2853,7 +2844,7 @@
             // treating it as a one-shot because of it. `nav` is a snapshot
             // taken at pick time — a note about what was true then, not a
             // live reading, which is why it is described and not re-derived.
-            nav: plainNav(cfg.nav),
+            nav: plain.nav(cfg.nav),   // clickers saved before the rule are cut on the way in
             navGuard: cfg.navGuard ?? false,
             navCancel: null,
             action: cfg.action ?? "click",       // "click" | "hold"
@@ -3254,9 +3245,9 @@
         }
         const entries = [];
         for (const c of clickers.values())
-            entries.push({ slot: c._slot ?? Infinity, data: serializeClicker(c) });
+            entries.push({ slot: c._slot ?? Infinity, data: plain.record(serializeClicker(c)) });
         for (const s of skipped)
-            entries.push({ slot: s.slot, data: s.raw });
+            entries.push({ slot: s.slot, data: plain.record(s.raw) });   // kept, but not its query
         entries.sort((a, b) => a.slot - b.slot);
         const data = entries.map(e => e.data);
         const writtenSkipped = [...skipped];
@@ -3734,7 +3725,6 @@
         _setCtx: (x, y) => { lastCtx = { x, y }; },
         _parseNum: parseNum,
         _navIntent: navIntent,
-        _plainNav: plainNav,
         _navSentence: navSentence,
         _refindScored: refindScored,
         _agreement: agreement,
