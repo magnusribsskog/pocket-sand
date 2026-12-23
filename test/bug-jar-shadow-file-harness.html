@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><title>Pocket Sand — Bug Jar shadow DOM &amp; file:// label harness</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; }
+  .fx { display: none; position: absolute; left: 40px; top: 40px; width: 320px; height: 140px; }
+  .fx.on { display: block; }
+  #result { position: absolute; left: 400px; top: 20px; white-space: pre; font: 12px monospace; }
+</style>
+<script>
+  const fileFinding = {
+    id: "f-file-1",
+    url: "file:/tmp/demo.html",
+    host: "",
+    route: "/tmp/demo.html",
+    found: "2026-12-19T12:00:00.000Z",
+    kind: "element",
+    note: "Broken button on local file",
+    target: { role: "button", name: "Go", tag: "button", disabled: false, box: [10, 10, 80, 30], dom: "button", text: "Go" },
+    coveredBy: [],
+    viewport: [1200, 800],
+    browser: "Chrome",
+    version: "0.0.0"
+  };
+  window.chrome = {
+    runtime: {
+      id: "harness",
+      onMessage: { addListener() {} },
+      sendMessage() { return Promise.resolve(); },
+      getURL: p => p,
+      getManifest: () => ({ version: "0.0.0" })
+    },
+    tabs: {
+      query: async () => [{ id: 1, url: "file:///tmp/demo.html" }],
+      sendMessage: async () => ({ armed: false })
+    },
+    storage: {
+      local: { get: async () => ({}), set: async () => {} },
+      onChanged: { addListener() {} }
+    }
+  };
+  window.Basket = {
+    all: async () => [fileFinding],
+    last: async () => [fileFinding],
+    remove: async () => [],
+    clearLast: async () => {}
+  };
+  window.ReportOrg = { orgReport: () => "" };
+</script>
+<script src="../extension/bug-jar/report-card.js"></script>
+</head>
+<body>
+
+<div class="fx" id="fx-shadow">
+  <div id="sh-host" style="position:absolute;left:0;top:0;width:240px;height:100px;background:#eef"></div>
+</div>
+
+<div class="fx" id="fx-shadow-overlay">
+  <div id="sh-host-2" style="position:absolute;left:0;top:0;width:240px;height:100px;background:#eef"></div>
+  <div id="light-cover" style="position:absolute;left:0;top:0;width:240px;height:100px;z-index:10;background:rgba(255,0,0,0.2)">Cover banner</div>
+</div>
+
+<!-- Minimal panel.js DOM skeleton -->
+<div id="panel-stub" style="display:none">
+  <div id="toolbox"></div>
+  <div id="reports" hidden>
+    <span id="report-total"></span>
+    <select id="report-site"></select>
+    <div id="report-list"></div>
+    <div id="report-status"></div>
+    <div id="report-review"></div>
+    <div id="report-empty"></div>
+    <div id="report-last"></div>
+    <span id="report-last-label"></span>
+    <div id="report-update" hidden></div>
+    <button id="report-pick"></button>
+    <span id="pick-status"></span>
+    <button id="report-open"></button>
+    <button id="report-back"></button>
+    <button id="report-copy"></button>
+    <button id="report-clear"></button>
+    <button id="report-export"></button>
+    <button id="report-again"></button>
+    <button id="report-forget"></button>
+  </div>
+</div>
+
+<div id="result">RUNNING…</div>
+<script src="../extension/bug-jar/panel.js"></script>
+<script>
+(async () => {
+  let pass = 0, fail = 0;
+  const out = [];
+  function assert(name, cond, detail) {
+    cond ? pass++ : fail++;
+    out.push(`${cond ? "PASS" : "FAIL"}  ${name}` + (cond || !detail ? "" : `  (${detail})`));
+  }
+
+  // 1 & 2. Open shadow root button + aria-labelledby inside shadow root
+  const host1 = document.getElementById("sh-host");
+  const sr1 = host1.attachShadow({ mode: "open" });
+  sr1.innerHTML =
+    '<span id="sh-lbl">Shadow Submit</span>' +
+    '<button id="sh-btn" aria-labelledby="sh-lbl" style="position:absolute;left:20px;top:20px;width:120px;height:40px">Icon</button>';
+
+  const fx1 = document.getElementById("fx-shadow");
+  fx1.classList.add("on");
+  const btn1 = sr1.getElementById("sh-btn");
+  const r1 = btn1.getBoundingClientRect();
+  const layers1 = ReportKit.layersAt(r1.left + r1.width / 2, r1.top + r1.height / 2);
+  assert("layersAt pierces open shadow root to find inner button",
+    layers1[0] === btn1, `top=${layers1[0] && (layers1[0].id || layers1[0].tagName)}`);
+  assert("layersAt does not duplicate the painted shadow host as a separate layer underneath",
+    !layers1.includes(host1), `layers=${layers1.map(e => e.id || e.tagName).join(",")}`);
+  const d1 = ReportKit.describe(btn1);
+  assert("describe(shadow button) resolves aria-labelledby inside shadow root",
+    d1.name === "Shadow Submit", `name="${d1.name}"`);
+  const other = document.createElement("div"); other.id = "sh-title"; other.textContent = "Something else entirely"; document.body.appendChild(other);
+  const lost = document.createElement("button"); lost.setAttribute("aria-labelledby", "sh-title"); lost.setAttribute("aria-label", "Save"); sr1.appendChild(lost);
+  assert("an id that is missing in the shadow root is not looked up in the page outside",
+    ReportKit.describe(lost).name === "Save", `name="${ReportKit.describe(lost).name}"`);
+  other.remove(); lost.remove();
+  assert("describe(shadow button) marks shadow boundary in domPath",
+    d1.dom.includes("⟨shadow⟩"), `dom="${d1.dom}"`);
+  fx1.classList.remove("on");
+
+  // 3. Light-DOM overlay above an open shadow root button
+  const host2 = document.getElementById("sh-host-2");
+  const sr2 = host2.attachShadow({ mode: "open" });
+  sr2.innerHTML =
+    '<button id="sh-btn-2" style="position:absolute;left:20px;top:20px;width:120px;height:40px">Hidden Button</button>';
+  const fx2 = document.getElementById("fx-shadow-overlay");
+  fx2.classList.add("on");
+  const btn2 = sr2.getElementById("sh-btn-2");
+  const r2 = btn2.getBoundingClientRect();
+  const layers2 = ReportKit.layersAt(r2.left + r2.width / 2, r2.top + r2.height / 2);
+  assert("layersAt over light overlay + shadow button returns [overlay, shadowButton]",
+    layers2.length === 2 && layers2[0].id === "light-cover" && layers2[1] === btn2,
+    `layers=${layers2.map(e => e.id || e.tagName).join(",")}`);
+  fx2.classList.remove("on");
+
+  // 4. panel.js groups file:// findings as "(local file)", not "null"
+  await new Promise(r => setTimeout(r, 50));
+  const siteSel = document.getElementById("report-site");
+  const optText = siteSel.options[0] ? siteSel.options[0].textContent : "";
+  const optVal = siteSel.options[0] ? siteSel.options[0].value : "";
+  const lastLabel = document.getElementById("report-last-label").textContent;
+  assert("panel.js groups file:// findings under '(local file)', not 'null'",
+    optVal === "(local file)" && optText === "(local file) (1)",
+    `val="${optVal}", text="${optText}"`);
+  assert("panel.js last-download label uses '(local file)', not 'null'",
+    lastLabel.includes("(local file)") && !lastLabel.includes("null"),
+    `label="${lastLabel}"`);
+
+  document.getElementById("result").textContent =
+    (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + out.join("\n");
+})();
+</script>
+</body>
+</html>

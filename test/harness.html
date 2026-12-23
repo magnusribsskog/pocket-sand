@@ -52,6 +52,7 @@ document.getElementById("btn-a").addEventListener("mouseup", () => aUp++);
 document.getElementById("btn-b").addEventListener("click", () => bClicks++);
 </script>
 
+<script src="../extension/autoclicker/plain-address.js"></script>
 <script src="../extension/autoclicker/content.js"></script>
 
 <script>
@@ -897,18 +898,42 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
                     assert("grace: STOP ALL cancels the pending auto-start",
                         g && !g.graceTimer && !g.running);
 
-                    // 13d ── left alone, it does eventually start
-                    seed("/trap-d");
-                    MT._routeChange("/trap-d");
+                    // 13c2 ── Enter / Space on the icon during grace cancels it
+                    // instead of starting the clicker early.
+                    seed("/trap-c-enter");
+                    MT._routeChange("/trap-c-enter");
                     setTimeout(() => {
-                        const d = [...MT.clickers.values()][0];
-                        assert("grace: starts once the window elapses",
-                            d && d.running);
-                        assert("grace: and says it auto-started",
-                            d && /auto-started/.test(d.status));
+                        const gk = [...MT.clickers.values()][0];
+                        assert("grace key Enter: pending before keydown", gk && !!gk.graceTimer && !gk.running);
+                        gk.iconEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+                            gk.iconEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true }));   // still held down
+                        assert("grace key Enter: cancels grace and stays held",
+                            gk && !gk.graceTimer && !gk.running && /held/.test(gk.status));
                         MT.stopAll();
 
-                        // 14 ── imported clickers refuse their first start
+                        seed("/trap-c-space");
+                        MT._routeChange("/trap-c-space");
+                        setTimeout(() => {
+                            const gs = [...MT.clickers.values()][0];
+                            assert("grace key Space: pending before keydown", gs && !!gs.graceTimer && !gs.running);
+                            gs.iconEl.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+                            gs.iconEl.dispatchEvent(new KeyboardEvent("keydown", { key: " ", repeat: true, bubbles: true, cancelable: true }));   // still held down
+                            assert("grace key Space: cancels grace and stays held",
+                                gs && !gs.graceTimer && !gs.running && /held/.test(gs.status));
+                            MT.stopAll();
+
+                            // 13d ── left alone, it does eventually start
+                            seed("/trap-d");
+                            MT._routeChange("/trap-d");
+                            setTimeout(() => {
+                                const d = [...MT.clickers.values()][0];
+                                assert("grace: starts once the window elapses",
+                                    d && d.running);
+                                assert("grace: and says it auto-started",
+                                    d && /auto-started/.test(d.status));
+                                MT.stopAll();
+
+                                // 14 ── imported clickers refuse their first start
                         // (CONSULTATIONS #6: a fingerprint written against
                         // someone else's page is a description of something
                         // to click on YOURS)
@@ -933,6 +958,8 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
                             phase15();
                         }, 200);
                     }, 4200);   // AUTOSTART_GRACE_MS is 3000
+                        }, 200);
+                    }, 200);
                 }, 200);
             }, 200);
         }, 200);
@@ -955,6 +982,8 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
             '<a id="n-dl" href="/file.zip" download>save</a>' +
             '<a id="n-mail" href="mailto:a@b.example">mail</a>' +
             '<a id="n-wrap" href="https://elsewhere.example/y"><span id="n-inner">inner</span></a>' +
+            '<a id="n-cred" href="https://user:pass@elsewhere.example/z">c</a>' +
+            '<form action="/submitted?token=1#x" method="post"><button id="n-qsub">go</button></form>' +
             '<form id="n-form" action="/submitted"><button id="n-sub">go</button>' +
             '<button id="n-btn" type="button">no</button>' +
             '<input id="n-isub" type="submit"></form>';
@@ -965,6 +994,23 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
             nav(q("n-link")) && nav(q("n-link")).kind === "link"
             && nav(q("n-link")).guard === true
             && /elsewhere\.example\/deep\/path/.test(nav(q("n-link")).to));
+        assert("nav: the query of a link is not kept",
+            nav(q("n-link")).to === "https://elsewhere.example/deep/path");
+        assert("nav: nor the query or hash of a form's address",
+            nav(q("n-qsub")).to.endsWith("/submitted") && !/[?#]/.test(nav(q("n-qsub")).to));
+        assert("nav: nor a name and password in a link",
+            nav(q("n-cred")).to === "https://elsewhere.example/z");
+        {
+            const plain = PocketSandPlain, old = plain.nav({ kind: "link", to: "https://elsewhere.example/a?token=1#b", guard: true });
+            assert("nav: a clicker saved with a full address is cut when it comes back",
+                old.to === "https://elsewhere.example/a" && old.guard === true);
+            assert("nav: a mail link keeps only its scheme, and nothing stays nothing",
+                plain.nav({ kind: "handler", to: "mailto" }).to === "mailto" && plain.nav({ kind: "handler", to: "mailto:a@b.example" }).to === ""
+                && plain.nav(null) === null);
+            assert("nav: a jump within the page keeps no address, saved or fresh",
+                nav(q("n-frag")).to === "" && plain.nav({ kind: "anchor", to: "#token=1" }).to === ""
+                && !/#|undefined/.test(MT._navSentence(nav(q("n-frag")))));
+        }
         // The distinction that keeps the warning from crying wolf.
         assert("nav: a same-page fragment is NOT guarded",
             nav(q("n-frag")) && nav(q("n-frag")).kind === "anchor"
@@ -1056,8 +1102,41 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
         assert("place: a plain button gets no warning and no guard",
             !!(plain && plain.nav === null && plain.navGuard === false));
 
+        // Duplicating a picked navigation clicker (Alt+right-drag) must keep
+        // its nav warning and one-shot navGuard instead of dropping them.
+        const pickedNav = MT.makeClicker({
+            mode: "element", fp: MT.fingerprint(a), placed: false,
+            x: px + window.scrollX, y: py + window.scrollY,
+            nav: MT._navIntent(a), navGuard: true
+        });
+        const dupNav = MT.duplicateClicker(pickedNav);
+        MT._reaimAfterDrag(dupNav);
+        assert("duplicate: preserves nav warning on picked link",
+            !!(dupNav.nav && dupNav.nav.kind === "link" && dupNav.nav.to === pickedNav.nav.to && dupNav.nav !== pickedNav.nav));
+        assert("duplicate: preserves navGuard on picked link",
+            dupNav.navGuard === true);
+
         a.remove();
         MT.removeAll();
+
+        // Foreign messages (e.g. Bug Jar's report-arm) must NOT be claimed by
+        // AutoClicker's onMessage listener, or it races and steals sendResponse.
+        let foreignReplied = false;
+        const foreignRet = MT.handleMessage({ type: "report-arm" }, null, () => { foreignReplied = true; });
+        assert("handleMessage ignores foreign message (no sendResponse, returns undefined)",
+            foreignReplied === false && foreignRet === undefined);
+        let nullReplied = false;
+        const nullRet = MT.handleMessage(null, null, () => { nullReplied = true; });
+        assert("handleMessage ignores null message",
+            nullReplied === false && nullRet === undefined);
+        let waitReplied = null;
+        const waitRet = MT.handleMessage({ type: "MT_WAITING" }, null, (r) => { waitReplied = r; });
+        assert("handleMessage still answers MT_WAITING",
+            waitRet === true && waitReplied && typeof waitReplied.waiting === "boolean");
+        let mtReplied = null;
+        const mtRet = MT.handleMessage({ type: "MT_STOP_ALL" }, null, (r) => { mtReplied = r; });
+        assert("handleMessage still answers MT_STOP_ALL",
+            mtRet === true && mtReplied && typeof mtReplied.count === "number");
     }
 
     function phase16() {

@@ -137,7 +137,10 @@ const ReportKit = (() => {
     function nameOf(el) {
         const by = el.getAttribute('aria-labelledby');
         if (by) {
-            const text = by.split(/\s+/).map(id => textOf(document.getElementById(id), 120)).filter(Boolean).join(' ');
+            const root = el.getRootNode && el.getRootNode();
+            // Only where the element itself lives: the page outside may use the same id for something else.
+            const byId = id => root && typeof root.getElementById === 'function' ? root.getElementById(id) : null;
+            const text = by.split(/\s+/).map(id => textOf(byId(id), 120)).filter(Boolean).join(' ');
             if (text) return clip(text, 120);
         }
         const aria = el.getAttribute('aria-label');
@@ -179,26 +182,76 @@ const ReportKit = (() => {
     // Whether an element puts anything of its own on the screen: a background
     // colour or picture. A see-through container under something is not a layer
     // a person would mean.
+    function colorAlpha(color) {
+        if (!color) return 0;
+        const s = color.trim().toLowerCase();
+        if (s === 'transparent') return 0;
+        const m = s.match(/^[a-z-]+\(([^)]+)\)$/);
+        if (!m) return 1;
+        const body = m[1];
+        const slash = body.indexOf('/');
+        let raw = null;
+        if (slash !== -1) {
+            raw = body.slice(slash + 1).trim();
+        } else if (body.includes(',')) {
+            const parts = body.split(',');
+            if (parts.length >= 4) raw = parts[3].trim();
+        }
+        if (raw === null) return 1;
+        if (raw === 'none') return 0;
+        const n = parseFloat(raw);
+        if (Number.isNaN(n)) return 0;
+        return raw.endsWith('%') ? n / 100 : n;
+    }
+
     function paints(el) {
         const cs = getComputedStyle(el);
         if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
-        const m = cs.backgroundColor.match(/rgba?\(([^)]+)\)/);
-        if (!m) return false;
-        const parts = m[1].split(/[\s,/]+/).filter(Boolean);
-        return parts.length < 4 || parseFloat(parts[3]) > 0;
+        return colorAlpha(cs.backgroundColor) > 0;
+    }
+
+    // Shadow-aware containment: Element.prototype.contains stops at shadow
+    // boundaries, so without this a shadow host would appear as a second layer
+    // underneath the button inside its own shadow root.
+    function holds(outer, inner) {
+        if (!outer || !inner) return false;
+        if (outer.contains(inner)) return true;
+        let root = inner.getRootNode && inner.getRootNode();
+        while (root && root.host) {
+            if (outer === root.host || outer.contains(root.host)) return true;
+            root = root.host.getRootNode && root.host.getRootNode();
+        }
+        return false;
+    }
+
+    function deepElementsFromPoint(x, y) {
+        const out = [];
+        const seen = new Set();
+        function walk(root) {
+            if (!root || typeof root.elementsFromPoint !== 'function') return;
+            for (const e of root.elementsFromPoint(x, y)) {
+                if (seen.has(e)) continue;
+                seen.add(e);
+                if (e.closest('[' + UI + '], #pocket-sand-piercer-root')) continue;
+                if (e.shadowRoot) walk(e.shadowRoot);
+                out.push(e);
+            }
+        }
+        walk(document);
+        return out;
     }
 
     // Under the point, top first, one element per layer: an element that holds
     // one already listed is the same layer, seen further down. Below the top,
     // only what means something or paints something counts as a layer.
     function layersAt(x, y, max = 4) {
-        const stack = document.elementsFromPoint(x, y).filter(e => !e.closest('[' + UI + '], #pocket-sand-piercer-root'));
+        const stack = deepElementsFromPoint(x, y);
         const layers = [];
         for (const e of stack) {
             if (e === document.documentElement || e === document.body) break;
             const rep = e.closest(MEANINGFUL) || e;
             if (rep === document.body || rep === document.documentElement) continue;
-            if (layers.some(l => l === rep || rep.contains(l) || l.contains(e))) continue;
+            if (layers.some(l => l === rep || holds(rep, l) || holds(l, e))) continue;
             if (layers.length && !rep.matches(MEANINGFUL) && !paints(rep)) continue;
             layers.push(rep);
             if (layers.length === max) break;

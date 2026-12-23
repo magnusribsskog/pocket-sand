@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><title>Pocket Sand — CSS Color 4 alpha harness</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; }
+  .fx { display: none; position: absolute; left: 40px; top: 40px; width: 300px; height: 140px; }
+  .fx.on { display: block; }
+  .abs { position: absolute; }
+  #result { position: absolute; left: 380px; top: 20px; white-space: pre; font: 12px monospace; }
+</style>
+<script>
+  window.chrome = {
+    runtime: {
+      id: "harness",
+      onMessage: { addListener() {} },
+      sendMessage() { return Promise.resolve(); },
+      getURL: p => p,
+      getManifest: () => ({ version: "0.0.0" })
+    },
+    storage: {
+      local: { get() { return Promise.resolve({}); }, set() { return Promise.resolve(); } },
+      onChanged: { addListener() {} }
+    }
+  };
+</script>
+<script src="../extension/piercer/content.js"></script>
+<script src="../extension/bug-jar/report-card.js"></script>
+</head>
+<body>
+
+<!-- Piercer fixtures -->
+<div class="fx" id="p-oklch-zero">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;background:oklch(0.6 0.15 240 / 0)"></div>
+</div>
+
+<div class="fx" id="p-srgb-zero">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;background:color(srgb 0.2 0.4 0.8 / 0)"></div>
+</div>
+
+<div class="fx" id="p-oklab-pct-zero">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;background:oklab(0.5 0.1 -0.1 / 0%)"></div>
+</div>
+
+<div class="fx" id="p-oklch-opaque">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;background:oklch(0.6 0.15 240)"></div>
+</div>
+
+<div class="fx" id="p-srgb-half">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;background:color(srgb 0.2 0.4 0.8 / 0.5)"></div>
+</div>
+
+<div class="fx" id="p-rgb-black">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;background:rgb(0, 0, 0)"></div>
+</div>
+
+<div class="fx" id="p-rgb-red">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div class="abs" style="inset:0;z-index:10;background:rgb(255, 0, 0)"></div>
+</div>
+
+<!-- Bug Jar paints() fixtures: top transparent overlay over a non-meaningful div -->
+<div class="fx" id="bj-oklch-opaque">
+  <div id="bj-oklch-card" class="abs" data-aim style="left:20px;top:20px;width:200px;height:80px;background:oklch(0.6 0.15 240)"></div>
+  <div class="abs" style="inset:0;z-index:10"></div>
+</div>
+
+<div class="fx" id="bj-srgb-half">
+  <div id="bj-srgb-card" class="abs" data-aim style="left:20px;top:20px;width:200px;height:80px;background:color(srgb 0.2 0.4 0.8 / 0.5)"></div>
+  <div class="abs" style="inset:0;z-index:10"></div>
+</div>
+
+<div class="fx" id="bj-oklch-zero">
+  <div id="bj-oklch-empty" class="abs" data-aim style="left:20px;top:20px;width:200px;height:80px;background:oklch(0.6 0.15 240 / 0)"></div>
+  <div class="abs" style="inset:0;z-index:10"></div>
+</div>
+
+<div class="fx" id="bj-srgb-zero">
+  <div id="bj-srgb-empty" class="abs" data-aim style="left:20px;top:20px;width:200px;height:80px;background:color(srgb 0.2 0.4 0.8 / 0)"></div>
+  <div class="abs" style="inset:0;z-index:10"></div>
+</div>
+
+<div id="result">RUNNING…</div>
+<script>
+(() => {
+  const MTP = window.__MTP;
+  let pass = 0, fail = 0;
+  const out = [];
+  function assert(name, cond, detail) {
+    cond ? pass++ : fail++;
+    out.push(`${cond ? "PASS" : "FAIL"}  ${name}` + (cond || !detail ? "" : `  (${detail})`));
+  }
+
+  function withFx(id, fn) {
+    const fx = document.getElementById(id);
+    fx.classList.add("on");
+    const aim = fx.querySelector("[data-aim]");
+    const r = aim.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    try { return fn(x, y, fx); } finally { fx.classList.remove("on"); }
+  }
+
+  // Piercer tests
+  MTP.start();
+  for (const [id, expectArmed, label] of [
+    ["p-oklch-zero", true, "Piercer pierces oklch(... / 0) transparent overlay"],
+    ["p-srgb-zero", true, "Piercer pierces color(srgb ... / 0) transparent overlay"],
+    ["p-oklab-pct-zero", true, "Piercer pierces oklab(... / 0%) transparent overlay"],
+    ["p-oklch-opaque", false, "Piercer does not pierce opaque oklch(...) overlay"],
+    ["p-srgb-half", false, "Piercer does not pierce semi-transparent color(srgb ... / 0.5) overlay"],
+    ["p-rgb-black", false, "Piercer does not pierce solid rgb(0, 0, 0) overlay (blue channel 0)"],
+    ["p-rgb-red", false, "Piercer does not pierce solid rgb(255, 0, 0) overlay (blue channel 0)"],
+  ]) {
+    withFx(id, (x, y) => {
+      const d = MTP.evaluate(x, y);
+      assert(label, d.armed === expectArmed, `armed=${d.armed}, verdict="${d.verdict}"`);
+    });
+  }
+  MTP.stop();
+
+  // Bug Jar tests
+  withFx("bj-oklch-opaque", (x, y) => {
+    const layers = ReportKit.layersAt(x, y);
+    const card = document.getElementById("bj-oklch-card");
+    assert("Bug Jar paints() recognizes opaque oklch(...) layer underneath",
+      layers.includes(card), `layers=${layers.map(e => e.id || e.tagName).join(",")}`);
+  });
+  withFx("bj-srgb-half", (x, y) => {
+    const layers = ReportKit.layersAt(x, y);
+    const card = document.getElementById("bj-srgb-card");
+    assert("Bug Jar paints() recognizes semi-transparent color(srgb ... / 0.5) layer underneath",
+      layers.includes(card), `layers=${layers.map(e => e.id || e.tagName).join(",")}`);
+  });
+  withFx("bj-oklch-zero", (x, y) => {
+    const layers = ReportKit.layersAt(x, y);
+    const empty = document.getElementById("bj-oklch-empty");
+    assert("Bug Jar paints() ignores transparent oklch(... / 0) layer underneath",
+      !layers.includes(empty), `layers=${layers.map(e => e.id || e.tagName).join(",")}`);
+  });
+  withFx("bj-srgb-zero", (x, y) => {
+    const layers = ReportKit.layersAt(x, y);
+    const empty = document.getElementById("bj-srgb-empty");
+    assert("Bug Jar paints() ignores transparent color(srgb ... / 0) layer underneath",
+      !layers.includes(empty), `layers=${layers.map(e => e.id || e.tagName).join(",")}`);
+  });
+
+  document.getElementById("result").textContent =
+    (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + out.join("\n");
+})();
+</script>
+</body>
+</html>

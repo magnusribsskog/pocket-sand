@@ -537,7 +537,9 @@
     }
     function tripped(fp, el) {
         if (!fp.gen || !el) return false;
-        const g = document.getElementById(fp.gen);
+        const root = el.getRootNode ? el.getRootNode() : document;
+        const g = root && typeof root.getElementById === "function"
+            ? root.getElementById(fp.gen) : null;
         return !g || !g.contains(el);
     }
 
@@ -547,7 +549,8 @@
         while (node && node.nodeType === 1 && node !== document.body) {
             let part = node.tagName.toLowerCase();
             if (authorId(node.id)) { parts.unshift(part + "#" + CSS.escape(node.id)); break; }
-            const parent = node.parentElement;
+            const parent = node.parentElement
+                || (node.parentNode && node.parentNode.nodeType === 11 ? node.parentNode : null);
             if (parent) {
                 const same = [...parent.children].filter(c => c.tagName === node.tagName);
                 if (same.length > 1) part += `:nth-of-type(${same.indexOf(node) + 1})`;
@@ -638,6 +641,10 @@
     // navigate" but "is REPEATING this click destructive". A same-document
     // fragment jump navigates and is harmless at 10Hz. A mailto: opens a mail
     // composer and is catastrophic at 10Hz without navigating anywhere at all.
+    // Only the host and the path are kept. The address is there for one sentence
+    // in the panel, and it is saved with the clicker: see plain-address.js.
+    const plain = globalThis.PocketSandPlain, plainAddress = plain.address;
+
     function navIntent(el) {
         if (!el || !el.closest) return null;
 
@@ -656,14 +663,14 @@
             // from href="" — which is a RELOAD, and does leave. The attribute
             // still knows the difference; the resolved URL has forgotten it.
             if (raw.startsWith("#") && (!target || target === "_self"))
-                return { kind: "anchor", to: raw, guard: false };
+                return { kind: "anchor", to: "", guard: false };
             let u;
             try { u = new URL(a.href, location.href); } catch (_) { return null; }
             if (!/^https?:$/.test(u.protocol))
                 return { kind: "handler", to: u.protocol.replace(":", ""), guard: true };
             if (target && target !== "_self")
-                return { kind: "newtab", to: u.href, guard: true };
-            return { kind: "link", to: u.href, guard: true };
+                return { kind: "newtab", to: plainAddress(u.href), guard: true };
+            return { kind: "link", to: plainAddress(u.href), guard: true };
         }
 
         // A <button> with NO type attribute inside a form is a SUBMIT button.
@@ -681,7 +688,7 @@
                     to = new URL(form.getAttribute("action") || location.href,
                                  location.href).href;
                 } catch (_) { /* keep the current URL as the honest default */ }
-                return { kind: ft && ft !== "_self" ? "newtab" : "submit", to, guard: true };
+                return { kind: ft && ft !== "_self" ? "newtab" : "submit", to: plainAddress(to), guard: true };
             }
         }
         return null;
@@ -690,7 +697,7 @@
     // Said the way it will be read, not the way it is stored.
     function navSentence(n) {
         if (!n) return "";
-        if (n.kind === "anchor") return `jumps to ${n.to} on this page`;
+        if (n.kind === "anchor") return "jumps to another place on this page";
         if (n.kind === "handler") return `hands off to your ${n.to}: handler`;
         if (n.kind === "newtab")  return `opens ${n.to} in a new tab`;
         if (n.kind === "submit")  return `submits this form to ${n.to}`;
@@ -930,7 +937,8 @@
     function needsNameRepick(fp) {
         if (!fp || Object.prototype.hasOwnProperty.call(fp, "ariaLabel")) return false;
         try {
-            const slot = document.querySelector(fp.css);
+            const root = scopeOf(fp);
+            const slot = root && root.querySelector(fp.css);
             return !!slot && slot.tagName === fp.tag && !!ariaLabelOf(slot);
         } catch (_) { return false; }
     }
@@ -2292,6 +2300,8 @@
         icon.addEventListener("keydown", (e) => {
             if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault(); e.stopPropagation();
+                if (e.repeat) return;    // a key held down: the first press held the grace, the next would start it
+                if (cancelGrace(c)) return;
                 c.running && !halted(c) ? stop(c, c.action === "hold" ? "released by you" : "paused by you") : start(c);
             } else if (e.key === "c" || e.key === "C") {
                 e.preventDefault(); e.stopPropagation();
@@ -2843,7 +2853,7 @@
             // treating it as a one-shot because of it. `nav` is a snapshot
             // taken at pick time — a note about what was true then, not a
             // live reading, which is why it is described and not re-derived.
-            nav: cfg.nav || null,
+            nav: plain.nav(cfg.nav),   // clickers saved before the rule are cut on the way in
             navGuard: cfg.navGuard ?? false,
             navCancel: null,
             action: cfg.action ?? "click",       // "click" | "hold"
@@ -2909,6 +2919,8 @@
             intervalMs: src.intervalMs, jitterMs: src.jitterMs,
             stopAfterN: src.stopAfterN, stopAfterMin: src.stopAfterMin,
             autoStart: src.autoStart, action: src.action, holdMs: src.holdMs,
+            nav: src.nav ? JSON.parse(JSON.stringify(src.nav)) : null,
+            navGuard: src.navGuard,
             sensor: src.sensorBroken
                 ? (() => { try { return JSON.parse(JSON.stringify(src.sensorRaw)); } catch (_) { return src.sensorRaw; } })()
                 : (src.sensor ? JSON.parse(JSON.stringify(src.sensor)) : null)
@@ -3244,9 +3256,9 @@
         }
         const entries = [];
         for (const c of clickers.values())
-            entries.push({ slot: c._slot ?? Infinity, data: serializeClicker(c) });
+            entries.push({ slot: c._slot ?? Infinity, data: plain.record(serializeClicker(c)) });
         for (const s of skipped)
-            entries.push({ slot: s.slot, data: s.raw });
+            entries.push({ slot: s.slot, data: plain.record(s.raw) });   // kept, but not its query
         entries.sort((a, b) => a.slot - b.slot);
         const data = entries.map(e => e.data);
         const writtenSkipped = [...skipped];
@@ -3698,6 +3710,10 @@
             case "MT_JAR_RESTART":
                 restartPaused();
                 break;
+            case "MT_WAITING":
+                break;
+            default:
+                return;
         }
         sendResponse({
             waiting: pauseInForce(),

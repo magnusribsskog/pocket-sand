@@ -22,6 +22,7 @@
                     storage: { local: { get() { return Promise.resolve({}); }, set() { return Promise.resolve(); } },
                                onChanged: { addListener() {} } } };
 </script>
+<script src="../extension/autoclicker/plain-address.js"></script>
 <script src="../extension/autoclicker/content.js"></script>
 </head>
 <body>
@@ -68,6 +69,40 @@ assert("author id is still fingerprinted as a token", fp3.id === "save-draft", S
 const r3 = MT._refindScored(fp3);
 assert("author id still takes the fast path", r3.el === keep && r3.healed === false,
        `healed=${r3.healed}`);
+
+// 4. Open shadow root with generated IDs must resolve in the shadow root, not document.
+const shHost = document.createElement("div");
+shHost.id = "shadow-gen-host";
+document.body.appendChild(shHost);
+const sh = shHost.attachShadow({ mode: "open" });
+sh.innerHTML =
+  '<div id="ember7777"><button class="sh-txt">Shadow Save</button><button class="sh-ico"></button></div>' +
+  '<div class="sh-lbl-wrap"><button class="sh-lbl" aria-label="Send invoice">Continue</button></div>';
+const shTxt = sh.querySelector(".sh-txt");
+const shIco = sh.querySelector(".sh-ico");
+const shLbl = sh.querySelector(".sh-lbl");
+const fpShTxt = MT.fingerprint(shTxt);
+const rShTxt = MT._refindScored(fpShTxt);
+assert("shadow root with generated ancestor id: text button confirms without spurious heal",
+       rShTxt.el === shTxt && rShTxt.healed === false,
+       `found=${rShTxt.el === shTxt}, healed=${rShTxt.healed}`);
+const fpShIco = MT.fingerprint(shIco);
+const rShIco = MT._refindScored(fpShIco);
+assert("shadow root with generated ancestor id: tokenless icon button is still found",
+       rShIco.el === shIco && rShIco.healed === false,
+       `found=${rShIco.el === shIco}, healed=${rShIco.healed}`);
+// Pre-0.5.24 fingerprint inside shadow root lacking ariaLabel must report needsNameRepick
+// (and direct children of the shadow root need :nth-of-type so div:nth-of-type(2) doesn't collapse onto div #1).
+const fpShOld = MT.fingerprint(shLbl);
+delete fpShOld.ariaLabel;
+const cOld = MT.makeClicker({ mode: "element", fp: fpShOld, x: 20, y: 20, intervalMs: 1000, stopAfterMin: 0 });
+MT.start(cOld);
+const oldStatus = cOld.status;
+MT.stop(cOld, "cleanup");
+assert("shadow root old fingerprint lacking ariaLabel: start() refuses and reports aria-label repick",
+       cOld.el === null && /fresh pick to record its aria-label/i.test(oldStatus),
+       `el=${!!cOld.el}, status="${oldStatus}"`);
+MT.removeClicker(cOld);
 
 document.getElementById("result").textContent =
   (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + out.join("\n");

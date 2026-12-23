@@ -157,6 +157,58 @@ try {
   ok("removing the subframe from the DOM releases the tab mute",
     await waitFor(async () => (await tabMuted()) === false, 4000) === true, String(await tabMuted()));
 
+  // 3. The worker sleeps. Chrome stops it after half a minute without work; here it is stopped at once.
+  // The popup's page stands in for "something else wakes it".
+  const run = (ctx, expression) => P.send("Runtime.evaluate", { contextId: ctx && ctx.id, expression, returnByValue: true, awaitPromise: true })
+    .then(r => { if (r.result.exceptionDetails) throw new Error(expression.slice(0, 80) + JSON.stringify(r.result.exceptionDetails)); return r.result.result.value; });
+  const click = (ctx, sel) => run(ctx, `(() => { const el = document.querySelector("${sel}"), M = window.__MT;
+    window.__testClicker = M.makeClicker({ mode: "element", fp: M.fingerprint(el), x: 50, y: 20, intervalMs: 100, stopAfterMin: 0 }); M.start(window.__testClicker); return 1; })()`);
+  const worker = async () => (await J("/json/list")).find(t => t.type === "service_worker" && t.url.includes(extId));
+  const wake = () => ext(`chrome.runtime.sendMessage({ type: "test-wake" }).catch(() => {}).then(() => 1)`);
+  const putToSleep = async () => { const w = await worker(); if (!w) throw new Error("no worker to stop"); await fetch(`http://127.0.0.1:${PORT}/json/close/${w.id}`); };
+  const newFrame = async () => {
+    P.events.length = 0;
+    await run(null, `(() => { document.getElementById("f")?.remove(); const f = document.createElement("iframe"); f.id = "f"; f.src = "/frame"; document.body.append(f); return 1; })()`);
+    const c = await waitFor(findSubIso, 8000); if (!c) throw new Error("the new frame's isolated world never came"); return c;
+  };
+  // A frame that can no longer say anything: neither its goodbye nor a new lifeline gets out.
+  const silence = (ctx) => run(ctx, `chrome.runtime.connect = () => { throw new Error("silenced"); }; chrome.runtime.sendMessage = () => Promise.resolve(); 1`);
+  const holds = () => ext(`chrome.storage.session.get(null).then(all => Object.entries(all).filter(([k]) => k.startsWith("mute:")).flatMap(([, v]) => v).length)`);
+
+  subCtx = await newFrame(); await click(subCtx, "#subbtn");
+  await waitFor(async () => (await tabMuted()) === true, 4000);
+  await putToSleep(); await sleep(1500);
+  ok("the worker sleeps and wakes, the frame clicks on: still muted", (await tabMuted()) === true && (await holds()) === 1, `${await tabMuted()} ${await holds()}`);
+
+  await ext(`(async () => { const all = await chrome.storage.session.get(null); await chrome.storage.session.remove(Object.keys(all).filter(k => k.startsWith("mute:")));
+    for (const t of await chrome.tabs.query({ muted: true })) await chrome.tabs.update(t.id, { muted: false }); return 1; })()`);
+  ok("(set up: the hold is lost)", (await tabMuted()) === false && (await holds()) === 0, `${await tabMuted()} ${await holds()}`);
+  await putToSleep();
+  ok("a frame that is still clicking says so again when it reconnects",
+    await waitFor(async () => (await tabMuted()) === true, 4000) === true, `${await tabMuted()} ${await holds()}`);
+
+  await silence(subCtx); await putToSleep();
+  await run(null, `document.getElementById("f").remove(); 1`); await wake();
+  ok("a frame removed while the worker sleeps, no other holder: released when it wakes",
+    await waitFor(async () => (await tabMuted()) === false, 4000) === true, `${await tabMuted()} ${await holds()}`);
+
+  subCtx = await newFrame(); await click(subCtx, "#subbtn");
+  P.events.length = 0; await P.send("Runtime.disable"); await P.send("Runtime.enable");
+  const topCtx = await waitFor(async () => {
+    for (const c of P.events.filter(e => e.method === "Runtime.executionContextCreated").map(e => e.params.context).filter(c => c.auxData && c.auxData.type === "isolated"))
+      if (await run(c, "!!window.__MT && !!document.querySelector('h1')").catch(() => false)) return c;
+  }, 8000);
+  if (!topCtx) throw new Error("the page's own isolated world never came");
+  await click(topCtx, "h1");
+  ok("(set up: the page and the frame both hold the mute)", await waitFor(async () => (await holds()) === 2, 4000) === true, String(await holds()));
+  await silence(subCtx); await putToSleep();
+  await run(null, `document.getElementById("f").remove(); 1`); await wake();
+  ok("a frame removed while the worker sleeps, the page still clicking: only the frame's hold goes",
+    await waitFor(async () => (await holds()) === 1, 4000) === true && (await tabMuted()) === true, `${await tabMuted()} ${await holds()}`);
+  await run(topCtx, "window.__MT.stop(window.__testClicker); 1");
+  ok("and when the page stops too, the tab is released",
+    await waitFor(async () => (await tabMuted()) === false, 4000) === true, `${await tabMuted()} ${await holds()}`);
+
   await ext(`chrome.storage.local.set({ "mtcfg:sound": "on" })`);
   P.close();
   X.close();
