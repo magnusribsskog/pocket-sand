@@ -159,8 +159,8 @@ try {
 
   // 3. The worker sleeps. Chrome stops it after half a minute without work; here it is stopped at once.
   // The popup's page stands in for "something else wakes it".
-  const run = (ctx, expression) => P.send("Runtime.evaluate", { contextId: ctx && ctx.id, expression, returnByValue: true, awaitPromise: true })
-    .then(r => { if (r.result.exceptionDetails) throw new Error(expression.slice(0, 80) + JSON.stringify(r.result.exceptionDetails)); return r.result.result.value; });
+  const run = (ctx, expression) => P.send("Runtime.evaluate", { contextId: ctx ? ctx.id : undefined, expression, returnByValue: true, awaitPromise: true })
+    .then(r => { if (!r.result || r.result.exceptionDetails) throw new Error(expression.slice(0, 80) + JSON.stringify(r)); return r.result.result.value; });
   const click = (ctx, sel) => run(ctx, `(() => { const el = document.querySelector("${sel}"), M = window.__MT;
     window.__testClicker = M.makeClicker({ mode: "element", fp: M.fingerprint(el), x: 50, y: 20, intervalMs: 100, stopAfterMin: 0 }); M.start(window.__testClicker); return 1; })()`);
   const worker = async () => (await J("/json/list")).find(t => t.type === "service_worker" && t.url.includes(extId));
