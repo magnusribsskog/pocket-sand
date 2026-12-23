@@ -7,10 +7,11 @@
 // identical to its source (test/grammar-loadtest.mjs checks). This file decides WHAT may be read:
 //   - The unit is the paragraph, not the text node. Fixed piece by piece, the text after a link
 //     looks like the start of a sentence, and gets a capital it should not have.
-//   - Links, code, buttons, labels and anything editable are read as context and never changed.
+//   - Links, code, buttons and anything editable are read as context and never changed. So are labels and
+//     anything marked role=button, up to MAX_LABEL characters: a whole review wrapped in one is still a text.
 //     That holds across open shadow roots and slots too: a link is a link wherever its words are kept.
 //   - Chrome's own language detector is asked first. A paragraph it is sure is not English is left alone.
-//     When it can't tell, the page's own lang decides, and a page that says nothing is taken for English.
+//     When it can't tell, the page as a whole decides, then the page's own lang, and English comes last.
 //   - Switching the site off puts back the page's own words, wherever the page has not changed them since.
 //   - If Purple Tuxedo is already fixing this page, this one stays out of the way.
 (() => {
