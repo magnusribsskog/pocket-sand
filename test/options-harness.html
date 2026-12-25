@@ -65,6 +65,57 @@ const press = async b => { b.click(); await rest(); };
   assert("and what was imported goes out clean", !secrets(el("io").value));
   await send({ "mt:https://": [old(1)] });
   assert("a bundle with no page in it is refused", /Nothing in that bundle/.test(el("msg").textContent), el("msg").textContent);
+
+  // Non-numeric or out-of-range settings must be refused, never quietly replaced,
+  // and the person must be told which field was rejected.
+  const clearStore = () => { for (const k of Object.keys(store)) delete store[k]; };
+  clearStore();
+  await send({ [PAGE]: [old(1, { intervalMs: "50ms", stopAfterMin: "10m" })] });
+  assert("non-numeric intervalMs and stopAfterMin are refused and both fields are named",
+    el("msg").classList.contains("bad") && /Import refused/.test(el("msg").textContent) &&
+    /\bintervalMs\b/.test(el("msg").textContent) && /\bstopAfterMin\b/.test(el("msg").textContent) &&
+    Object.keys(store).length === 0,
+    `msg=${el("msg").textContent} store=${JSON.stringify(store)}`);
+
+  clearStore();
+  await send({ [PAGE]: [old(1, { intervalMs: "500" })] });
+  assert("a numeric string for intervalMs is refused (not coerced)",
+    el("msg").classList.contains("bad") && /\bintervalMs\b/.test(el("msg").textContent) &&
+    Object.keys(store).length === 0, el("msg").textContent);
+
+  clearStore();
+  await send({ [PAGE]: [old(1, { intervalMs: 10 })] });
+  assert("intervalMs below the 30 ms floor is refused and names intervalMs",
+    el("msg").classList.contains("bad") && /\bintervalMs\b/.test(el("msg").textContent) &&
+    /30/.test(el("msg").textContent) && Object.keys(store).length === 0, el("msg").textContent);
+
+  for (const [field, badVal] of [["stopAfterMin", -5], ["jitterMs", "5ms"], ["stopAfterN", "ten"], ["holdMs", null], ["x", "80px"]]) {
+    clearStore();
+    await send({ [PAGE]: [old(1, { [field]: badVal })] });
+    assert(`bad ${field} (${JSON.stringify(badVal)}) is refused and names ${field}`,
+      el("msg").classList.contains("bad") && new RegExp(`\\b${field}\\b`).test(el("msg").textContent) &&
+      Object.keys(store).length === 0, el("msg").textContent);
+  }
+
+  clearStore();
+  await send({ [PAGE]: [{ id: 1, mode: "point", intervalMs: 100 }] });
+  assert("point clicker missing x/y is refused and names x and y",
+    el("msg").classList.contains("bad") && /\bx\b/.test(el("msg").textContent) &&
+    /\by\b/.test(el("msg").textContent) && Object.keys(store).length === 0, el("msg").textContent);
+
+  // Atomic refusal: a bad field on a second page refuses the whole bundle.
+  clearStore();
+  const PAGE2 = "mt:https://site.test/other";
+  await send({ [PAGE]: [old(1)], [PAGE2]: [old(2, { stopAfterMin: "off" })] });
+  assert("multi-page bundle with one bad field writes nothing at all",
+    el("msg").classList.contains("bad") && /\bstopAfterMin\b/.test(el("msg").textContent) &&
+    Object.keys(store).length === 0, `msg=${el("msg").textContent} keys=${Object.keys(store)}`);
+
+  clearStore();
+  await send({ [PAGE]: [old(1, { intervalMs: 30, jitterMs: 0, stopAfterMin: 0.5, stopAfterN: 0, holdMs: 0, trust: null, ringFull: null })] });
+  assert("valid numeric settings at the 30 ms floor still import cleanly",
+    !el("msg").classList.contains("bad") && store[PAGE] && store[PAGE].length === 1 &&
+    store[PAGE][0].intervalMs === 30 && store[PAGE][0].stopAfterMin === 0.5, el("msg").textContent);
 })().catch(e => assert("the harness itself", false, e.stack)).finally(() => {
   el("result").textContent = (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + out.join("\n");
 });

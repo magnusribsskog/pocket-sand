@@ -1875,6 +1875,10 @@
         return s.pass;
     }
     function timeUp(c) {
+        if (typeof c.stopAfterMin !== "number" || !Number.isFinite(c.stopAfterMin) || c.stopAfterMin < 0) {
+            stop(c, "stopAfterMin is not a valid number", true);
+            return true;
+        }
         if (!(c.stopAfterMin > 0 && Date.now() - c.startedAt >= c.stopAfterMin * 60000)) return false;
         stop(c, `time limit reached (${c.stopAfterMin}m)`);
         return true;
@@ -1882,6 +1886,10 @@
     // Shows where it stands, and goes on one interval from now.
     function next(c, go) {
         updateIcon(c); refreshPanel(c);        // live count + sensor reading
+        if (typeof c.intervalMs !== "number" || !Number.isFinite(c.intervalMs) || c.intervalMs < MIN_INTERVAL_MS)
+            return stop(c, "intervalMs is not a valid number", true);
+        if (typeof c.jitterMs !== "number" || !Number.isFinite(c.jitterMs) || c.jitterMs < 0)
+            return stop(c, "jitterMs is not a valid number", true);
         const jitter = c.jitterMs > 0 ? (Math.random() * 2 - 1) * c.jitterMs : 0;
         later(c, Math.max(MIN_INTERVAL_MS, c.intervalMs + jitter), () => go(c));
     }
@@ -1890,6 +1898,8 @@
         if (!c.running) return;
         if (!stillHere()) return;
         holdLife();
+        if (typeof c.stopAfterN !== "number" || !Number.isFinite(c.stopAfterN) || c.stopAfterN < 0)
+            return stop(c, "stopAfterN is not a valid number", true);
         if (c.stopAfterN > 0 && c.count >= c.stopAfterN)
             return stop(c, `click limit reached (${c.stopAfterN})`);
         // The valve outranks the gate: a clicker waiting on a sensor
@@ -2083,6 +2093,13 @@
         // seen the reason and overridden it, so the mark is spent. It will be
         // set again on the next unload if the loop is real.
         if (c.trapped) { c.trapped = false; save(); }
+        const bad = plain.badNumbers(c);
+        if (bad.length) {
+            c.sad = true;
+            c.status = `${bad[0].field} ${bad[0].why}`;
+            updateIcon(c); refreshPanel(c);
+            return;
+        }
         c.exhausted = null;
         if (c.action === "hold") return press(c, statusMsg);
         // A click that takes the page away is not a rate — it is an event.
@@ -2806,6 +2823,9 @@
     function makeClicker(cfg, { persist = true, slot = Infinity } = {}) {
         if (!cfg || typeof cfg !== "object")
             throw new TypeError("invalid clicker record");
+        const bad = plain.badNumbers(cfg);
+        if (bad.length)
+            throw new TypeError("invalid " + bad.map(b => `${b.field} (${b.why})`).join(", "));
         const id = allocateId(cfg.id);
         const sensorSupplied = cfg.sensor != null;
         const sensorValid = sensorSupplied && validSensorSpec(cfg.sensor);

@@ -207,32 +207,62 @@ $("im").addEventListener("click", async () => {
     if (data.formatVersion !== FORMAT)
         return say(`That bundle is format v${data.formatVersion}; this build reads v${FORMAT}.`, true);
 
+    function showValue(v) {
+        if (v === undefined) return "missing";
+        try {
+            const s = JSON.stringify(v);
+            if (s !== undefined) return s.length > 40 ? s.slice(0, 37) + "…" : s;
+        } catch (_) {}
+        return String(v).slice(0, 40);
+    }
+
     const existing = await allPages();
-    let added = 0, pageCount = 0;
+    const pending = new Map();
+    const problems = [];
     for (const [from, list] of Object.entries(data.pages)) {
         const key = PocketSandPlain.pageKey(from);
         if (!key || !Array.isArray(list)) continue;
-        const cur = existing[key] ? existing[key].slice() : [];
+        const url = key.slice(PAGE_PFX.length);
+        const cur = pending.has(key) ? pending.get(key)
+            : (existing[key] ? existing[key].slice() : []);
         // Ids are page-local, so an import into a page that already has
         // clickers must not collide with them — reissue above the high-water
         // mark rather than overwriting somebody's working clicker.
         let next = cur.reduce((m, c) => Math.max(m, c.id || 0), 0) + 1;
+        let idx = 0;
         for (const raw of list) {
-            if (!raw || typeof raw !== "object") continue;
+            idx++;
+            if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+            const bad = PocketSandPlain.badNumbers(raw);
+            if (bad.length) {
+                const who = typeof raw.id === "number" && Number.isFinite(raw.id)
+                    ? `#${raw.id}` : `entry ${idx}`;
+                for (const b of bad)
+                    problems.push(`${b.field} on clicker ${who} (${url}) ${b.why} (got ${showValue(b.value)})`);
+                continue;
+            }
             cur.push(Object.assign(PocketSandPlain.record(raw), {
                 id: next++,
                 autoStart: false,   // armed-not-running, always
                 trapped: false,     // the sender's trap history is not ours
                 imported: true      // spends itself on the first start
             }));
-            added++;
         }
+        if (cur.length > (existing[key] ? existing[key].length : 0))
+            pending.set(key, cur);
+    }
+    if (problems.length) {
+        const shown = problems.slice(0, 4).join("; ");
+        const more = problems.length > 4 ? `; and ${problems.length - 4} more` : "";
+        return say(`Import refused — ${shown}${more}.`, true);
+    }
+    let added = 0;
+    for (const [key, cur] of pending) {
+        added += cur.length - (existing[key] ? existing[key].length : 0);
         await writePage(key, cur);
-        existing[key] = cur;      // two addresses in a bundle can be the same page
-        pageCount++;
     }
     if (!added) return say("Nothing in that bundle could be imported.", true);
-    say(`Imported ${added} clicker(s) across ${pageCount} page(s), stopped and `
+    say(`Imported ${added} clicker(s) across ${pending.size} page(s), stopped and `
         + `unconfirmed. Open each page and start them by hand.`);
     draw();
 });
