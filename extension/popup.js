@@ -158,10 +158,11 @@ const PAGE_PFX = "mt:";
             const del = document.createElement("button");
             del.textContent = "forget";
             del.addEventListener("click", async () => {
-                await chrome.storage.local.remove(k);
+                const res = await chrome.runtime.sendMessage({
+                    type: "MT_MUTATE", key: k, ops: [{ op: "removePage" }]
+                }).catch(() => null);
+                if (!res) await chrome.storage.local.remove(k);
                 drawPages();
-                // If we just cleared the page we are standing on, its live
-                // clickers are still in the DOM — say nothing false about it.
                 render(await frames("state"));
             });
 
@@ -340,6 +341,9 @@ const PAGE_PFX = "mt:";
     drawPierce();
     drawArm();
     drawPages();
+    chrome.storage.onChanged?.addListener((ch, area) => {
+        if (area === "local" && Object.keys(ch).some(k => k.startsWith(PAGE_PFX))) drawPages();
+    });
 
     const live = setInterval(async () => {
         const s = await frames("state");

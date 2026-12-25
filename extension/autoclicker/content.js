@@ -381,12 +381,15 @@
         if (e.detail > 1) return;
         if (!skipped.some(s => s.stored) || storeState !== "ready") return;
         // Only what is known to be in storage: an unsaved one exists nowhere else.
+        const drop = skipped.filter(s => s.stored);
+        queueRemoveRaw(drop);
         skipped = skipped.filter(s => !s.stored);
         syncNotice();
         save();
     });
     storeNote.querySelector(".sn-reset").addEventListener("click", () => {
         if (storeState !== "corrupt") return;
+        pendingOps.push({ op: "removePage", onlyIfCorrupt: true });
         storeState = "ready";
         storeErr = null;
         editGen++;
@@ -1954,7 +1957,7 @@
             if (doClick(c)) {
                 c.waited = false;
                 if (!c.status) c.status = waited ? "running" : said;
-                c.count++; c.misses = 0; c.awaitingPage = false;
+                recordClick(c); c.misses = 0; c.awaitingPage = false;
                 c.lastClickAt = Date.now();   // the trap detector's evidence
                 reportBadge();
             } else if (c.exhausted) {
@@ -2038,9 +2041,8 @@
     // everything starts over. So a wait can be long, but no click ever rests
     // on an old reading or an unsettled page, and there is still only one.
     function startNavOnce(c, statusMsg) {
-        if (c.count) { editGen++; unsaved = true; }
-        c.lifetime = (c.lifetime || 0) + (c.count || 0);
-        c.running = true; c.count = 0; c.misses = 0; c.startedAt = Date.now();
+        retireRunCount(c);
+        c.running = true; c.misses = 0; c.startedAt = Date.now();
         c.sad = false; c.gated = false; c.exhausted = null;
         c._sensorLast = undefined;
         // "changes" stays true for as long as the reading differs from the
@@ -2085,8 +2087,10 @@
                         return yes;
                     };
                     if (doClick(c, c.sensor ? still : null)) {
-                        c.count++; c.lastClickAt = Date.now(); reportBadge();
-                        return stop(c, "navigation click fired once");
+                        recordClick(c); c.lastClickAt = Date.now(); reportBadge();
+                        stop(c, "navigation click fired once");
+                        c.navFired = true;
+                        return;
                     }
                     if (turned) return stop(c, "the watch turned false during the press — not clicked", true);
                     // Not a miss to retry: this click was always going to be the
@@ -2127,7 +2131,7 @@
         // Starting by hand is the undo for a refused auto-start: the user has
         // seen the reason and overridden it, so the mark is spent. It will be
         // set again on the next unload if the loop is real.
-        if (c.trapped) { c.trapped = false; save(); }
+        if (c.trapped) { c.trapped = false; c.trapSeq = (c.trapSeq || 0) + 1; save(); }
         const bad = plain.badNumbers(c);
         if (bad.length) {
             c.sad = true;
@@ -2135,15 +2139,15 @@
             updateIcon(c); refreshPanel(c);
             return;
         }
+        c.navFired = false;
         c.exhausted = null;
         if (c.action === "hold") return press(c, statusMsg);
         // A click that takes the page away is not a rate — it is an event.
         if (c.navGuard) return startNavOnce(c, statusMsg);
         // The per-run counter is retired into the lifetime tally before it
         // is zeroed, so the badge never falls backwards on a resume (F3).
-        if (c.count) { editGen++; unsaved = true; }
-        c.lifetime = (c.lifetime || 0) + (c.count || 0);
-        c.running = true; c.count = 0; c.misses = 0; c.startedAt = Date.now();
+        retireRunCount(c);
+        c.running = true; c.misses = 0; c.startedAt = Date.now();
         c.status = statusMsg || "running";
         c.sad = false;
         c.gated = c.waited = false;
@@ -2196,7 +2200,9 @@
     function stop(c, reason, sad = false) {
         c.awaitingPage = false;      // load patience belongs to one auto-start
         c.running = false;
+        c.navFired = false;
         c.paused = null; c.go = null; c.unstarted = false;
+        if (hasChrome && mtnDirty) flushMtn();
         clearTimeout(c.timer);
         // A pending auto-start is a form of running, for every purpose that
         // matters here: STOP ALL, the panic hotkey and REMOVE must all cancel
@@ -2389,8 +2395,10 @@
     function sayMute() {
         try { chrome.runtime.sendMessage({ type: "MT_MUTE", on: muteSent }).catch(() => {}); } catch (_) {}
     }
-    document.addEventListener("visibilitychange", syncMute);
-    window.addEventListener("pageshow", syncMute);
+    document.addEventListener("visibilitychange", () => {
+        syncMute();
+        if (document.visibilityState === "hidden" && hasChrome && mtnDirty) flushMtn();
+    });
     // Guarded: a setting that cannot be read must never keep the clicker
     // itself from loading (narrower chrome.* stubs found that at once).
     if (hasChrome) try {
@@ -2398,7 +2406,8 @@
             .then(g => { soundOff = !!g && g[SOUND_KEY] === "off"; syncMute(); })
             .catch(() => {});
         if (chrome.storage.onChanged) chrome.storage.onChanged.addListener((ch, area) => {
-            if (area === "local" && ch[SOUND_KEY]) { soundOff = ch[SOUND_KEY].newValue === "off"; syncMute(); }
+            if (syncHeld) { heldChanges.push([ch, area]); return; }
+            handleStorageChanged(ch, area);
         });
     } catch (_) { /* sound follows the default: on */ }
 
@@ -2867,7 +2876,15 @@
         const sensorBroken = sensorSupplied && !sensorValid;
         const c = {
             id,
+            uid: (typeof cfg.uid === "string" && cfg.uid) ? cfg.uid : (persist ? plain.newUid() : null),
             _slot: slot,
+            _baseLife: cfg.lifetime || 0,
+            _docClicks: 0,
+            _snap: null,
+            _rawSnap: null,
+            _persisted: !persist,
+            _sentSigs: null,
+            trapSeq: (typeof cfg.trapSeq === "number" && Number.isFinite(cfg.trapSeq) && cfg.trapSeq > 0) ? cfg.trapSeq : 0,
             mode: cfg.mode,                      // "point" | "element"
             x: cfg.x, y: cfg.y,                  // page coords (icon anchor)
             // Where the icon sits relative to what carries it, so it moves
@@ -2940,6 +2957,7 @@
             widget: null, iconEl: null
         };
         c.color = PALETTE[(c.id - 1) % PALETTE.length];   // stable across reloads
+        const preSnap = persist ? null : plain.configOf(serializeClicker(c));
         try {
             clickers.set(c.id, c);
             buildWidget(c);
@@ -2950,17 +2968,43 @@
             if (clickers.get(c.id) === c) clickers.delete(c.id);
             throw err;
         }
-        if (persist) save();
-        else if (hasChrome && stillHere()) holdLife();
+        if (persist) {
+            save();
+            if (hasChrome && storeState === "ready") queueMicrotask(() => { if (saveTimer && storeState === "ready") saveNow(); });
+        } else {
+            c._snap = preSnap;
+            c._rawSnap = plain.canonJson(plain.configOf(cfg));
+            syncLifetime(c);
+            if (hasChrome && stillHere()) holdLife();
+        }
+        if (hasChrome && stillHere()) ensureSessionId();
         return c;
     }
 
-    function removeClicker(c) {
+    function rekeyClicker(c, newId) {
+        if (clickers.get(c.id) === c) clickers.delete(c.id);
+        c.id = newId;
+        c.color = PALETTE[(c.id - 1) % PALETTE.length];
+        clickers.set(c.id, c);
+        rebuildWidget(c);
+        if (c.sensorBadge) { c.sensorBadge.remove(); c.sensorBadge = null; }
+        syncSensorBadge(c);
+    }
+
+    function detachClicker(c) {
         stop(c, "removed");
+        if (panelFor === c) { panel.style.display = "none"; panelFor = null; drafts.clear(); }
         if (c.widget) c.widget.remove();
         if (c.sensorBadge) c.sensorBadge.remove();
         clickers.delete(c.id);
-        save();
+    }
+
+    function removeClicker(c) {
+        const cid = plain.clickerKey(c), persisted = c._persisted;
+        detachClicker(c);
+        if (cid) { docClicks.delete(cid); docTraps.delete(cid); }
+        if (persisted && cid) pendingOps.push({ op: "remove", cids: [cid] });
+        if (hasChrome && storeState === "ready") saveNow(); else save();
         reportBadge();
     }
 
@@ -3005,13 +3049,21 @@
     }
 
     function removeAll() {
-        for (const c of [...clickers.values()]) removeClicker(c);
+        const cids = [];
+        for (const c of [...clickers.values()]) {
+            const cid = plain.clickerKey(c);
+            if (c._persisted && cid) cids.push(cid);
+            detachClicker(c);
+            if (cid) { docClicks.delete(cid); docTraps.delete(cid); }
+        }
+        if (cids.length) pendingOps.push({ op: "remove", cids });
         if (skipped.length) {
+            queueRemoveRaw(skipped.filter(s => s.stored));
             skipped = [];
-            syncNotice();
-            save();
         }
         panel.style.display = "none"; panelFor = null;
+        syncNotice(); reportBadge();
+        if (hasChrome && storeState === "ready") saveNow(); else save();
     }
 
     // ── Pick mode ───────────────────────────────────────────────────────────
@@ -3210,6 +3262,15 @@
     // Write safety per route: never overwrite storage until a read for the
     // active storeKey has succeeded and reconciled with any local clickers,
     // and always preserve raw records that failed during restore().
+    const CLICK_FLUSH_MS = 30000;
+    const FOLDED_KEY = "mtw:folded", DELETED_KEY = "mtw:deleted";
+    let docId = plain.newUid();
+    const docClicks = new Map(), docTraps = new Map(), otherMtn = new Map(), mtnTouched = new Set();
+    const inflightClosedMtn = new Map(), failedClosedMtn = new Map(), pendingOps = [];
+    let mtnWritten = false, mtnDirty = false, mtnErr = null, mtnTimer = null, lastMtnFlushAt = 0;
+    let sessionId = null, sessionReq = null, mtnWaitingSession = false;
+    let mtnInFlight = Promise.resolve();
+    let syncHeld = false, heldChanges = [];
     let saveTimer = null;
     let storeState = hasChrome ? "pending" : "ready";   // "pending" | "ready" | "failed" | "corrupt"
     let restoreSeq = 0, editGen = 0, restoreSlots = 0;
@@ -3219,13 +3280,157 @@
     let skipped = [];
     let writeAttemptSeq = 0;
     const latestAttemptByRoute = new Map(); // routeKey → latest write attemptId
-    // routeKey → { kind: "unmerged", clickers } | { kind: "snapshot", live, skipped, attemptId, err }
-    const pendingByRoute = new Map();
+    const pendingByRoute = new Map();       // routeKey → { clickers } (unmerged edits created while not ready)
+
+    const currentMtnKey = () => plain.mtnKey(storeKey, docId);
+    function queueRemoveRaw(list) {
+        const cids = [], rawSigs = [];
+        for (const s of list) {
+            const cid = plain.clickerKey(s.raw);
+            if (cid) cids.push(cid); else rawSigs.push(plain.canonJson(plain.record(s.raw)));
+        }
+        if (cids.length || rawSigs.length) pendingOps.push({ op: "remove", cids, rawSigs });
+    }
+    function syncLifetime(c) {
+        const cid = plain.clickerKey(c), mine = cid ? (docClicks.get(cid) || 0) : 0;
+        let other = 0;
+        if (cid) for (const v of otherMtn.values()) {
+            const n = v?.c?.[cid];
+            if (typeof n === "number" && Number.isFinite(n) && n > 0) other += n;
+        }
+        c._docClicks = mine;
+        c.lifetime = (c._baseLife || 0) + other + Math.max(0, mine - (c.count || 0));
+    }
+    function isTrappedInMtn(c) {
+        const cid = plain.clickerKey(c), seq = c.trapSeq || 0;
+        if (!cid) return false;
+        for (const v of otherMtn.values())
+            if (v?.t && Object.prototype.hasOwnProperty.call(v.t, cid) && v.t[cid] === seq) return true;
+        return false;
+    }
+    function recordClick(c) {
+        c.count++; c._runClicks = (c._runClicks || 0) + 1;
+        const cid = plain.clickerKey(c);
+        if (cid) { const n = (docClicks.get(cid) || 0) + 1; docClicks.set(cid, n); c._docClicks = n; }
+        if (hasChrome) scheduleMtnFlush();
+    }
+    function retireRunCount(c) {
+        const extra = (c.count || 0) - (c._runClicks || 0);
+        if (extra > 0) {
+            const cid = plain.clickerKey(c);
+            if (cid) docClicks.set(cid, (docClicks.get(cid) || 0) + extra);
+            if (hasChrome) scheduleMtnFlush();
+        }
+        c.count = 0; c._runClicks = 0; syncLifetime(c);
+    }
+    function rotateDocId() {
+        docId = plain.newUid();
+        docClicks.clear(); docTraps.clear();
+        mtnWritten = mtnDirty = mtnWaitingSession = false; lastMtnFlushAt = 0;
+        for (const c of clickers.values()) { c.count = 0; c._runClicks = 0; c._docClicks = 0; }
+    }
+    function sealRoute() {
+        clearTimeout(saveTimer); saveTimer = null;
+        clearTimeout(mtnTimer); mtnTimer = null;
+        const { ops, sentPending, touchedSkipped } = collectDirtyOps(true);
+        if (docClicks.size || docTraps.size || ops.length || mtnWritten) {
+            flushMtn({ closed: true, ops, sentPending, touchedSkipped });
+            rotateDocId();
+        }
+    }
+    function scheduleMtnFlush() {
+        if (!hasChrome || !stillHere()) return;
+        mtnDirty = true;
+        if (storeState !== "ready") return;
+        const elapsed = Date.now() - lastMtnFlushAt;
+        if (elapsed >= CLICK_FLUSH_MS) { clearTimeout(mtnTimer); mtnTimer = null; flushMtn(); }
+        else if (!mtnTimer) mtnTimer = setTimeout(() => { mtnTimer = null; if (mtnDirty) flushMtn(); }, CLICK_FLUSH_MS - elapsed);
+    }
+    function ensureSessionId() {
+        if (sessionId) return Promise.resolve(sessionId);
+        if (!hasChrome || !stillHere()) return Promise.resolve(null);
+        if (!sessionReq) {
+            sessionReq = Promise.resolve(chrome.runtime.sendMessage({ type: "MT_SESSION" }))
+                .then(r => (r && typeof r.sid === "string" && r.sid) ? (sessionId = r.sid) : null, () => null)
+                .finally(() => { sessionReq = null; });
+        }
+        return sessionReq;
+    }
+    function buildMtnPayload({ closed = false, ops = null } = {}) {
+        const clicks = {}, traps = {};
+        for (const [cid, n] of docClicks) if (n > 0) clicks[cid] = n;
+        for (const [cid, seq] of docTraps) traps[cid] = seq;
+        const hasC = Object.keys(clicks).length > 0, hasT = Object.keys(traps).length > 0, hasO = !!(ops && ops.length);
+        if (!hasC && !hasT && !hasO && !(closed && mtnWritten)) return null;
+        const payload = {};
+        if (hasC) payload.c = clicks;
+        if (hasT) payload.t = traps;
+        if (hasO) payload.ops = ops;
+        if (closed) payload.closed = true;
+        if (sessionId) payload.sid = sessionId;
+        return payload;
+    }
+    function flushMtn({ closed = false, ops = null, sentPending = null, touchedSkipped = null } = {}) {
+        if (!hasChrome || !stillHere() || storeState !== "ready") return Promise.resolve();
+        clearTimeout(mtnTimer); mtnTimer = null;
+        const initial = buildMtnPayload({ closed, ops });
+        if (!initial) return mtnInFlight;
+        if (!closed && !initial.ops && !mtnDirty && !mtnErr) return mtnInFlight;
+        const mk = currentMtnKey();
+        const commit = (payload) => {
+            if (closed) inflightClosedMtn.set(mk, payload);
+            else if (mk === currentMtnKey()) mtnWritten = true;
+            const ok = () => {
+                inflightClosedMtn.delete(mk);
+                if (!closed && mk === currentMtnKey()) mtnWritten = true;
+                if (sentPending) for (const op of sentPending) { const i = pendingOps.indexOf(op); if (i !== -1) pendingOps.splice(i, 1); }
+                if (touchedSkipped) for (const s of touchedSkipped) s.stored = true;
+                failedClosedMtn.delete(mk);
+                if (mtnErr && !failedClosedMtn.size && !mtnDirty) { mtnErr = null; syncNotice(); }
+            };
+            const fail = (err) => {
+                inflightClosedMtn.delete(mk);
+                if (closed) failedClosedMtn.set(mk, payload); else mtnDirty = true;
+                mtnErr = (err && err.message) || "storage write failed"; noticeHidden = false; syncNotice();
+            };
+            try {
+                return Promise.resolve(chrome.storage.local.set({ [mk]: payload })).then(ok, fail);
+            } catch (err) { fail(err); return Promise.resolve(); }
+        };
+        lastMtnFlushAt = Date.now(); mtnDirty = false;
+        if (closed || sessionId) {
+            mtnInFlight = commit(initial);
+            return mtnInFlight;
+        }
+        if (mtnWaitingSession) return mtnInFlight;
+        mtnWaitingSession = true;
+        const p = ensureSessionId().then((sid) => {
+            mtnWaitingSession = false;
+            if (mk !== currentMtnKey() || !stillHere() || storeState !== "ready") return;
+            if (!sid) {
+                mtnDirty = true; mtnErr = "could not reach Pocket Sand worker"; noticeHidden = false; syncNotice();
+                return;
+            }
+            const latest = buildMtnPayload({ closed: false, ops });
+            if (!latest) return;
+            clearTimeout(mtnTimer); mtnTimer = null; lastMtnFlushAt = Date.now(); mtnDirty = false;
+            return commit(latest);
+        });
+        mtnInFlight = p;
+        return p;
+    }
+    function retryFailedMtn() {
+        return Promise.all([...failedClosedMtn].map(([mk, payload]) =>
+            Promise.resolve(chrome.storage.local.set({ [mk]: payload })).then(() => {
+                failedClosedMtn.delete(mk);
+                if (!failedClosedMtn.size && !mtnDirty) { mtnErr = null; syncNotice(); }
+            }, (err) => { mtnErr = (err && err.message) || "storage write failed"; noticeHidden = false; syncNotice(); })));
+    }
 
     function syncNotice() {
         const showFailed = storeState === "failed";
         const showCorrupt = storeState === "corrupt";
-        const showSaveErr = !!(unsaved && saveErr);
+        const showSaveErr = !!((unsaved && saveErr) || mtnErr);
         const showSkipped = skipped.length > 0;
         if (!showFailed && !showCorrupt && !showSaveErr && !showSkipped) {
             storeNote.style.display = "none";
@@ -3272,10 +3477,11 @@
     }
 
     function serializeClicker(c) {
-        return {
+        const out = {
             id: c.id, mode: c.mode, x: c.x, y: c.y, fp: c.fp,
             rel: c.rel, pin: c.pin, placed: c.placed, preferSpot: c.preferSpot,
-            fp0: c.fp0, heals: c.heals, lifetime: (c.lifetime || 0) + (c.count || 0),
+            fp0: c.fp0, heals: c.heals,
+            lifetime: c._baseLife || 0,
             trust: c.trust, ringFull: c.ringFull,
             intervalMs: c.intervalMs, jitterMs: c.jitterMs,
             stopAfterN: c.stopAfterN, stopAfterMin: c.stopAfterMin,
@@ -3284,60 +3490,57 @@
             nav: c.nav, navGuard: c.navGuard,
             sensor: c.sensorBroken ? c.sensorRaw : c.sensor
         };
+        if (c.uid) out.uid = c.uid;
+        if (c.trapSeq > 0) out.trapSeq = c.trapSeq;
+        return out;
     }
 
-    function snapshotCurrentRoute(attemptId, err) {
-        return {
-            kind: "snapshot",
-            live: [...clickers.values()].map(c => ({
-                slot: c._slot ?? Infinity,
-                cfg: serializeClicker(c)
-            })),
-            skipped: skipped.map(s => ({ ...s })),
-            attemptId,
-            err: err || null
-        };
+    function collectDirtyOps(forExit = false) {
+        const sentPending = pendingOps.slice(), ops = sentPending.slice(), touched = [], touchedSkipped = [];
+        for (const c of clickers.values()) {
+            const full = serializeClicker(c), cur = plain.configOf(full);
+            const base = c._snap || (c._creating && !forExit ? (c._creatingSnap || {}) : null);
+            if (!base) {
+                ops.push({ op: "create", record: full });
+                if (forExit && c._creating) ops.push({ op: "patch", cid: plain.clickerKey(c), fields: cur });
+                touched.push({ c, kind: "create", snap: cur, sig: plain.canonJson(cur) });
+                continue;
+            }
+            const fields = {};
+            for (const k of new Set([...Object.keys(cur), ...Object.keys(base)]))
+                if (plain.canonJson(cur[k]) !== plain.canonJson(base[k])) fields[k] = cur[k];
+            if (Object.keys(fields).length) {
+                if (fields.trapped === true) fields.trapV = TRAP_RULE;
+                ops.push({ op: "patch", cid: plain.clickerKey(c), fields });
+                touched.push({ c, kind: "patch", snap: cur, sig: plain.canonJson(cur) });
+            }
+        }
+        for (const s of skipped) {
+            if (s.stored) continue;
+            if (s.raw && typeof s.raw === "object" && !Array.isArray(s.raw) && !s.raw.uid) {
+                s.raw = cloneRecord(s.raw);
+                s.raw.uid = plain.newUid();
+            }
+            ops.push({ op: "create", record: s.raw });
+            touchedSkipped.push(s);
+        }
+        return { ops, touched, touchedSkipped, sentPending };
     }
 
-    function writeStore({ stashForRoute = false } = {}) {
-        if (!hasChrome || !stillHere()) return;
+    function writeStore() {
+        if (!hasChrome || !stillHere()) return Promise.resolve();
         if (storeState !== "ready") {
             unsaved = true;
             if (storeState === "failed" || storeState === "corrupt") { noticeHidden = false; syncNotice(); }
-            return;
+            return Promise.resolve();
         }
         const key = storeKey, gen = editGen;
         const attemptId = ++writeAttemptSeq;
         latestAttemptByRoute.set(key, attemptId);
-        if (stashForRoute) {
-            pendingByRoute.set(key, snapshotCurrentRoute(attemptId, saveErr));
-        }
-        const entries = [];
-        for (const c of clickers.values())
-            entries.push({ slot: c._slot ?? Infinity, data: plain.record(serializeClicker(c)) });
-        for (const s of skipped)
-            entries.push({ slot: s.slot, data: plain.record(s.raw) });   // kept, but not its query
-        entries.sort((a, b) => a.slot - b.slot);
-        const data = entries.map(e => e.data);
-        const writtenSkipped = [...skipped];
-        const onOk = () => {
-            for (const s of writtenSkipped) s.stored = true;
-            const stashed = pendingByRoute.get(key);
-            if (stashed && stashed.kind === "snapshot" && stashed.attemptId === attemptId) {
-                pendingByRoute.delete(key);
-            }
-            if (storeKey === key && gen === editGen && latestAttemptByRoute.get(key) === attemptId) {
-                unsaved = false;
-                saveErr = null;
-            }
-            if (storeKey === key) syncNotice();     // even a late write changes what is saved
-        };
+        const { ops, touched, touchedSkipped, sentPending } = collectDirtyOps();
         const onFail = (err) => {
+            for (const t of touched) if (t.kind === "create") { t.c._creating = false; t.c._creatingSnap = null; }
             const msg = (err && err.message) || "storage write failed";
-            const stashed = pendingByRoute.get(key);
-            if (stashed && stashed.kind === "snapshot" && stashed.attemptId === attemptId) {
-                stashed.err = msg;
-            }
             if (storeKey === key && latestAttemptByRoute.get(key) === attemptId) {
                 unsaved = true;
                 saveErr = msg;
@@ -3345,13 +3548,55 @@
                 syncNotice();
             }
         };
+        if (!ops.length) {
+            if (storeKey === key && gen === editGen && latestAttemptByRoute.get(key) === attemptId) {
+                unsaved = false; saveErr = null; syncNotice();
+            }
+            return Promise.resolve();
+        }
+        for (const t of touched) {
+            if (t.kind === "create") { t.c._persisted = true; t.c._creating = true; t.c._creatingSnap = t.snap; }
+            (t.c._sentSigs || (t.c._sentSigs = new Set())).add(t.sig);
+        }
         try {
-            const op = data.length
-                ? chrome.storage.local.set({ [key]: data })
-                : (chrome.storage.local.remove ? chrome.storage.local.remove(key) : Promise.resolve());
-            Promise.resolve(op).then(onOk, onFail);
+            return Promise.resolve(chrome.runtime.sendMessage({ type: "MT_MUTATE", key, ops })).then((res) => {
+                if (!res || !res.ok) return onFail(new Error((res && res.err) || "storage write failed"));
+                if (typeof res.sid === "string" && res.sid && !sessionId) sessionId = res.sid;
+                if (storeKey === key) for (const op of sentPending) {
+                    const i = pendingOps.indexOf(op); if (i !== -1) pendingOps.splice(i, 1);
+                }
+                for (const s of touchedSkipped) s.stored = true;
+                const list = Array.isArray(res.list) ? res.list : [];
+                const dropped = new Set(res.droppedCreates || []);
+                let missingUncreated = false;
+                for (const t of touched) {
+                    if (t.kind === "create") { t.c._creating = false; t.c._creatingSnap = null; }
+                    t.c._sentSigs?.delete(t.sig);
+                    if (t.c.uid && dropped.has(t.c.uid)) {
+                        if (clickers.get(t.c.id) === t.c) detachClicker(t.c);
+                        docClicks.delete(t.c.uid); docTraps.delete(t.c.uid);
+                        continue;
+                    }
+                    const assigned = t.c.uid && res.idMap?.[t.c.uid];
+                    if (assigned && t.c.id !== assigned && clickers.get(t.c.id) === t.c) rekeyClicker(t.c, assigned);
+                    const rec = list.find(r => plain.clickerKey(r) === plain.clickerKey(t.c));
+                    if (rec && attemptId >= (t.c._snapGen || 0)) {
+                        const recConf = plain.configOf(rec);
+                        t.c._snapGen = attemptId; t.c._snap = recConf;
+                        t.c._rawSnap = plain.canonJson(recConf);
+                        t.c._baseLife = rec.lifetime || 0; syncLifetime(t.c);
+                    } else if (!rec && t.c._snap === null && !t.c._creating && clickers.get(t.c.id) === t.c) {
+                        missingUncreated = true;
+                    }
+                }
+                if (!missingUncreated && storeKey === key && gen === editGen && latestAttemptByRoute.get(key) === attemptId) {
+                    unsaved = false; saveErr = null;
+                }
+                if (storeKey === key) syncNotice();
+            }, onFail);
         } catch (err) {
             onFail(err);
+            return Promise.resolve();
         }
     }
 
@@ -3368,11 +3613,11 @@
         saveTimer = setTimeout(() => { saveTimer = null; writeStore(); }, 200);
     }
 
-    function saveNow(opts) {
-        if (!hasChrome) return;
+    function saveNow() {
+        if (!hasChrome) return Promise.resolve();
         clearTimeout(saveTimer);
         saveTimer = null;
-        writeStore(opts);
+        return writeStore();
     }
     // Tab close / navigation destroys the context with debounced saves still
     // queued — the last 200ms of edits would silently vanish. Flush.
@@ -3403,20 +3648,51 @@
         navigation.addEventListener("navigate", () => { pageNavAt = Date.now(); });
     window.addEventListener("pagehide", () => {
         const led = self.navigation ? pageNavAt : Date.now();
-        let flush = unsaved || !!saveTimer;
+        pageNavAt = 0;
+        let trapHit = false;
         for (const c of clickers.values()) {
-            if (c.count) flush = true;
-            if (!c.running || !c.autoStart || !c.lastClickAt || !led) continue;
-            // A link click navigates DURING our click, before lastClickAt is
-            // stamped, so the page can lead by a few ms.
-            const gap = led - c.lastClickAt;
-            if (gap > -100 && gap < NAV_ATTRIBUTION_MS) { c.trapped = true; flush = true; }
+            if ((c.running || c.navFired) && c.autoStart && c.lastClickAt && led) {
+                // A link click navigates DURING our click, before lastClickAt is
+                // stamped, so the page can lead by a few ms.
+                const gap = led - c.lastClickAt;
+                if (gap > -100 && gap < NAV_ATTRIBUTION_MS) {
+                    c.trapped = true; trapHit = true;
+                    const cid = plain.clickerKey(c);
+                    if (cid) docTraps.set(cid, c.trapSeq || 0);
+                }
+            }
+            c.navFired = false;
+            // Stop running clickers, grace countdowns and held presses before
+            // the page enters bfcache so nothing fires immediately on Back.
+            if (c.running || c.graceTimer) stop(c, "stopped on page leave");
         }
-        if (flush && storeState === "ready") saveNow();
+        if (storeState === "ready") sealRoute();
         if (muteSent && hasChrome && !retired) {
             muteSent = false;
             try { chrome.runtime.sendMessage({ type: "MT_MUTE", on: false }).catch(() => {}); } catch (_) {}
         }
+    });
+    window.addEventListener("pageshow", (e) => {
+        pageNavAt = 0;
+        if (!e.persisted) { syncMute(); return; }
+        if (!hasChrome) {
+            for (const c of clickers.values()) if (!c.running && !c.graceTimer) applyAutoStart(c, true);
+            syncMute();
+            return;
+        }
+        const key = storeKey;
+        retryFailedMtn();
+        readPageAndMtn(key).then(({ armed, present, value }) => {
+            if (storeKey !== key) return;
+            if (storeState === "ready" || storeState === "corrupt") {
+                syncFromStorage(present ? value : undefined);
+            }
+            for (const c of clickers.values()) {
+                if (isTrappedInMtn(c)) c.trapped = true;
+                if (!c.running && !c.graceTimer) applyAutoStart(c, armed);
+            }
+            syncMute();
+        }, () => { syncMute(); });
     });
 
     function rawIdOf(cfg) {
@@ -3517,26 +3793,197 @@
         }
     }
 
+    async function readPageAndMtn(key) {
+        let readKeys = [key, ARM_KEY], mtnKeys = [];
+        if (typeof chrome.storage.local.getKeys === "function") {
+            const allKeys = await chrome.storage.local.getKeys();
+            mtnKeys = allKeys.filter(k => plain.isMtnFor(k, key));
+            if (mtnKeys.length || inflightClosedMtn.size || failedClosedMtn.size)
+                readKeys = [key, ARM_KEY, FOLDED_KEY, DELETED_KEY, ...mtnKeys];
+        }
+        const got = await chrome.storage.local.get(readKeys);
+        const armed = got[ARM_KEY] !== false;
+        const present = Object.prototype.hasOwnProperty.call(got, key) && got[key] !== undefined;
+        let value = got[key];
+        if (storeKey === key) {
+            const folded = new Set(Array.isArray(got[FOLDED_KEY]) ? got[FOLDED_KEY] : []);
+            const deleted = new Set(Array.isArray(got[DELETED_KEY]) ? got[DELETED_KEY] : []);
+            const pendingMtnOps = [], seenMk = new Set();
+            let needFold = false;
+            const mine = currentMtnKey();
+            for (const mk of mtnKeys) {
+                if (mk === mine) continue;
+                seenMk.add(mk);
+                const p = plain.parseMtnKey(mk), v = got[mk];
+                if (v === null || (v && typeof v === "object" && v.closed)) needFold = true;
+                if (!v || typeof v !== "object" || (p && folded.has(p.docId))) continue;
+                if (!mtnTouched.has(mk)) otherMtn.set(mk, v);
+                if (Array.isArray(v.ops) && v.ops.length) pendingMtnOps.push(...v.ops);
+            }
+            for (const map of [inflightClosedMtn, failedClosedMtn]) {
+                for (const [mk, v] of map) {
+                    if (seenMk.has(mk) || !plain.isMtnFor(mk, key)) continue;
+                    seenMk.add(mk);
+                    otherMtn.set(mk, v);
+                    if (Array.isArray(v.ops) && v.ops.length) pendingMtnOps.push(...v.ops);
+                }
+            }
+            if (pendingMtnOps.length && (!present || Array.isArray(value))) {
+                const proj = plain.applyOps(present, value, pendingMtnOps, deleted);
+                if (proj.ok) value = proj.list;
+            }
+            if (needFold) try { chrome.runtime.sendMessage({ type: "MT_FOLD", key }).catch(() => {}); } catch (_) {}
+        }
+        return { armed, present: value !== undefined, value };
+    }
+
+    function handleStorageChanged(ch, area) {
+        if (area !== "local") return;
+        if (ch[SOUND_KEY]) { soundOff = ch[SOUND_KEY].newValue === "off"; syncMute(); }
+        if (ch[ARM_KEY] && ch[ARM_KEY].newValue === false) {
+            for (const c of clickers.values()) {
+                if (c.graceTimer) {
+                    clearInterval(c.graceTimer); c.graceTimer = null;
+                    c.status = "auto-start held — disarmed from the toolbar popup";
+                    updateIcon(c);
+                }
+            }
+        }
+        let mtnChanged = false;
+        const mine = currentMtnKey();
+        for (const [k, v] of Object.entries(ch)) {
+            if (k === mine || !plain.isMtnFor(k, storeKey)) continue;
+            mtnTouched.add(k);
+            if (v && v.newValue && typeof v.newValue === "object") otherMtn.set(k, v.newValue);
+            else otherMtn.delete(k);
+            mtnChanged = true;
+        }
+        if (ch[storeKey]) {
+            syncFromStorage(ch[storeKey].newValue);
+        } else if (mtnChanged && storeState === "ready") {
+            for (const c of clickers.values()) {
+                syncLifetime(c);
+                if (isTrappedInMtn(c)) c.trapped = true;
+            }
+            reportBadge();
+            if (panelFor) refreshPanel(panelFor);
+        }
+    }
+
+    function syncFromStorage(incoming) {
+        if (incoming !== undefined && !Array.isArray(incoming)) {
+            storeState = "corrupt"; storeErr = "unexpected data format in storage (not a list)";
+            noticeHidden = false; syncNotice(); return;
+        }
+        const list = incoming || [];
+        if (storeState === "corrupt") { storeState = "ready"; storeErr = null; }
+        if (storeState !== "ready") return;
+        const liveByKey = new Map();
+        for (const c of clickers.values()) { const cid = plain.clickerKey(c); if (cid) liveByKey.set(cid, c); }
+        const keepKeys = new Set(), keepSigs = new Set();
+        const bySlot = list.map((cfg, slot) => {
+            const cid = plain.clickerKey(cfg);
+            if (cid) keepKeys.add(cid);
+            else keepSigs.add(plain.canonJson(plain.record(cfg)));
+            return { cfg, cid, slot };
+        });
+        for (const c of [...clickers.values()]) {
+            const cid = plain.clickerKey(c);
+            if (c._snap !== null && (!cid || !keepKeys.has(cid))) {
+                detachClicker(c);
+                if (cid) { docClicks.delete(cid); docTraps.delete(cid); }
+            }
+        }
+        const incomingIds = new Set(list.map(rawIdOf).filter(x => x != null));
+        for (const c of [...clickers.values()])
+            if (c._snap === null && !keepKeys.has(plain.clickerKey(c)) && incomingIds.has(c.id))
+                rekeyClicker(c, allocateId(null, incomingIds));
+        const deleting = new Set();
+        for (const op of pendingOps) if (op.op === "remove") for (const k of op.cids || []) deleting.add(k);
+        const prevSkipped = skipped, unsavedSkipped = prevSkipped.filter(s => !s.stored);
+        const prevSkippedByKey = new Map(), prevSkippedBySig = new Map();
+        for (const s of prevSkipped) {
+            const sk = plain.clickerKey(s.raw), sig = plain.canonJson(plain.record(s.raw));
+            if (sk) prevSkippedByKey.set(sk, { s, sig });
+            else prevSkippedBySig.set(sig, s);
+        }
+        skipped = [];
+        const seen = new Set();
+        for (const { cfg, cid, slot } of bySlot) {
+            const rid = rawIdOf(cfg);
+            if (rid != null) advanceNextId(rid);
+            if (cid && deleting.has(cid)) continue;
+            const live = cid && !seen.has(cid) ? liveByKey.get(cid) : null;
+            let wasActive = false;
+            if (live && clickers.get(live.id) === live) {
+                if (rid != null && live.id !== rid) rekeyClicker(live, rid);
+                const cfgConf = plain.configOf(cfg), cfgSig = plain.canonJson(cfgConf);
+                const liveConf = plain.configOf(serializeClicker(live)), liveSig = plain.canonJson(liveConf);
+                live._slot = slot; live._baseLife = typeof cfg.lifetime === "number" && Number.isFinite(cfg.lifetime) ? cfg.lifetime : 0;
+                const ownEcho = !!live._sentSigs?.has(cfgSig);
+                if (cfgSig === liveSig || cfgSig === live._rawSnap || (live._snap && cfgSig === plain.canonJson(live._snap)) || ownEcho) {
+                    if (cfgSig === liveSig) { live._snap = liveConf; live._rawSnap = cfgSig; }
+                    else if (ownEcho) { live._sentSigs.delete(cfgSig); live._snap = cfgConf; live._rawSnap = cfgSig; }
+                    syncLifetime(live);
+                    if (isTrappedInMtn(live)) live.trapped = true;
+                    seen.add(cid); continue;
+                }
+                wasActive = !!(live.running || live.graceTimer);
+                detachClicker(live);
+            }
+            const rawSig = plain.canonJson(plain.record(cfg));
+            const prevSkip = cid ? prevSkippedByKey.get(cid) : null;
+            const reusedSkip = (prevSkip && prevSkip.sig === rawSig) ? prevSkip.s
+                : (!cid ? prevSkippedBySig.get(rawSig) : null);
+            if (reusedSkip) {
+                reusedSkip.slot = slot; reusedSkip.stored = true;
+                skipped.push(reusedSkip);
+                if (cid) seen.add(cid);
+                continue;
+            }
+            const res = restoreRecord(cfg, slot, false, false);
+            if (res.ok) {
+                if (isTrappedInMtn(res.c)) res.c.trapped = true;
+                if (wasActive && !res.c.sensorBroken) { res.c.status = "stopped — changed in another tab"; updateIcon(res.c); }
+                if (cid) seen.add(cid);
+            } else { res.stored = true; skipped.push(res); noticeHidden = false; }
+        }
+        for (const s of unsavedSkipped) {
+            const cid = plain.clickerKey(s.raw);
+            if ((cid && (keepKeys.has(cid) || deleting.has(cid))) ||
+                (!cid && keepSigs.has(plain.canonJson(plain.record(s.raw))))) continue;
+            skipped.push(s);
+        }
+        for (let i = pendingOps.length - 1; i >= 0; i--) {
+            const op = pendingOps[i];
+            if (op.op === "remove" && !(op.cids || []).some(k => keepKeys.has(k)) && !(op.rawSigs || []).some(s => keepSigs.has(s)))
+                pendingOps.splice(i, 1);
+            else if (op.op === "removePage" && !list.length) pendingOps.splice(i, 1);
+        }
+        restoreSlots = list.length;
+        if (!saveTimer && !pendingOps.length && !collectDirtyOps().ops.length) { unsaved = false; saveErr = null; }
+        syncNotice(); reportBadge();
+        if (panelFor) refreshPanel(panelFor);
+    }
+
     async function restore() {
         if (!hasChrome) return;
         const seq = ++restoreSeq, key = storeKey;
         if (storeState !== "ready") storeState = "pending";
+        otherMtn.clear(); mtnTouched.clear();
         let armed, list;
         try {
-            const got = await chrome.storage.local.get([key, ARM_KEY]);
+            const got = await readPageAndMtn(key);
             if (seq !== restoreSeq || storeKey !== key) return;
-            // Absent means armed: the switch has to be turned OFF explicitly,
-            // so a corrupt or empty store can never silently disarm the tool.
-            armed = got[ARM_KEY] !== false;
-            const present = Object.prototype.hasOwnProperty.call(got, key) && got[key] !== undefined;
-            if (present && !Array.isArray(got[key])) {
+            armed = got.armed;
+            if (got.present && !Array.isArray(got.value)) {
                 storeState = "corrupt";
                 storeErr = "unexpected data format in storage (not a list)";
                 noticeHidden = false;
                 syncNotice();
                 return;
             }
-            list = present ? got[key] : [];
+            list = got.present ? got.value : [];
         } catch (err) {
             if (seq !== restoreSeq || storeKey !== key) return;
             storeState = "failed";
@@ -3554,16 +4001,8 @@
         }
         for (const lc of [...clickers.values()]) advanceNextId(lc.id);
         for (const s of skipped) if (s.id != null) advanceNextId(s.id);
-        for (const lc of [...clickers.values()]) {
-            if (!storedIds.has(lc.id)) continue;
-            clickers.delete(lc.id);
-            lc.id = allocateId(null, storedIds);
-            lc.color = PALETTE[(lc.id - 1) % PALETTE.length];
-            clickers.set(lc.id, lc);
-            rebuildWidget(lc);
-            if (lc.sensorBadge) { lc.sensorBadge.remove(); lc.sensorBadge = null; }
-            syncSensorBadge(lc);
-        }
+        for (const lc of [...clickers.values()])
+            if (storedIds.has(lc.id)) rekeyClicker(lc, allocateId(null, storedIds));
         for (const s of skipped) {
             if (s.id == null || !storedIds.has(s.id)) continue;
             s.id = allocateId(null, storedIds);
@@ -3576,16 +4015,20 @@
         // Isolate every record: one failing clicker must never abort later ones
         // or drop itself from storage.
         for (const cfg of list) {
-            const res = restoreRecord(cfg, restoreSlots++, armed, true);
+            const res = restoreRecord(cfg, restoreSlots++, armed, false);
             if (!res.ok) {
                 res.stored = true;      // it was just read from there
                 skipped.push(res);
                 noticeHidden = false;
+            } else {
+                if (isTrappedInMtn(res.c)) res.c.trapped = true;
+                applyAutoStart(res.c, armed);
             }
         }
         storeState = "ready";
         storeErr = null;
-        if (unsaved || saveTimer) saveNow();
+        if (unsaved || saveTimer || pendingOps.length) saveNow();
+        if (hasChrome && (mtnDirty || docClicks.size)) flushMtn();
         syncNotice();
     }
 
@@ -3598,13 +4041,18 @@
             for (const s of pending) {
                 const res = restoreRecord(s.raw, s.slot, false, false);
                 if (!res.ok) { res.stored = s.stored; skipped.push(res); }
-                else if (res.c && !res.c.sensorBroken) {
-                    res.c.status = "recovered after retry";
-                    updateIcon(res.c);
+                else if (res.c) {
+                    if (!s.stored) { res.c._snap = null; res.c._rawSnap = null; res.c._persisted = false; }
+                    if (!res.c.sensorBroken) {
+                        res.c.status = "recovered after retry";
+                        updateIcon(res.c);
+                    }
                 }
             }
         }
-        if (unsaved || saveErr) saveNow();
+        if (failedClosedMtn.size) retryFailedMtn();
+        if (hasChrome && (mtnDirty || mtnErr)) flushMtn();
+        if (unsaved || saveErr || pendingOps.length) saveNow();
         syncNotice();
     }
 
@@ -3643,65 +4091,37 @@
     function onRouteChange(forcedPath) {
         const path = forcedPath ?? location.pathname;
         if (path === currentPath) return;
-        const flush = unsaved || !!saveTimer || [...clickers.values()].some(c => c.count);
-        if (flush && storeState === "ready") {
-            // Stash the outgoing ready route's full snapshot tied to this write
-            // attempt so a rejection (even after teardown) keeps it recoverable
-            // on return, while a successful write clears the stash cleanly.
-            saveNow({ stashForRoute: true });
-        } else if (storeState === "ready") {
+        if (storeState === "ready") {
+            sealRoute();
+            pendingOps.length = 0;
             pendingByRoute.delete(storeKey);
-        } else if (storeState !== "ready" && unsaved && (clickers.size || skipped.length)) {
+        } else if (unsaved && (clickers.size || skipped.length)) {
             // Leaving before this route's read completed: retain unpersisted
             // clickers (including any that failed to rebuild into skipped)
             // keyed to the old route so returning reconciles them, and never
             // flush them onto the new route.
             pendingByRoute.set(storeKey, {
-                kind: "unmerged",
                 clickers: [
                     ...[...clickers.values()].map(serializeClicker),
                     ...skipped.map(s => cloneRecord(s.raw))
                 ]
             });
-        } else if (storeState !== "ready") {
+        } else {
             pendingByRoute.delete(storeKey);
         }
         currentPath = path;
         teardownWidgets();
+        otherMtn.clear(); mtnTouched.clear(); pendingOps.length = 0;
         storeKey = "mt:" + location.origin + path;
         storeState = hasChrome ? "pending" : "ready";
         storeErr = null; saveErr = null; unsaved = false; noticeHidden = false;
         const stashed = pendingByRoute.get(storeKey);
-        if (stashed && stashed.kind === "snapshot") {
-            pendingByRoute.delete(storeKey);
-            restoreSeq++;
-            storeState = "ready";
-            let maxSlot = -1;
-            for (const item of stashed.live) {
-                const slot = Number.isFinite(item.slot) ? item.slot : Infinity;
-                if (Number.isFinite(slot)) maxSlot = Math.max(maxSlot, slot);
-                const res = restoreRecord(item.cfg, slot, false, false);
-                if (!res.ok) skipped.push(res);
-            }
-            for (const s of stashed.skipped) {
-                if (Number.isFinite(s.slot)) maxSlot = Math.max(maxSlot, s.slot);
-                if (s.id != null) advanceNextId(s.id);
-                skipped.push(s);
-            }
-            restoreSlots = maxSlot + 1;
-            editGen++;
-            unsaved = true;
-            saveErr = stashed.err || null;
-            if (skipped.length || saveErr) noticeHidden = false;
-            saveNow();
-            syncNotice();
-            return;
-        }
-        if (stashed && stashed.kind === "unmerged" && stashed.clickers.length) {
+        if (stashed && stashed.clickers.length) {
             pendingByRoute.delete(storeKey);
             for (const cfg of stashed.clickers) {
                 const res = restoreRecord(cfg, Infinity, false, false);
                 if (!res.ok) skipped.push(res);
+                else { res.c._snap = null; res.c._rawSnap = null; res.c._persisted = false; }
             }
             editGen++;
             unsaved = true;
@@ -3819,8 +4239,17 @@
         _describeSurface: describeSurface,
         _syncSensorBadge: syncSensorBadge,
         _retryStorage: retryStorage,
-        _storeState: () => ({ state: storeState, unsaved, skipped: skipped.length,
-                              err: storeErr, saveErr }),
+        _flushClicks: () => flushMtn(),
+        _flushAll: () => Promise.all([flushMtn(), saveNow()]),
+        _holdSync: (on) => {
+            syncHeld = !!on;
+            if (!syncHeld) {
+                const q = heldChanges.splice(0);
+                for (const [ch, area] of q) handleStorageChanged(ch, area);
+            }
+        },
+        _storeState: () => ({ state: storeState, unsaved: unsaved || mtnDirty || !!failedClosedMtn.size,
+                              skipped: skipped.length, err: storeErr, saveErr: saveErr || mtnErr }),
         get picking() { return picking; }
     };
 })();

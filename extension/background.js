@@ -12,8 +12,8 @@
 //   - the badge is AutoClicker's click counter. Piercer no longer badges:
 //     its on-page announcement (ring, outline, readout) says it is on.
 //   - commands: AutoClicker's alone since Pocket Sand 0.7.0 (Piercer's chord was dropped).
-//   - storage.session, by prefix: AutoClicker's mute (mute:), Piercer's per-tab
-//     mode (mtp:), Keep Awake (awake:).
+//   - storage.session, by prefix: AutoClicker's mute (mute:) and session id
+//     (mtw:sid), Piercer's per-tab mode (mtp:), Keep Awake (awake:).
 //   - storage.local also holds Unlock's site list (unlock:sites), which the
 //     popup and options page write and every page reads itself: Unlock has
 //     no worker part.
@@ -22,7 +22,8 @@
 //   - the context menu: AutoClicker creates all items
 //     in one removeAll() callback; each worker answers only its own.
 //   - toast() lives in autoclicker/background.js; Grab and Clean Link use it too.
-importScripts("autoclicker/background.js", "piercer/background.js", "awake/background.js",
+importScripts("autoclicker/plain-address.js", "autoclicker/background.js",
+              "piercer/background.js", "awake/background.js",
               "grab/background.js", "cleanlink/background.js");
 importScripts("bug-jar/background.js");
 importScripts("grammar/background.js");

@@ -288,7 +288,8 @@ async function documentGone(tabId, documentId) {
     let timer;
     const late = new Promise(r => { timer = setTimeout(() => r(false), 2000); });
     const asked = chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, func: () => true })
-        .then(() => false, (err) => !!err && err.message === `No document with id ${documentId} in tab with id ${tabId}`);
+        .then(() => false, (err) => !!err && (err.message === `No document with id ${documentId} in tab with id ${tabId}`
+            || /^No tab with id:?\s/.test(err.message)));
     try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
 }
 enqueueMute(async () => {
@@ -307,3 +308,179 @@ enqueueMute(async () => {
         if (!frames.length && mutedByUs(tab)) await chrome.tabs.update(tab.id, { muted: false }).catch(() => {});
     }
 });
+
+// ── Serialized page store & per-document counter folder ─────────────────────
+// Only this worker writes mt:* keys in the extension, serialized through one
+// queue so edits, deletes, imports, and counter folds never race or resurrect
+// deleted clickers. Documents write clicks, exit-time trap marks, and unsent
+// pagehide ops only to mtn:<page>:<docId>, folded back atomically here.
+//
+// An unclosed mtn:* key is never folded during the browser session that wrote
+// it — live readers already include its clicks — so "closed" is strictly the
+// last word of a docId. Anything a crashed tab or whole-browser shutdown left
+// unclosed is folded at the next browser start (when storage.session is empty
+// and no earlier writer can return), at which point the prior session's
+// mtw:folded and mtw:deleted lists are cleared.
+const PAGE_PFX = "mt:", MTN_PFX = "mtn:", FOLDED_KEY = "mtw:folded", DELETED_KEY = "mtw:deleted", SESSION_KEY = "mtw:sid";
+let storeQueue = Promise.resolve();
+const enqueueStore = (fn) => { const r = storeQueue.then(fn, fn); storeQueue = r.then(() => {}, () => {}); return r; };
+const foldedMem = new Set();
+
+async function listMtnKeys(pageKey = null) {
+    const keys = typeof chrome.storage.local.getKeys === "function"
+        ? await chrome.storage.local.getKeys() : Object.keys(await chrome.storage.local.get(null));
+    return keys.filter(k => k.startsWith(MTN_PFX) && (!pageKey || PocketSandPlain.isMtnFor(k, pageKey))).sort();
+}
+
+async function ensureSession() {
+    const got = await chrome.storage.session.get(SESSION_KEY);
+    if (typeof got[SESSION_KEY] === "string" && got[SESSION_KEY]) return got[SESSION_KEY];
+    const sid = PocketSandPlain.newUid();
+    const keepFolded = [], keepDeleted = [];
+    const allMtn = await listMtnKeys();
+    if (allMtn.length) {
+        const vals = await chrome.storage.local.get(allMtn);
+        const earlyClosed = new Set();
+        for (const k of allMtn) {
+            const v = vals[k];
+            if (v && typeof v === "object" && v.closed && !v.sid) {
+                const p = PocketSandPlain.parseMtnKey(k);
+                if (p) earlyClosed.add(p.docId);
+            }
+        }
+        const meta = await foldMtnKeys(allMtn, earlyClosed);
+        keepFolded.push(...meta.earlyFolded);
+        keepDeleted.push(...meta.earlyDeleted);
+    }
+    const toSet = {}, toDel = [];
+    if (keepFolded.length) toSet[FOLDED_KEY] = keepFolded; else toDel.push(FOLDED_KEY);
+    if (keepDeleted.length) toSet[DELETED_KEY] = keepDeleted; else toDel.push(DELETED_KEY);
+    if (Object.keys(toSet).length) await chrome.storage.local.set(toSet);
+    if (toDel.length) await chrome.storage.local.remove(toDel);
+    foldedMem.clear();
+    for (const d of keepFolded) foldedMem.add(d);
+    await chrome.storage.session.set({ [SESSION_KEY]: sid });
+    return sid;
+}
+
+async function mutatePage(key, ops) {
+    if (typeof key !== "string" || !key.startsWith(PAGE_PFX) || key.length <= PAGE_PFX.length)
+        return { ok: false, err: "invalid page key" };
+    const sid = await ensureSession();
+    await sweepMtn(key, sid);
+    const got = await chrome.storage.local.get([key, DELETED_KEY]);
+    const present = Object.prototype.hasOwnProperty.call(got, key) && got[key] !== undefined;
+    const deletedArr = Array.isArray(got[DELETED_KEY]) ? got[DELETED_KEY] : [];
+    const res = PocketSandPlain.applyOps(present, got[key], ops, deletedArr);
+    if (!res.ok) return { ok: false, corrupt: !!res.corrupt, err: "unexpected data format in storage (not a list)" };
+    const nextDeleted = res.deleted.length ? deletedArr.concat(res.deleted) : null;
+    if (res.list.length) {
+        if (res.changed || nextDeleted) {
+            const batch = {};
+            if (res.changed) batch[key] = res.list;
+            if (nextDeleted) batch[DELETED_KEY] = nextDeleted;
+            await chrome.storage.local.set(batch);
+        }
+    } else {
+        if (nextDeleted) await chrome.storage.local.set({ [DELETED_KEY]: nextDeleted });
+        if (present || res.changed) await chrome.storage.local.remove(key);
+    }
+    return { ok: true, list: res.list, idMap: res.idMap, droppedCreates: res.droppedCreates, sid };
+}
+
+async function foldMtnKeys(mtnKeys, earlyClosed = null) {
+    const byPage = new Map(), stray = [], earlyFolded = [], earlyDeleted = [];
+    for (const mk of mtnKeys) {
+        const p = PocketSandPlain.parseMtnKey(mk);
+        if (!p) { stray.push(mk); continue; }
+        (byPage.get(p.pageKey) || byPage.set(p.pageKey, []).get(p.pageKey)).push(mk);
+    }
+    if (stray.length) await chrome.storage.local.remove(stray).catch(() => {});
+    for (const [pageKey, keys] of byPage) {
+        const got = await chrome.storage.local.get([pageKey, FOLDED_KEY, DELETED_KEY, ...keys]);
+        const present = Object.prototype.hasOwnProperty.call(got, pageKey) && got[pageKey] !== undefined;
+        const foldedArr = Array.isArray(got[FOLDED_KEY]) ? got[FOLDED_KEY] : [], foldedSet = new Set(foldedArr);
+        const deletedArr = Array.isArray(got[DELETED_KEY]) ? got[DELETED_KEY] : [];
+        const ops = [], toZero = {}, toRemove = [], newlyFolded = [];
+        let pageHasEarly = false;
+        for (const mk of keys) {
+            if (!Object.prototype.hasOwnProperty.call(got, mk)) continue;
+            const v = got[mk], docId = PocketSandPlain.parseMtnKey(mk).docId;
+            if (v === null || typeof v !== "object" || foldedSet.has(docId)) { toRemove.push(mk); continue; }
+            if (Array.isArray(v.ops)) ops.push(...v.ops);
+            if (v.c || v.t) ops.push({ op: "fold", clicks: v.c, traps: v.t });
+            toZero[mk] = null; toRemove.push(mk); newlyFolded.push(docId); foldedSet.add(docId);
+            if (earlyClosed && earlyClosed.has(docId)) { earlyFolded.push(docId); pageHasEarly = true; }
+        }
+        if (newlyFolded.length) {
+            const res = PocketSandPlain.applyOps(present, got[pageKey], ops, deletedArr);
+            if (!res.ok) { await chrome.storage.local.remove(toRemove).catch(() => {}); continue; }
+            if (pageHasEarly && res.deleted.length) earlyDeleted.push(...res.deleted);
+            const nextFolded = foldedArr.concat(newlyFolded);
+            const nextDeleted = res.deleted.length ? deletedArr.concat(res.deleted) : null;
+            const dirty = res.changed || !!nextDeleted || ops.length > 0 || (!res.list.length && present);
+            if (res.list.length) {
+                if (dirty) {
+                    const batch = Object.assign({ [FOLDED_KEY]: nextFolded }, toZero);
+                    if (res.changed) batch[pageKey] = res.list;
+                    if (nextDeleted) batch[DELETED_KEY] = nextDeleted;
+                    await chrome.storage.local.set(batch);
+                    for (const d of newlyFolded) foldedMem.add(d);
+                }
+            } else {
+                if (nextDeleted) await chrome.storage.local.set({ [DELETED_KEY]: nextDeleted });
+                if (present || res.changed) await chrome.storage.local.remove(pageKey);
+                if (dirty) {
+                    await chrome.storage.local.set(Object.assign({ [FOLDED_KEY]: nextFolded }, toZero));
+                    for (const d of newlyFolded) foldedMem.add(d);
+                }
+            }
+        }
+        if (toRemove.length) await chrome.storage.local.remove(toRemove).catch(() => {});
+    }
+    return { earlyFolded, earlyDeleted };
+}
+
+async function sweepMtn(pageKey = null, sid = null) {
+    const curSid = sid || await ensureSession();
+    const keys = await listMtnKeys(pageKey);
+    if (!keys.length) return;
+    const got = await chrome.storage.local.get(keys), ready = [];
+    for (const k of keys) {
+        const v = got[k];
+        if (v === null || typeof v !== "object" || v.closed || v.sid !== curSid) ready.push(k);
+    }
+    if (ready.length) await foldMtnKeys(ready);
+}
+
+chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local") return;
+    const toFold = Object.entries(ch).filter(([k, v]) => {
+        if (!k.startsWith(MTN_PFX) || !Object.prototype.hasOwnProperty.call(v, "newValue")) return false;
+        const nv = v.newValue;
+        if (nv === null || typeof nv !== "object" || nv.closed) return true;
+        const p = PocketSandPlain.parseMtnKey(k);
+        return !!(p && foldedMem.has(p.docId));
+    }).map(([k]) => k);
+    if (toFold.length) enqueueStore(async () => { await ensureSession(); await foldMtnKeys(toFold); }).catch(() => {});
+});
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (!msg) return;
+    if (msg.type === "MT_SESSION" || msg.type === "MT_MUTATE" || msg.type === "MT_FOLD") {
+        const run = msg.type === "MT_SESSION"
+            ? () => ensureSession().then(sid => ({ ok: true, sid }))
+            : msg.type === "MT_MUTATE"
+                ? () => mutatePage(msg.key, msg.ops)
+                : () => ensureSession().then(sid => sweepMtn(msg.key || null, sid)).then(() => ({ ok: true }));
+        enqueueStore(run).then(sendResponse, err => sendResponse({ ok: false, err: (err && err.message) || String(err) }));
+        return true;
+    }
+});
+
+async function initWorker() {
+    const sid = await ensureSession();
+    await sweepMtn(null, sid);
+}
+chrome.runtime.onStartup.addListener(() => { enqueueStore(initWorker); });
+enqueueStore(initWorker);

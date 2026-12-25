@@ -16,34 +16,12 @@
 
 <div id="result" style="position:absolute; top:300px">RUNNING…</div>
 
+<script src="../extension/autoclicker/plain-address.js"></script>
+<script src="sw-stub.js"></script>
 <script>
-// ── chrome.* stub: enough surface for content.js to consider itself home ──
-window.chrome = {
-    storage: {
-        local: {
-            _data: {},
-            // Mirrors the real signature: a string, an array of strings, or
-            // null for everything. It took only a string until v0.5.6, when
-            // restore() started asking for the page key AND the arm key in
-            // one call — a stub that is narrower than the API it stands in
-            // for reports a green suite for code that cannot run.
-            async get(keys) {
-                if (keys == null) return { ...this._data };
-                const out = {};
-                for (const k of [].concat(keys))
-                    if (this._data[k] !== undefined) out[k] = this._data[k];
-                return out;
-            },
-            async set(obj) { Object.assign(this._data, obj); },
-            async remove(key) { delete this._data[key]; }
-        }
-    },
-    runtime: { id: "harness",
-        onMessage: { addListener(fn) { this._fn = fn; } },
-        sendMessage(msg) { window.badgeMsgs.push(msg); return Promise.resolve(); }
-    }
-};
+// ── chrome.* stub: shared service-worker stand-in ──
 window.badgeMsgs = [];
+PocketSandTestSW.install({ onSend: m => window.badgeMsgs.push(m) });
 
 let aClicks = 0, bClicks = 0, aDown = 0, aUp = 0, aLast = null;
 document.getElementById("btn-a").addEventListener("click", (e) => { aClicks++; aLast = e; });
@@ -52,7 +30,6 @@ document.getElementById("btn-a").addEventListener("mouseup", () => aUp++);
 document.getElementById("btn-b").addEventListener("click", () => bClicks++);
 </script>
 
-<script src="../extension/autoclicker/plain-address.js"></script>
 <script src="../extension/autoclicker/content.js"></script>
 
 <script>
@@ -343,6 +320,7 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
     c1.intervalMs = 77;
     MT.save();
     window.dispatchEvent(new Event("pagehide"));
+    await wait(50);
     assert("pagehide flushes pending save",
         chrome.storage.local._data[key].find(s => s.id === c1.id).intervalMs === 77);
 

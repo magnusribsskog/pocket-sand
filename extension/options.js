@@ -55,16 +55,42 @@ function summarise(c) {
 
 async function allPages() {
     const all = await chrome.storage.local.get(null);
+    const byMtn = new Map(), folded = new Set(Array.isArray(all["mtw:folded"]) ? all["mtw:folded"] : []),
+        deleted = new Set(Array.isArray(all["mtw:deleted"]) ? all["mtw:deleted"] : []);
+    for (const k of Object.keys(all)) {
+        const p = PocketSandPlain.parseMtnKey(k), v = all[k];
+        if (!p || !v || typeof v !== "object" || folded.has(p.docId)) continue;
+        (byMtn.get(p.pageKey) || byMtn.set(p.pageKey, []).get(p.pageKey)).push(v);
+    }
+    const keys = new Set([...Object.keys(all).filter(k => k.startsWith(PAGE_PFX)), ...byMtn.keys()]);
     const out = {};
-    for (const k of Object.keys(all).sort())
-        if (k.startsWith(PAGE_PFX) && Array.isArray(all[k]) && all[k].length)
-            out[k] = all[k];
+    for (const k of [...keys].sort()) {
+        const present = Object.prototype.hasOwnProperty.call(all, k) && all[k] !== undefined;
+        if (present && !Array.isArray(all[k])) continue;
+        const mtn = byMtn.get(k);
+        let list = present ? all[k] : [];
+        if (mtn) {
+            const ops = [];
+            for (const v of mtn) {
+                if (Array.isArray(v.ops)) ops.push(...v.ops);
+                if (v.c || v.t) ops.push({ op: "fold", clicks: v.c, traps: v.t });
+            }
+            const r = PocketSandPlain.applyOps(present, all[k], ops, deleted);
+            if (r.ok) list = r.list;
+        }
+        if (list.length) out[k] = list;
+    }
     return out;
 }
 
-async function writePage(key, list) {
-    if (list.length) await chrome.storage.local.set({ [key]: list });
-    else await chrome.storage.local.remove(key);
+async function mutate(key, ops) {
+    try {
+        const res = await chrome.runtime.sendMessage({ type: "MT_MUTATE", key, ops });
+        if (res && res.ok) return res;
+        return { ok: false, err: (res && res.err) || "could not reach Pocket Sand worker" };
+    } catch (err) {
+        return { ok: false, err: (err && err.message) || "could not reach Pocket Sand worker" };
+    }
 }
 
 function tag(text, cls) {
@@ -116,7 +142,8 @@ async function draw() {
         rmBtn.className = "danger";
         rmBtn.textContent = "remove page";
         rmBtn.addEventListener("click", async () => {
-            await chrome.storage.local.remove(key);
+            const r = await mutate(key, [{ op: "removePage" }]);
+            if (!r.ok) return say(`Could not remove clickers: ${r.err}.`, true);
             say(`Removed every clicker on ${url}.`);
             draw();
         });
@@ -148,7 +175,10 @@ async function draw() {
             del.className = "danger";
             del.textContent = "remove";
             del.addEventListener("click", async () => {
-                await writePage(key, list.filter(o => o.id !== c.id));
+                const cid = PocketSandPlain.clickerKey(c);
+                const r = await mutate(key, [{ op: "remove", cids: cid ? [cid] : [],
+                    rawSigs: cid ? [] : [PocketSandPlain.canonJson(PocketSandPlain.record(c))] }]);
+                if (!r.ok) return say(`Could not remove clicker #${c.id}: ${r.err}.`, true);
                 say(`Removed clicker #${c.id} from ${url}.`);
                 draw();
             });
@@ -166,7 +196,10 @@ function bundle(pages) {
     const clean = {};
     for (const [k, list] of Object.entries(pages)) {
         const key = PocketSandPlain.pageKey(k);
-        if (key) clean[key] = (clean[key] || []).concat(PocketSandPlain.record(list));
+        if (key) clean[key] = (clean[key] || []).concat(PocketSandPlain.record(list).map(r => {
+            if (r && typeof r === "object" && !Array.isArray(r)) { delete r.uid; delete r.trapSeq; }
+            return r;
+        }));
     }
     return {
         // Import also accepts the marker used before the rename, so older exports still work.
@@ -216,19 +249,13 @@ $("im").addEventListener("click", async () => {
         return String(v).slice(0, 40);
     }
 
-    const existing = await allPages();
     const pending = new Map();
     const problems = [];
     for (const [from, list] of Object.entries(data.pages)) {
         const key = PocketSandPlain.pageKey(from);
         if (!key || !Array.isArray(list)) continue;
         const url = key.slice(PAGE_PFX.length);
-        const cur = pending.has(key) ? pending.get(key)
-            : (existing[key] ? existing[key].slice() : []);
-        // Ids are page-local, so an import into a page that already has
-        // clickers must not collide with them — reissue above the high-water
-        // mark rather than overwriting somebody's working clicker.
-        let next = cur.reduce((m, c) => Math.max(m, c.id || 0), 0) + 1;
+        const cur = pending.get(key) || [];
         let idx = 0;
         for (const raw of list) {
             idx++;
@@ -242,14 +269,13 @@ $("im").addEventListener("click", async () => {
                 continue;
             }
             cur.push(Object.assign(PocketSandPlain.record(raw), {
-                id: next++,
+                uid: PocketSandPlain.newUid(),
                 autoStart: false,   // armed-not-running, always
                 trapped: false,     // the sender's trap history is not ours
                 imported: true      // spends itself on the first start
             }));
         }
-        if (cur.length > (existing[key] ? existing[key].length : 0))
-            pending.set(key, cur);
+        if (cur.length) pending.set(key, cur);
     }
     if (problems.length) {
         const shown = problems.slice(0, 4).join("; ");
@@ -257,9 +283,10 @@ $("im").addEventListener("click", async () => {
         return say(`Import refused — ${shown}${more}.`, true);
     }
     let added = 0;
-    for (const [key, cur] of pending) {
-        added += cur.length - (existing[key] ? existing[key].length : 0);
-        await writePage(key, cur);
+    for (const [key, records] of pending) {
+        const r = await mutate(key, [{ op: "import", records }]);
+        if (!r.ok) return say(`Import failed: ${r.err}.`, true);
+        added += records.length;
     }
     if (!added) return say("Nothing in that bundle could be imported.", true);
     say(`Imported ${added} clicker(s) across ${pending.size} page(s), stopped and `
@@ -302,7 +329,9 @@ async function drawSites(key) {
     }
 }
 chrome.storage.onChanged.addListener((ch, area) => {
-    if (area === "local") for (const key of Object.keys(SITE_LISTS)) if (ch[key]) drawSites(key);
+    if (area !== "local") return;
+    for (const key of Object.keys(SITE_LISTS)) if (ch[key]) drawSites(key);
+    if (Object.keys(ch).some(k => k.startsWith(PAGE_PFX))) draw();
 });
 
 draw();

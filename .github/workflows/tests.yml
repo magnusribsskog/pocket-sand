@@ -20,6 +20,8 @@ jobs:
           - { name: extension, run: node test/extension-loadtest.mjs }
           - { name: autostart, run: node test/autostart-loadtest.mjs }
           - { name: live clicker, run: node test/live-clicker-loadtest.mjs }
+          - { name: several tabs, run: node test/concurrent-sync-loadtest.mjs }
+          - { name: open tabs, run: node test/open-tab-install-loadtest.mjs }
           - { name: grab, run: node test/grab-loadtest.mjs }
           - { name: subframe mute, run: node test/subframe-mute-loadtest.mjs }
           - { name: grammar, run: node test/grammar-loadtest.mjs }
@@ -29,6 +31,7 @@ jobs:
           - name: no browser
             run: |
               node test/run-harnesses-test.mjs
+              node test/autoclicker-worker-test.mjs
               node test/bug-jar-basket.mjs
               node test/bug-jar-org.mjs
               node test/bug-jar-convert.mjs
