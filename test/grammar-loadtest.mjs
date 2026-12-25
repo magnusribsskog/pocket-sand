@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { deflateSync } from "node:zlib";
 import { chromePath } from "./find-chrome.mjs";
 const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "extension");
 const S = mkdtempSync(join(tmpdir(), "grammar-load-"));
@@ -31,13 +32,31 @@ const HTML = `<!DOCTYPE html><html lang="en"><body><main>
 </main><iframe src="OTHER"></iframe>
 <script>for (const [id, html] of [["card", "<p>i dont want this link changed</p>"], ["slotted", "<button><slot></slot></button>"], ["boxed", "<div><slot></slot></div>"]])
 document.getElementById(id).attachShadow({ mode: "open" }).innerHTML = html;</script></body></html>`;
-// One page that says it is German with too little text to tell, one that shows the chosen site in a frame, and one to put in a frame.
+// One page that says it is German with too little text to tell, one French page mislabelled lang="en",
+// one with an image + text to check Grab coexistence, one that shows the chosen site in a frame, and one to put in a frame.
+const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc = (b) => { let c = 0xFFFFFFFF; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+const pngChunk = (t, d) => { const len = Buffer.alloc(4); len.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(120, 0); ihdr.writeUInt32BE(90, 4); ihdr[8] = 8; ihdr[9] = 2;
+const PNG = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk("IHDR", ihdr), pngChunk("IDAT", deflateSync(Buffer.alloc((120 * 3 + 1) * 90))), pngChunk("IEND", Buffer.alloc(0))]);
 const PAGES = {
   "/de": `<!DOCTYPE html><html lang="de"><body><p id="short">i dont</p></body></html>`,
+  "/fr": `<!DOCTYPE html><html lang="en"><body><main>
+    <p id="body">Bonjour tout le monde, nous parlons aujourd'hui de la littérature française et des bibliothèques municipales dans notre belle ville de Lyon. Les lecteurs viennent chaque matin emprunter des romans classiques, des essais historiques et des recueils de poésie contemporaine pour passer une semaine tranquille au bord du fleuve. Les libraires préparent aussi une grande exposition sur les éditions anciennes et les gravures du dix-huitième siècle.</p>
+    <p id="short-fr">le livre dont on parle</p>
+  </main></body></html>`,
+  "/gg": `<!DOCTYPE html><html lang="en"><body style="margin:0">
+    <img id="pic" src="/pic.png" width="120" height="90" style="position:absolute;left:20px;top:20px">
+    <p id="txt" style="margin-top:140px">yeah i dont think this is right</p>
+  </body></html>`,
   "/embeds": `<!DOCTYPE html><html lang="en"><body><iframe src="CHOSEN"></iframe></body></html>`,
   "/plain": `<!DOCTYPE html><html lang="en"><body><p id="a">i dont think a frame is the site you chose</p></body></html>`,
 };
-const server = createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end((PAGES[q.url] || HTML).replace("OTHER", `${URL2}plain`).replace("CHOSEN", `${URL1}plain`)); });
+const server = createServer((q, r) => {
+  if (q.url === "/pic.png") { r.writeHead(200, { "content-type": "image/png" }); return r.end(PNG); }
+  r.setHeader("content-type", "text/html; charset=utf-8");
+  r.end((PAGES[q.url] || HTML).replace("OTHER", `${URL2}plain`).replace("CHOSEN", `${URL1}plain`));
+});
 await new Promise(r => server.listen(0, "0.0.0.0", r));
 const web = server.address().port, URL1 = `http://127.0.0.1:${web}/`, URL2 = `http://localhost:${web}/`;
 
@@ -71,7 +90,7 @@ try {
     } }, 30000);
   ok("the extension's worker is running", !!W);
   const inTab = (url, f) => W.ev(`chrome.tabs.query({ url: "${url}*" }).then(t => chrome.scripting.executeScript({ target: { tabId: t[0].id }, func: ${f} })).then(r => r[0].result)`);
-  const loaded = (url) => inTab(url, "() => !!window.__MTG");
+  const loaded = (url) => inTab(url, "() => !!window.__MTGF");
   const registered = () => W.ev(`chrome.scripting.getRegisteredContentScripts().then(l => l.map(s => s.id).filter(i => i.startsWith("grammar:")).sort().join())`);
 
   // Off is really off: not one file of it on the page.
@@ -126,9 +145,30 @@ try {
   ok("the chosen site in a frame on another site: nothing changed, and the page's attachShadow is its own", !!later1 && later1[3] === false && /i dont/.test(later1[2]), JSON.stringify(later1));
   await E.send("Page.close");
   const D = await open(`${URL1}de`);
-  await until(() => inTab(`${URL1}de`, "() => !!window.__MTG?.on")); await sleep(700);
+  await until(() => inTab(`${URL1}de`, "() => !!window.__MTGF?.on")); await sleep(700);
   ok("too short to tell, on a page that says it is German: left alone", await text(D, "short") === "i dont", await text(D, "short"));
   await D.send("Page.close");
+
+  // French page mislabelled <html lang="en">: reliable page detection must protect short French lines.
+  const FR = await open(`${URL1}fr`);
+  await until(() => inTab(`${URL1}fr`, "() => !!(window.__MTGF?.on || window.__MTG?.on)")); await sleep(900);
+  const shortFr = await text(FR, "short-fr");
+  ok("short French paragraph on <html lang='en'> French page is left alone", shortFr === "le livre dont on parle", shortFr);
+  await FR.send("Page.close");
+
+  // Coexistence with Grab ("Image under the pointer"): Grab still opens while GrammarFixer is ON.
+  const G1 = await open(`${URL1}gg`);
+  await until(() => inTab(`${URL1}gg`, "() => !!(window.__MTGF?.on || window.__MTG?.on)"));
+  const g1Id = await W.ev(`chrome.tabs.query({ url: "${URL1}gg*" }).then(t => t[0]?.id)`);
+  for (const type of ["mousePressed", "mouseReleased"])
+    await G1.send("Input.dispatchMouseEvent", { type, x: 60, y: 60, button: "right", clickCount: 1 });
+  await sleep(150);
+  const g1Res = await W.ev(`grabAt(${g1Id}, 0)`);
+  await sleep(200);
+  const g1Card = await G1.ev(`!!document.getElementById("pocket-sand-grab-root")`);
+  ok("Image under the pointer still works on a site with GrammarFixer enabled", g1Res === 1 && g1Card === true,
+     `grabAt=${g1Res}, cardUp=${g1Card}`);
+  await G1.send("Page.close");
 
   // After a reload the registration carries it, and the page-world hook hears shadow roots made late.
   await P.send("Page.reload");
@@ -151,7 +191,7 @@ try {
   // Purple Tuxedo at work on the page: stand aside.
   await P.ev(`(() => { const d = document.createElement("div"); d.setAttribute("data-grammar-fixer-ui", ""); document.documentElement.append(d); })()`);
   await popup.ev(`${sw}.click()`);
-  ok("it loads, but stands aside where Purple Tuxedo is fixing", await until(() => inTab(URL1, "() => !!window.__MTG && window.__MTG.on && window.__MTG.standingAside")) === true);
+  ok("it loads, but stands aside where Purple Tuxedo is fixing", await until(() => inTab(URL1, "() => !!window.__MTGF && window.__MTGF.on && window.__MTGF.standingAside")) === true);
   await sleep(700);
   ok("and changes nothing there", await text(P, "a") === RAW, await text(P, "a"));
 
@@ -159,7 +199,22 @@ try {
   const O = await open(`chrome-extension://${W.ext}/options.html`);
   ok("settings list the site", await until(() => O.ev(`document.querySelector("#grammar .cwhat")?.textContent === "http://127.0.0.1:${web}"`)) === true);
   await O.ev(`document.querySelector("#grammar button").click()`);
-  ok("forgetting it there switches it off", await until(async () => await registered() === "" && await inTab(URL1, "() => window.__MTG.on") === false) === true);
+  ok("forgetting it there switches it off", await until(async () => await registered() === "" && await inTab(URL1, "() => window.__MTGF.on") === false) === true);
+
+  // Coexistence in the reverse direction: using Grab first does not block GrammarFixer on the open tab.
+  const G2 = await open(`${URL1}gg`);
+  await until(() => inTab(`${URL1}gg`, "() => !!window.__MT"));
+  const g2Id = await W.ev(`chrome.tabs.query({ url: "${URL1}gg*" }).then(t => t[0]?.id)`);
+  for (const type of ["mousePressed", "mouseReleased"])
+    await G2.send("Input.dispatchMouseEvent", { type, x: 60, y: 60, button: "right", clickCount: 1 });
+  await sleep(150);
+  await W.ev(`grabAt(${g2Id}, 0)`);
+  await sleep(200);
+  await popup.ev(`${sw}.click()`);
+  const g2Fixed = await until(async () => { const t = await text(G2, "txt"); return /don't/.test(t) && t; }, 4000);
+  ok("GrammarFixer activates on an open tab after Image under the pointer was used",
+     g2Fixed === "Yeah I don't think this is right", String(g2Fixed || await text(G2, "txt")));
+  await G2.send("Page.close");
 } catch (e) { ok("the run finished", false, e.stack); }
 clearTimeout(watchdog); chrome.kill(); server.close();
 const fails = out.filter(l => l.startsWith("FAIL")).length;
