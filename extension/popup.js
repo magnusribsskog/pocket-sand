@@ -45,7 +45,7 @@ const PAGE_PFX = "mt:";
                 args: [op]
             });
             const live = results.map(r => r.result).filter(Boolean);
-            if (!live.length) throw new Error("no Pocket Sand in any frame");
+            if (!live.length) return { count: 0, running: 0, frames: 0 };
             return live.reduce((a, r) => ({
                 count: a.count + r.count,
                 running: a.running + r.running,
@@ -188,7 +188,7 @@ const PAGE_PFX = "mt:";
         try {
             const [r] = await chrome.scripting.executeScript({
                 target: { tabId: tab.id, frameIds: [0] },
-                func: () => window.__MTP ? window.__MTP.active : null
+                func: () => window.__MTP ? window.__MTP.active : false
             });
             return r ? r.result : null;
         } catch (_) { return null; }
@@ -210,6 +210,7 @@ const PAGE_PFX = "mt:";
         const on = await pierceState();
         if (on === null) return;
         await chrome.runtime.sendMessage({ type: "MTP_SETTAB", tabId: tab.id, on: !on });
+        await drawPierce();
         setTimeout(drawPierce, 80);
     });
 
@@ -289,7 +290,28 @@ const PAGE_PFX = "mt:";
     unlockEl.addEventListener("click", async () => {
         if (!site) return;
         const sites = new Set(await unlockedSites());
-        if (sites.has(site)) sites.delete(site); else sites.add(site);
+        const turningOn = !sites.has(site);
+        if (turningOn) {
+            const targets = new Set(tab?.id != null ? [tab.id] : []);
+            try {
+                const pat = site === "file://" ? "file:///*" : site + "/*";
+                for (const t of await chrome.tabs.query({ url: pat })) if (t.id != null) targets.add(t.id);
+            } catch (_) {}
+            for (const tid of targets) {
+                try {
+                    const seen = await chrome.scripting.executeScript({
+                        target: { tabId: tid, allFrames: true },
+                        func: () => !window.__MTU_LOADED
+                    });
+                    const documentIds = seen.filter(r => r.result === true).map(r => r.documentId);
+                    if (documentIds.length)
+                        await chrome.scripting.executeScript({ target: { tabId: tid, documentIds }, files: ["unlock/content.js"] });
+                } catch (_) {}
+            }
+            sites.add(site);
+        } else {
+            sites.delete(site);
+        }
         await chrome.storage.local.set({ [UNLOCK_KEY]: [...sites].sort() });
         drawUnlock();
     });

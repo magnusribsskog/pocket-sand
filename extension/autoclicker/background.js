@@ -91,8 +91,8 @@ function toast(tabId, frameId, text) {
 
 async function deliver(tabId, frameId, type) {
     try {
-        await chrome.tabs.sendMessage(tabId, { type }, { frameId });
-        return;
+        const res = await chrome.tabs.sendMessage(tabId, { type }, { frameId });
+        if (res && typeof res === "object") return;
     } catch (_) { /* no receiver — find out which kind */ }
 
     let loaded;
