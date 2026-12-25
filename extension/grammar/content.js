@@ -16,7 +16,7 @@
 //   - If Purple Tuxedo is already fixing this page, this one stays out of the way.
 (() => {
     "use strict";
-    if (window.__MTG) return;
+    if (window.__MTGF) return;
 
     const SITES_KEY = "grammar:sites";
     const BATCH_MS = 80, MAX_BLOCKS = 700, MAX_CHARS = 20000, MAX_LABEL = 120;
@@ -129,7 +129,7 @@
         return page = detect(sample).then(r => {
             if (!r || !r.isReliable || !r.languages.length) return undefined;
             const found = r.languages[0].language, says = (document.documentElement.lang || "").toLowerCase().startsWith("en");
-            return (found === "en") === says ? found : undefined;
+            return found !== "en" ? found : says ? "en" : undefined;
         });
     }
     async function languageOf(block, text) {
@@ -242,5 +242,5 @@
         chrome.storage.local.get(SITES_KEY).then(v => set(listed(v[SITES_KEY])), () => {});
     } catch (_) { /* the extension was reloaded under this page */ }
 
-    window.__MTG = { get on() { return on; }, get fixes() { return fixes; }, get standingAside() { return tuxIsHere(); } };
+    window.__MTGF = { get on() { return on; }, get fixes() { return fixes; }, get standingAside() { return tuxIsHere(); } };
 })();

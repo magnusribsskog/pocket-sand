@@ -48,7 +48,7 @@ async function grammarOpenTabs(site) {
         try {
             const seen = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, args: [site], func: (site) => {
                 const anc = location.ancestorOrigins, name = (o) => o === "null" && location.protocol === "file:" ? "file://" : o;
-                return !window.__MTG && name(location.origin) === site && (!anc || !anc.length || name(anc[anc.length - 1]) === site);
+                return !window.__MTGF && name(location.origin) === site && (!anc || !anc.length || name(anc[anc.length - 1]) === site);
             } });
             const documentIds = seen.filter(r => r.result === true).map(r => r.documentId);
             if (documentIds.length) await chrome.scripting.executeScript({ target: { tabId: tab.id, documentIds }, files: GRAMMAR_FILES });
