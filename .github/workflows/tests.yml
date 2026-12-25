@@ -31,6 +31,7 @@ jobs:
           - name: no browser
             run: |
               node test/run-harnesses-test.mjs
+              node test/autoclicker-worker-test.mjs
               node test/bug-jar-basket.mjs
               node test/bug-jar-org.mjs
               node test/bug-jar-convert.mjs

@@ -9,6 +9,7 @@ chrome --headless=new --window-size=1400,1000 \
   --virtual-time-budget=120000 \
   --dump-dom file:///absolute/path/to/checkout/test/harness.html
 node test/run-harnesses.mjs                 # all the HTML harnesses, one after the other
+node test/autoclicker-worker-test.mjs
 node test/run-harnesses-test.mjs            # that the runner itself can't be fooled
 node test/extension-loadtest.mjs
 node test/bug-jar-loadtest.mjs
@@ -43,6 +44,7 @@ Set `--window-size`: the headless default is too small for some fixtures. Run th
 | `live-clicker-loadtest.mjs` | editing a clicker while it runs, the panel as a form, Bug Jar pausing the clickers, a one-time click waiting for its watch, and where the panel and the pause notice are | 258 |
 | `concurrent-sync-loadtest.mjs` | the same clickers in several tabs, the popup and the settings page: nothing deleted comes back, every click counts once | 13 |
 | `open-tab-install-loadtest.mjs` | tabs that were open before the extension was installed | 7 |
+| `autoclicker-worker-test.mjs` | the service worker that saves the clickers, when messages arrive late or in the wrong order (no browser) | 12 |
 | `sound-loadtest.mjs` | tab muting | 8 |
 | `grab-loadtest.mjs` | Unlock, Image under the pointer and Copy clean link | 40 |
 | `grammar-loadtest.mjs` | GrammarFixer: off until switched on, one site at a time, what it may change, and the page's own words coming back | 32 |
