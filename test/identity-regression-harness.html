@@ -49,29 +49,12 @@
 <div id="arena"></div>
 <div id="result">RUNNING…</div>
 
+<script src="../extension/autoclicker/plain-address.js"></script>
+<script src="sw-stub.js"></script>
 <script>
-// ── chrome.* stub: copied from test/harness.html ──
-window.chrome = {
-    storage: {
-        local: {
-            _data: {},
-            async get(keys) {
-                if (keys == null) return { ...this._data };
-                const out = {};
-                for (const k of [].concat(keys))
-                    if (this._data[k] !== undefined) out[k] = this._data[k];
-                return out;
-            },
-            async set(obj) { Object.assign(this._data, obj); },
-            async remove(key) { delete this._data[key]; }
-        }
-    },
-    runtime: { id: "harness",
-        onMessage: { addListener(fn) { this._fn = fn; } },
-        sendMessage(msg) { window.badgeMsgs.push(msg); return Promise.resolve(); }
-    }
-};
+// ── chrome.* stub: shared service-worker stand-in ──
 window.badgeMsgs = [];
+PocketSandTestSW.install({ onSend: m => window.badgeMsgs.push(m) });
 
 // Every click on a fixture element is recorded by the element itself, so the
 // harness knows WHICH element was clicked, not merely that one was. Links
@@ -86,7 +69,6 @@ document.addEventListener("click", (e) => {
 }, true);
 </script>
 
-<script src="../extension/autoclicker/plain-address.js"></script>
 <script src="../extension/autoclicker/content.js"></script>
 
 <script>

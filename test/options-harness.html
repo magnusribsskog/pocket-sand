@@ -9,6 +9,8 @@
   on a pretend storage full of secrets, and looks for them in all that comes out.
 -->
 <head><meta charset="utf-8"><title>settings harness</title>
+<script src="../extension/autoclicker/plain-address.js"></script>
+<script src="sw-stub.js"></script>
 <script>
   const SECRET = /DUMMY_\w+/g;
   const url = (p) => `https://user:DUMMY_PASS@example.test${p}?q=DUMMY_QUERY#DUMMY_HASH`;
@@ -19,13 +21,10 @@
   const store = { [PAGE]: [old(1), old(2, { nav: { kind: "anchor", to: "#DUMMY_HASH", guard: false } }),
       old(3, { nav: { kind: "nobody knows", to: url("/b") }, pin: { deep: [{ fp: fp() }] } }), "not a clicker"],
     "mt:file:///home/me/page.html": [old(1)], "mt:nullblank": [old(1)], "mtcfg:armed": true };
-  window.chrome = { runtime: { id: "harness" }, storage: { onChanged: { addListener() {} }, local: {
-    get: async k => structuredClone(k === null ? store : k in store ? { [k]: store[k] } : {}),
-    set: async o => { Object.assign(store, structuredClone(o)); }, remove: async k => { delete store[k]; } } } };
+  PocketSandTestSW.install({ data: store });
 </script></head>
 <body><div id="pages"></div><div id="unlocked"></div><button id="ex-all"></button><textarea id="io"></textarea>
 <button id="im"></button><button id="copy"></button><button id="clear"></button><div id="msg"></div>
-<script src="../extension/autoclicker/plain-address.js"></script>
 <script src="../extension/options.js"></script>
 <pre id="result">running</pre>
 <script>

@@ -30,29 +30,10 @@
 <div id="score" style="left:400px;top:80px">Score 12</div>
 <div id="result">RUNNING…</div>
 
+<script src="../extension/autoclicker/plain-address.js"></script>
+<script src="sw-stub.js"></script>
 <script>
-window.chrome = {
-    storage: {
-        local: {
-            _data: {},
-            async get(keys) {
-                if (keys == null) return { ...this._data };
-                const out = {};
-                for (const k of [].concat(keys))
-                    if (this._data[k] !== undefined) out[k] = this._data[k];
-                return out;
-            },
-            async set(obj) { Object.assign(this._data, obj); },
-            async remove(key) { delete this._data[key]; }
-        },
-        onChanged: { addListener() {} }
-    },
-    runtime: {
-        id: "harness",
-        onMessage: { addListener() {} },
-        sendMessage() { return Promise.resolve(); }
-    }
-};
+PocketSandTestSW.install();
 
 let btnClicks = 0, linkNavs = 0;
 document.getElementById("btn").addEventListener("click", () => btnClicks++);
@@ -62,7 +43,6 @@ document.getElementById("real-link").addEventListener("click", (e) => {
 });
 </script>
 
-<script src="../extension/autoclicker/plain-address.js"></script>
 <script src="../extension/autoclicker/content.js"></script>
 
 <script>

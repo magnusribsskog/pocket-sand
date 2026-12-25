@@ -16,14 +16,9 @@
   a click goes and what covers it. It never says "safe".
 -->
 <head><meta charset="utf-8"><title>pick card harness</title>
-<script>
-  window.chrome = { runtime: { id: "harness", onMessage: { addListener() {} }, sendMessage() { return Promise.resolve(); },
-                               getURL: p => p },
-                    storage: { local: { get() { return Promise.resolve({}); }, set() { return Promise.resolve(); },
-                                        remove() { return Promise.resolve(); } },
-                               onChanged: { addListener() {} } } };
-</script>
 <script src="../extension/autoclicker/plain-address.js"></script>
+<script src="sw-stub.js"></script>
+<script>PocketSandTestSW.install();</script>
 <script src="../extension/autoclicker/content.js"></script>
 <style>
   body { margin: 0; font: 14px sans-serif; }

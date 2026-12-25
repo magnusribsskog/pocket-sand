@@ -22,7 +22,8 @@
 //   - the context menu: AutoClicker creates all items
 //     in one removeAll() callback; each worker answers only its own.
 //   - toast() lives in autoclicker/background.js; Grab and Clean Link use it too.
-importScripts("autoclicker/background.js", "piercer/background.js", "awake/background.js",
+importScripts("autoclicker/plain-address.js", "autoclicker/background.js",
+              "piercer/background.js", "awake/background.js",
               "grab/background.js", "cleanlink/background.js");
 importScripts("bug-jar/background.js");
 importScripts("grammar/background.js");

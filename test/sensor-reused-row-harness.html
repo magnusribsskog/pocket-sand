@@ -21,35 +21,15 @@
 <div id="arena"></div>
 <div id="result">RUNNING…</div>
 
+<script src="../extension/autoclicker/plain-address.js"></script>
+<script src="sw-stub.js"></script>
 <script>
-window.chrome = {
-    storage: {
-        local: {
-            _data: {},
-            async get(keys) {
-                if (keys == null) return { ...this._data };
-                const out = {};
-                for (const k of [].concat(keys))
-                    if (this._data[k] !== undefined) out[k] = this._data[k];
-                return out;
-            },
-            async set(obj) { Object.assign(this._data, obj); },
-            async remove(k) { delete this._data[k]; }
-        },
-        onChanged: { addListener() {} }
-    },
-    runtime: {
-        id: "harness",
-        onMessage: { addListener() {} },
-        sendMessage() { return Promise.resolve(); }
-    }
-};
+PocketSandTestSW.install();
 let buyClicks = 0, linkClicks = 0;
 document.getElementById("buy").addEventListener("click", () => buyClicks++);
 document.getElementById("link").addEventListener("click", (e) => { linkClicks++; e.preventDefault(); });
 </script>
 
-<script src="../extension/autoclicker/plain-address.js"></script>
 <script src="../extension/autoclicker/content.js"></script>
 
 <script>
