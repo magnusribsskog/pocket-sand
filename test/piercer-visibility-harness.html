@@ -79,6 +79,48 @@
   </div>
 </div>
 
+<!-- 8. Visible Shadow-DOM button host -> visible/protected inside shadow, must NOT pierce -->
+<div class="fx" id="shadow-button">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Behind</button>
+  <div id="wc-btn-host" class="abs" style="left:40px;top:40px;width:120px;height:36px;z-index:10"></div>
+</div>
+
+<!-- 9. Visible Shadow-DOM card (styled div, no native control) -> visible inside shadow, must NOT pierce -->
+<div class="fx" id="shadow-card">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Behind</button>
+  <div id="wc-card-host" class="abs" style="left:40px;top:40px;width:120px;height:36px;z-index:10"></div>
+</div>
+
+<!-- 10. Nested open Shadow-DOM button -> must NOT pierce -->
+<div class="fx" id="shadow-nested">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Behind</button>
+  <div id="wc-nested-host" class="abs" style="left:40px;top:40px;width:120px;height:36px;z-index:10"></div>
+</div>
+
+<!-- 11. Transparent Shadow-DOM clickjack overlay -> invisible inside shadow too, MUST pierce -->
+<div class="fx" id="shadow-trap">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div id="wc-trap-host" class="abs" style="inset:0;z-index:10"></div>
+</div>
+
+<!-- 12. Opaque Shadow-DOM div inside an opacity:0 shadow host -> invisible, MUST pierce -->
+<div class="fx" id="shadow-op0">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Buy</button>
+  <div id="wc-op0-host" class="abs" style="inset:0;z-index:10;opacity:0"></div>
+</div>
+
+<!-- 13. Pocket Sand's own UI hosts (#pocket-sand-root, #pocket-sand-grab-root) -> must NOT pierce -->
+<div class="fx" id="ps-ac-host">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Behind</button>
+  <div id="pocket-sand-root" class="abs" style="left:0;top:0;width:0;height:0;overflow:visible;z-index:20"></div>
+</div>
+<div class="fx" id="ps-grab-host">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Behind</button>
+  <div id="pocket-sand-grab-root" class="abs" style="left:0;top:0;width:0;height:0;overflow:visible;z-index:20"></div>
+</div>
+
+<input id="focus-input" type="text" value="hello" style="position:absolute;left:40px;top:220px">
+
 <div id="result">RUNNING…</div>
 <script>
 (() => {
@@ -90,6 +132,24 @@
     out.push(`${cond ? "PASS" : "FAIL"}  ${name}` + (cond || !detail ? "" : `  (${detail})`));
   }
 
+  // Mount shadow-DOM fixtures before testing.
+  document.getElementById("wc-btn-host").attachShadow({ mode: "open" }).innerHTML =
+    '<button style="width:120px;height:36px;background:#222;color:#fff">Shadow Action</button>';
+  document.getElementById("wc-card-host").attachShadow({ mode: "open" }).innerHTML =
+    '<div style="width:120px;height:36px;background:#345;color:#fff">Visible Card</div>';
+  const nestedOuter = document.getElementById("wc-nested-host").attachShadow({ mode: "open" });
+  nestedOuter.innerHTML = '<div id="inner" style="width:120px;height:36px"></div>';
+  nestedOuter.getElementById("inner").attachShadow({ mode: "open" }).innerHTML =
+    '<button style="width:120px;height:36px;background:#222;color:#fff">Deep Button</button>';
+  document.getElementById("wc-trap-host").attachShadow({ mode: "open" }).innerHTML =
+    '<div style="position:absolute;inset:0"></div>';
+  document.getElementById("wc-op0-host").attachShadow({ mode: "open" }).innerHTML =
+    '<div style="position:absolute;inset:0;background:#224;color:#fff">Hidden</div>';
+  document.getElementById("pocket-sand-root").attachShadow({ mode: "open" }).innerHTML =
+    '<div style="position:absolute;left:40px;top:40px;width:120px;height:36px"></div>';
+  document.getElementById("pocket-sand-grab-root").attachShadow({ mode: "open" }).innerHTML =
+    '<div style="position:absolute;left:40px;top:40px;width:120px;height:36px"></div>';
+
   MTP.start();
   for (const [id, expectArmed, label] of [
     ["border-bottom", false, "bottom-only border is treated as visible (not pierced)"],
@@ -99,6 +159,13 @@
     ["ancestor-op-mult", true, "child inside nested opacity 0.3 * 0.3 = 0.09 ancestors is pierced"],
     ["ancestor-op-visible", false, "child inside opacity:0.5 ancestor stays visible (not pierced)"],
     ["ancestor-op0-protected", false, "file input inside opacity:0 ancestor stays protected (not pierced)"],
+    ["shadow-button", false, "visible Shadow-DOM button host is not pierced"],
+    ["shadow-card", false, "visible Shadow-DOM styled card host is not pierced"],
+    ["shadow-nested", false, "nested open Shadow-DOM button host is not pierced"],
+    ["shadow-trap", true, "transparent Shadow-DOM clickjack overlay is still pierced"],
+    ["shadow-op0", true, "opaque Shadow-DOM div inside opacity:0 host is still pierced"],
+    ["ps-ac-host", false, "Pocket Sand AutoClicker host (#pocket-sand-root) is protected (not pierced)"],
+    ["ps-grab-host", false, "Pocket Sand Grab host (#pocket-sand-grab-root) is protected (not pierced)"],
   ]) {
     const fx = document.getElementById(id);
     fx.classList.add("on");
@@ -108,6 +175,14 @@
     assert(label, d.armed === expectArmed, `armed=${d.armed}, verdict="${d.verdict}"`);
     fx.classList.remove("on");
   }
+
+  // Esc must stop Piercer even when a form input has focus; typing 'f' must not freeze it.
+  const inp = document.getElementById("focus-input");
+  inp.focus();
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", bubbles: true, cancelable: true }));
+  assert("letter shortcut 'f' is ignored while an <input> has focus", MTP.active === true);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  assert("pressing Esc stops Piercer even when an <input> has focus", MTP.active === false, `active=${MTP.active}`);
   MTP.stop();
 
   document.getElementById("result").textContent =

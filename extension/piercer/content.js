@@ -331,7 +331,11 @@
     const controlAncestor = (el) =>
         el.closest ? el.closest(CONTROL_SEL) : null;
 
+    const OUR_HOSTS = new Set(["pocket-sand-root", "pocket-sand-grab-root",
+                               "pocket-sand-unlock-note", "pocket-sand-inspector-root"]);
+
     function protectedWhy(el) {
+        if (el.id && OUR_HOSTS.has(el.id)) return "Pocket Sand UI";
         if (NATIVE_INTERACTIVE.test(el.tagName))
             return `<${el.tagName.toLowerCase()}> is a native control`;
         const role = (el.getAttribute("role") || "").toLowerCase();
@@ -342,6 +346,37 @@
         if (el.querySelector &&
             el.querySelector("a[href],button,input,select,textarea,[role=button],[role=link]"))
             return "contains a control (hit-target expander)";
+        return null;
+    }
+
+    // An open shadow host's light-DOM box often has no paint or controls of its
+    // own — its visible surface or button lives inside its shadow root. Inspect
+    // only nodes owned by that shadow root at (x, y) before treating the host as
+    // invisible, so real web components stay clickable while transparent
+    // shadow-DOM clickjack overlays are still pierced.
+    function shadowInspect(el, x, y, depth = 0) {
+        const sr = el.shadowRoot;
+        if (!sr || typeof sr.elementsFromPoint !== "function" || depth > 8) return null;
+        const wasPeeling = peelStyle.isConnected;
+        if (wasPeeling) peelStyle.remove();
+        const wasHost = host.isConnected;
+        if (wasHost) host.style.display = "none";
+        let innerStack = [];
+        try { innerStack = sr.elementsFromPoint(x, y); } catch (_) {}
+        if (wasHost) host.style.display = "";
+        if (wasPeeling) document.documentElement.appendChild(peelStyle);
+        for (const inner of innerStack) {
+            if (inner === el || inner.getRootNode() !== sr) continue;
+            const ics = getComputedStyle(inner);
+            const vis = visibleWhy(inner, ics);
+            if (vis) return { vis: `shadow ${vis}`, prot: null };
+            const prot = protectedWhy(inner);
+            if (prot) return { vis: null, prot: `shadow ${prot}` };
+            if (inner.shadowRoot) {
+                const deep = shadowInspect(inner, x, y, depth + 1);
+                if (deep) return deep;
+            }
+        }
         return null;
     }
 
@@ -426,8 +461,12 @@
         let stoppedAt = -1;
         for (let i = 0; i < stack.length && i < MAX_REPORT; i++) {
             const el = stack[i], cs = getComputedStyle(el);
-            const vis  = visibleWhy(el, cs);
-            const prot = vis ? null : protectedWhy(el);
+            let vis  = visibleWhy(el, cs);
+            let prot = vis ? null : protectedWhy(el);
+            if (!vis && !prot && el.shadowRoot) {
+                const sh = shadowInspect(el, x, y);
+                if (sh) { vis = sh.vis; prot = sh.prot; }
+            }
             const rec  = { i: i + 1, name: shortName(el), size: sizeOf(el), how: "" };
 
             if (stoppedAt !== -1)      rec.how = "below — not considered";
@@ -695,18 +734,20 @@
     // while the user is typing somewhere real.
     function onKey(e) {
         if (!active) return;
-        const t = document.activeElement;
-        if (t && (t.isContentEditable ||
-                  /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;
 
         const k = e.key.toLowerCase();
+        // Esc always stops Piercer, even when a search box or form field has focus.
+        // Single-letter shortcuts still yield to typing.
         if (k === "escape") {
             e.preventDefault(); e.stopPropagation();
             stop();
             if (hasChrome) chrome.runtime.sendMessage({ type: "MTP_EXITED" }).catch(() => {});
             return;
         }
+        const t = document.activeElement;
+        if (t && (t.isContentEditable ||
+                  /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
         if (k === "f") {
             e.preventDefault(); e.stopPropagation();
             frozen = !frozen;
@@ -751,7 +792,16 @@
         }
     }
 
+    function askMode() {
+        if (!hasChrome) return;
+        try {
+            chrome.runtime.sendMessage({ type: "MTP_ASK" })
+                .then((r) => { if (r && r.on) start(); else if (active) stop(); }, () => {});
+        } catch (_) { /* extension reloaded under us: stay off */ }
+    }
+
     addEventListener("pagehide", () => { if (active) stop(); });
+    addEventListener("pageshow", (e) => { if (e.persisted) askMode(); });
 
     if (hasChrome) {
         chrome.runtime.onMessage.addListener((msg) => {
@@ -761,10 +811,7 @@
         // Sticky per tab (Piercer 0.8.0): a new document asks whether its tab was
         // piercing before it navigated here, and picks up where it left off.
         // start() announces itself as always: the ring, the outline, the HUD.
-        try {
-            chrome.runtime.sendMessage({ type: "MTP_ASK" })
-                .then((r) => { if (r && r.on) start(); }, () => {});
-        } catch (_) { /* extension reloaded under us: stay off */ }
+        askMode();
     }
 
     // Test hook: the harness needs to drive a pass without a real pointer.
