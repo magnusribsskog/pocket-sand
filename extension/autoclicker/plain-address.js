@@ -126,21 +126,28 @@ globalThis.PocketSandPlain = (() => {
     const isMtnFor = (k, pk) => parseMtnKey(k)?.pageKey === pk;
 
     // Apply idempotent delta ops to a page's stored clicker array; never resurrects deleted clickers.
-    function applyOps(present, currentVal, ops) {
+    function applyOps(present, currentVal, ops, deletedUids = null) {
         let corrupt = !!(present && !Array.isArray(currentVal)), changed = false;
         let list = Array.isArray(currentVal) ? currentVal.map(clone) : [];
-        const idMap = {};
+        const idMap = {}, del = deletedUids ? new Set(deletedUids) : new Set(), deleted = [], droppedCreates = [];
+        const markDel = (u) => {
+            if (typeof u === "string" && u && !u.startsWith("#") && !del.has(u)) { del.add(u); deleted.push(u); }
+        };
         for (const op of ops || []) {
             if (!op || typeof op !== "object") continue;
             if (corrupt) {
                 if (op.op === "removePage") { corrupt = false; list = []; changed = true; continue; }
-                return { ok: false, corrupt: true, list: [], changed: false, idMap };
+                return { ok: false, corrupt: true, list: [], changed: false, idMap, deleted, droppedCreates };
             }
             if (op.op === "removePage") {
-                if (!op.onlyIfCorrupt && (list.length || present)) { list = []; changed = true; }
+                if (!op.onlyIfCorrupt && (list.length || present)) {
+                    for (const r of list) if (r && r.uid) markDel(r.uid);
+                    list = []; changed = true;
+                }
             } else if (op.op === "create") {
                 const rec = record(clone(op.record));
                 if (!rec || typeof rec !== "object" || Array.isArray(rec)) continue;
+                if (rec.uid && del.has(rec.uid)) { droppedCreates.push(rec.uid); continue; }
                 const dup = rec.uid && list.find(r => r && r.uid === rec.uid);
                 if (dup) { if (isSafeId(dup.id)) idMap[rec.uid] = dup.id; continue; }
                 const used = new Set(list.filter(r => r && isSafeId(r.id)).map(r => r.id));
@@ -166,7 +173,13 @@ globalThis.PocketSandPlain = (() => {
                 if (fields.trapped === true && t.trapV !== 2) { t.trapV = 2; changed = true; }
             } else if (op.op === "remove") {
                 const cids = new Set(op.cids || []), sigs = op.rawSigs?.length ? new Set(op.rawSigs) : null;
-                const next = list.filter(r => !cids.has(clickerKey(r)) && !(sigs && sigs.has(canonJson(record(r)))));
+                for (const k of cids) markDel(k);
+                const next = [];
+                for (const r of list) {
+                    if (cids.has(clickerKey(r)) || (sigs && sigs.has(canonJson(record(r))))) {
+                        if (r && r.uid) markDel(r.uid);
+                    } else next.push(r);
+                }
                 if (next.length !== list.length) { list = next; changed = true; }
             } else if (op.op === "import") {
                 let max = list.reduce((m, r) => r && isSafeId(r.id) ? Math.max(m, r.id) : m, 0);
@@ -174,7 +187,7 @@ globalThis.PocketSandPlain = (() => {
                     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
                     const rec = record(clone(raw));
                     if (rec.uid && list.some(r => r && r.uid === rec.uid)) continue;
-                    rec.id = ++max; rec.uid = rec.uid || newUid();
+                    rec.id = ++max; rec.uid = (!rec.uid || del.has(rec.uid)) ? newUid() : rec.uid;
                     rec.autoStart = false; rec.trapped = false; rec.imported = true; delete rec.trapSeq;
                     list.push(rec); changed = true;
                 }
@@ -191,7 +204,7 @@ globalThis.PocketSandPlain = (() => {
                 }
             }
         }
-        return { ok: true, corrupt: false, list, changed, idMap };
+        return { ok: true, corrupt: false, list, changed, idMap, deleted, droppedCreates };
     }
 
     return { address, nav, record, pageKey, badNumbers, isSafeId, newUid, clickerKey, canonJson, configOf, mtnKey, parseMtnKey, isMtnFor, applyOps };

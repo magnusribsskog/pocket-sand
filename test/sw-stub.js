@@ -7,12 +7,13 @@ globalThis.PocketSandTestSW = (() => {
     if (v === undefined) return undefined;
     try { return structuredClone(v); } catch (_) { return JSON.parse(JSON.stringify(v)); }
   };
-  const PAGE_PFX = "mt:", MTN_PFX = "mtn:", FOLDED_KEY = "mtw:folded";
+  const PAGE_PFX = "mt:", MTN_PFX = "mtn:", FOLDED_KEY = "mtw:folded", DELETED_KEY = "mtw:deleted";
 
   function createBus(opts = {}) {
     const data = opts.data || {};
     if (opts.initial) Object.assign(data, clone(opts.initial));
     const listeners = new Set();
+    let sid = PocketSandPlain.newUid();
     let hold = false;
     const heldEvents = [];
     let getHook = opts.getHook || null;
@@ -96,10 +97,11 @@ globalThis.PocketSandTestSW = (() => {
       }
       if (stray.length) await storageLocal.remove(stray.length === 1 ? stray[0] : stray).catch(() => {});
       for (const [pageKey, keys] of byPage) {
-        const got = await storageLocal.get([pageKey, FOLDED_KEY, ...keys]);
+        const got = await storageLocal.get([pageKey, FOLDED_KEY, DELETED_KEY, ...keys]);
         const present = Object.prototype.hasOwnProperty.call(got, pageKey) && got[pageKey] !== undefined;
         const foldedArr = Array.isArray(got[FOLDED_KEY]) ? got[FOLDED_KEY] : [];
         const foldedSet = new Set(foldedArr);
+        const deletedArr = Array.isArray(got[DELETED_KEY]) ? got[DELETED_KEY] : [];
         const ops = [], toZero = {}, toRemove = [], newlyFolded = [];
         for (const mk of keys) {
           if (!Object.prototype.hasOwnProperty.call(got, mk)) continue;
@@ -110,13 +112,22 @@ globalThis.PocketSandTestSW = (() => {
           toZero[mk] = null; toRemove.push(mk); newlyFolded.push(docId); foldedSet.add(docId);
         }
         if (newlyFolded.length) {
-          const res = PocketSandPlain.applyOps(present, got[pageKey], ops);
+          const res = PocketSandPlain.applyOps(present, got[pageKey], ops, deletedArr);
           if (!res.ok) { await storageLocal.remove(toRemove.length === 1 ? toRemove[0] : toRemove).catch(() => {}); continue; }
-          if (res.list.length > 0 && res.changed) {
-            await storageLocal.set(Object.assign(
-              { [pageKey]: res.list, [FOLDED_KEY]: foldedArr.concat(newlyFolded).slice(-64) }, toZero));
-          } else if (res.list.length === 0 && (present || res.changed)) {
-            await storageLocal.remove(pageKey);
+          const nextFolded = foldedArr.concat(newlyFolded);
+          const nextDeleted = res.deleted.length ? deletedArr.concat(res.deleted) : null;
+          const dirty = res.changed || !!nextDeleted || ops.length > 0 || (!res.list.length && present);
+          if (res.list.length > 0) {
+            if (dirty) {
+              const batch = Object.assign({ [FOLDED_KEY]: nextFolded }, toZero);
+              if (res.changed) batch[pageKey] = res.list;
+              if (nextDeleted) batch[DELETED_KEY] = nextDeleted;
+              await storageLocal.set(batch);
+            }
+          } else {
+            if (nextDeleted) await storageLocal.set({ [DELETED_KEY]: nextDeleted });
+            if (present || res.changed) await storageLocal.remove(pageKey);
+            if (dirty) await storageLocal.set(Object.assign({ [FOLDED_KEY]: nextFolded }, toZero));
           }
         }
         if (toRemove.length) await storageLocal.remove(toRemove.length === 1 ? toRemove[0] : toRemove).catch(() => {});
@@ -128,7 +139,7 @@ globalThis.PocketSandTestSW = (() => {
         k.startsWith(MTN_PFX) && (!pageKey || PocketSandPlain.isMtnFor(k, pageKey))).sort();
       if (!ks.length) return;
       const g = await storageLocal.get(ks);
-      const closed = ks.filter(k => g[k] === null || typeof g[k] !== "object" || g[k].closed);
+      const closed = ks.filter(k => g[k] === null || typeof g[k] !== "object" || g[k].closed || g[k].sid !== sid);
       if (closed.length) await swFold(closed);
     }
 
@@ -136,17 +147,29 @@ globalThis.PocketSandTestSW = (() => {
       if (typeof key !== "string" || !key.startsWith(PAGE_PFX) || key.length <= PAGE_PFX.length)
         return { ok: false, err: "invalid page key" };
       await swSweepClosed(key);
-      const got = await storageLocal.get(key);
+      const got = await storageLocal.get([key, DELETED_KEY]);
       const present = Object.prototype.hasOwnProperty.call(got, key) && got[key] !== undefined;
-      const res = PocketSandPlain.applyOps(present, got[key], ops);
+      const deletedArr = Array.isArray(got[DELETED_KEY]) ? got[DELETED_KEY] : [];
+      const res = PocketSandPlain.applyOps(present, got[key], ops, deletedArr);
       if (!res.ok) return { ok: false, corrupt: !!res.corrupt, err: "unexpected data format in storage (not a list)" };
-      if (res.list.length > 0) { if (res.changed) await storageLocal.set({ [key]: res.list }); }
-      else if (present || res.changed) await storageLocal.remove(key);
-      return { ok: true, list: res.list, idMap: res.idMap };
+      const nextDeleted = res.deleted.length ? deletedArr.concat(res.deleted) : null;
+      if (res.list.length > 0) {
+        if (res.changed || nextDeleted) {
+          const batch = {};
+          if (res.changed) batch[key] = res.list;
+          if (nextDeleted) batch[DELETED_KEY] = nextDeleted;
+          await storageLocal.set(batch);
+        }
+      } else {
+        if (nextDeleted) await storageLocal.set({ [DELETED_KEY]: nextDeleted });
+        if (present || res.changed) await storageLocal.remove(key);
+      }
+      return { ok: true, list: res.list, idMap: res.idMap, droppedCreates: res.droppedCreates, sid };
     }
 
     function dispatchMessage(msg) {
       if (!msg) return Promise.resolve();
+      if (msg.type === "MT_SESSION") return Promise.resolve({ ok: true, sid });
       if (msg.type === "MT_MUTATE" || msg.type === "MT_FOLD") {
         const run = msg.type === "MT_MUTATE"
           ? () => swMutate(msg.key, msg.ops)

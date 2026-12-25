@@ -415,6 +415,32 @@ function clickOnce(tab, c) {
   assert("In-flight create + rapid edit persists edit and cannot resurrect clicker deleted by another tab",
     live13 === c13 && stored13?.length === 1 && stored13[0].intervalMs === 333 && afterDelete13 === undefined,
     `sameObj=${live13 === c13}, stored13=${JSON.stringify(stored13?.map(r => r.intervalMs))}, afterDelete=${JSON.stringify(afterDelete13)}`);
+
+  // ── 14. Sophie Case 2 end-to-end: hold create reply, delete in Tab B, then Tab A seals on pagehide while _creating (emits create+patch) ──
+  bus.clear();
+  const T14a = await openTab(bus);
+  const T14b = await openTab(bus);
+  let holdAck14 = null;
+  bus.setHooks(null, null, null, (msg, deliver) => {
+    if (msg && msg.type === "MT_MUTATE" && msg.ops?.some(o => o.op === "create") && !holdAck14) {
+      return deliver().then(res => new Promise(r => { holdAck14 = () => r(res); }));
+    }
+    return deliver();
+  });
+  const c14 = T14a.MT.makeClicker({ mode: "element", fp: sampleFp("btn-x", "Button X"), x: 40, y: 40, intervalMs: 1000, stopAfterMin: 0 });
+  await sleep(40); // create committed & delivered to T14b while T14a's reply is still held (_creating=true, _snap=null)
+  bus.setHooks(null, null, null, null);
+  T14b.MT.removeClicker(T14b.MT.clickers.get(1));
+  await sleep(40); // T14b removed c14
+  c14.intervalMs = 555;
+  await T14a.close(); // pagehide seals while _creating with no _snap -> closed mtn emits create U + patch U
+  if (holdAck14) holdAck14();
+  await sleep(40);
+  const mtn14 = Object.keys(bus.data).filter(k => k.startsWith("mtn:"));
+  if (mtn14.length) await bus.swFold(mtn14);
+  await T14b.close();
+  assert("Sophie Case 2 (end-to-end): seal while _creating with no _snap after cross-tab delete does not resurrect clicker",
+    !(KEY in bus.data), JSON.stringify(bus.data[KEY]));
 })().catch(e => assert("harness crashed", false, e.stack)).finally(() => {
   document.getElementById("result").textContent =
     (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + out.join("\n");

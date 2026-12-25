@@ -12,8 +12,8 @@
 //   - the badge is AutoClicker's click counter. Piercer no longer badges:
 //     its on-page announcement (ring, outline, readout) says it is on.
 //   - commands: AutoClicker's alone since Pocket Sand 0.7.0 (Piercer's chord was dropped).
-//   - storage.session, by prefix: AutoClicker's mute (mute:), Piercer's per-tab
-//     mode (mtp:), Keep Awake (awake:).
+//   - storage.session, by prefix: AutoClicker's mute (mute:) and session id
+//     (mtw:sid), Piercer's per-tab mode (mtp:), Keep Awake (awake:).
 //   - storage.local also holds Unlock's site list (unlock:sites), which the
 //     popup and options page write and every page reads itself: Unlock has
 //     no worker part.

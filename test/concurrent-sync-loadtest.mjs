@@ -309,7 +309,7 @@ try {
   await b.wev(`chrome.storage.local.clear()`);
   await b.wev(`chrome.storage.local.set({ ${JSON.stringify(keyTrap)}: ${JSON.stringify([
     rec(1, "btn-x", "Click X", { uid: "u_tx", autoStart: true }),
-    { id: 2, uid: "u_ty", mode: "element", fp: awayFp, fp0: awayFp, x: 40, y: 80, intervalMs: 200, jitterMs: 0, stopAfterMin: 0, autoStart: true, navGuard: false, lifetime: 0 }
+    { id: 2, uid: "u_ty", mode: "element", fp: awayFp, fp0: awayFp, x: 40, y: 80, intervalMs: 2000, jitterMs: 0, stopAfterMin: 0, autoStart: true, navGuard: false, lifetime: 0 }
   ])} })`);
   const T4a = await b.openTab(ORIGIN + "/trap"); const c4a = await T4a.findIso();
   const T4b = await b.openTab(ORIGIN + "/trap"); const c4b = await T4b.findIso();
@@ -356,10 +356,20 @@ try {
   await HOST.runIso(childCtx, `window.__MT._holdSync(false)`);
   await T5b.runIso(c5b, `window.__MT._holdSync(false)`);
   await HOST.close(); await T5b.close(); await POP5.close(); await OPT5.close();
-  const stored5 = await waitFor(() => b.wev(`chrome.storage.local.get(null).then(a => !Object.keys(a).some(k => k.startsWith("mtn:")) ? a[${JSON.stringify(keyFrame)}] : null)`), 6000);
-  ok("Multi-surface (iframe + tab + popup + Settings): Settings deletes X while frames click Y -> X gone, Y=5+2+3=10",
-     stored5?.length === 1 && stored5[0].id === 2 && stored5[0].lifetime === 10,
-     JSON.stringify(stored5?.map(r => ({ id: r.id, life: r.lifetime }))));
+  // Top-frame T5b closes via pagehide and folds immediately (+3 -> 8); Chrome skips
+  // subframe pagehide on host tab close, so the iframe's unclosed mtn (+2) stays
+  // live in storage until next browser start while readers already show 5+2+3=10.
+  const stored5 = await waitFor(() => b.wev(`chrome.storage.local.get(null).then(a => {
+    const hasClosed = Object.entries(a).some(([k, v]) => k.startsWith("mtn:") && (v === null || v?.closed));
+    const list = a[${JSON.stringify(keyFrame)}];
+    return !hasClosed && list?.length === 1 && list[0].lifetime >= 8 ? list : null;
+  })`), 6000);
+  const R5 = await b.openTab(ORIGIN + "/frame-child"); const cr5 = await R5.findIso();
+  const live5 = await R5.runIso(cr5, `[...window.__MT.clickers.values()].map(c => ({ id: c.id, total: c.lifetime + c.count }))`);
+  await R5.close();
+  ok("Multi-surface (iframe + tab + popup + Settings): Settings deletes X while frames click Y -> X gone, reader sees Y=5+2+3=10",
+     stored5?.length === 1 && stored5[0].id === 2 && live5?.length === 1 && live5[0].id === 2 && live5[0].total === 10,
+     `stored=${JSON.stringify(stored5?.map(r => ({ id: r.id, life: r.lifetime })))}, live=${JSON.stringify(live5)}`);
 
   // ── 6. ID reuse: old #1 clicks (unfolded), deleted, fresh tab creates new #1 -> 0 clicks ──
   await b.wev(`chrome.storage.local.clear()`);
@@ -385,7 +395,7 @@ try {
   await T7.C.send("Page.bringToFront");
   // Click #1 flushes at once; clicks #2..N stay buffered inside the 30 s window.
   await T7.runIso(c7, `(() => { window.__MT.start(window.__MT.clickers.get(1)); return true; })()`);
-  await sleep(220);
+  await waitFor(() => T7.runIso(c7, `window.__MT.clickers.get(1).count >= 3`), 3000);
   // Slow next tick to 60 s so clicker stays running with buffered unflushed clicks while SW sleeps.
   await T7.runIso(c7, `(() => { window.__MT.clickers.get(1).intervalMs = 60000; return true; })()`);
   await sleep(500); // let the 400 ms badge timer finish before sleeping SW
@@ -404,7 +414,7 @@ try {
   // 7b. Close tab with SW asleep while clicks are buffered inside the 30 s window
   const base7b = afterReload7a;
   await T7.runIso(c7, `(() => { const c = window.__MT.clickers.get(1); c.intervalMs = 60; window.__MT.start(c); return true; })()`);
-  await sleep(220);
+  await waitFor(() => T7.runIso(c7, `window.__MT.clickers.get(1).count >= 3`), 3000);
   await T7.runIso(c7, `(() => { window.__MT.clickers.get(1).intervalMs = 60000; return true; })()`);
   await sleep(500);
   const beforeClose7b = await T7.runIso(c7, `window.__MT.clickers.get(1).count`);

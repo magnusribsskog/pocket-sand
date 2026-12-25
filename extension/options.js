@@ -55,7 +55,8 @@ function summarise(c) {
 
 async function allPages() {
     const all = await chrome.storage.local.get(null);
-    const byMtn = new Map(), folded = new Set(Array.isArray(all["mtw:folded"]) ? all["mtw:folded"] : []);
+    const byMtn = new Map(), folded = new Set(Array.isArray(all["mtw:folded"]) ? all["mtw:folded"] : []),
+        deleted = new Set(Array.isArray(all["mtw:deleted"]) ? all["mtw:deleted"] : []);
     for (const k of Object.keys(all)) {
         const p = PocketSandPlain.parseMtnKey(k), v = all[k];
         if (!p || !v || typeof v !== "object" || folded.has(p.docId)) continue;
@@ -74,7 +75,7 @@ async function allPages() {
                 if (Array.isArray(v.ops)) ops.push(...v.ops);
                 if (v.c || v.t) ops.push({ op: "fold", clicks: v.c, traps: v.t });
             }
-            const r = PocketSandPlain.applyOps(present, all[k], ops);
+            const r = PocketSandPlain.applyOps(present, all[k], ops, deleted);
             if (r.ok) list = r.list;
         }
         if (list.length) out[k] = list;

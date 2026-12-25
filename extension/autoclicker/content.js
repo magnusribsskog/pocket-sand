@@ -2977,6 +2977,7 @@
             syncLifetime(c);
             if (hasChrome && stillHere()) holdLife();
         }
+        if (hasChrome && stillHere()) ensureSessionId();
         return c;
     }
 
@@ -3262,12 +3263,12 @@
     // active storeKey has succeeded and reconciled with any local clickers,
     // and always preserve raw records that failed during restore().
     const CLICK_FLUSH_MS = 30000;
-    const FOLDED_KEY = "mtw:folded";
+    const FOLDED_KEY = "mtw:folded", DELETED_KEY = "mtw:deleted";
     let docId = plain.newUid();
-    globalThis.__MT_DOC_ID = docId;
     const docClicks = new Map(), docTraps = new Map(), otherMtn = new Map(), mtnTouched = new Set();
     const inflightClosedMtn = new Map(), failedClosedMtn = new Map(), pendingOps = [];
-    let mtnWritten = false, mtnDirty = false, mtnErr = null, mtnTimer = null, lastMtnFlushAt = 0, mtnHelloSent = false;
+    let mtnWritten = false, mtnDirty = false, mtnErr = null, mtnTimer = null, lastMtnFlushAt = 0;
+    let sessionId = null, sessionReq = null, mtnWaitingSession = false;
     let mtnInFlight = Promise.resolve();
     let syncHeld = false, heldChanges = [];
     let saveTimer = null;
@@ -3323,9 +3324,9 @@
         c.count = 0; c._runClicks = 0; syncLifetime(c);
     }
     function rotateDocId() {
-        docId = plain.newUid(); globalThis.__MT_DOC_ID = docId;
+        docId = plain.newUid();
         docClicks.clear(); docTraps.clear();
-        mtnWritten = mtnDirty = mtnHelloSent = false; lastMtnFlushAt = 0;
+        mtnWritten = mtnDirty = mtnWaitingSession = false; lastMtnFlushAt = 0;
         for (const c of clickers.values()) { c.count = 0; c._runClicks = 0; c._docClicks = 0; }
     }
     function sealRoute() {
@@ -3345,45 +3346,78 @@
         if (elapsed >= CLICK_FLUSH_MS) { clearTimeout(mtnTimer); mtnTimer = null; flushMtn(); }
         else if (!mtnTimer) mtnTimer = setTimeout(() => { mtnTimer = null; if (mtnDirty) flushMtn(); }, CLICK_FLUSH_MS - elapsed);
     }
-    function flushMtn({ closed = false, ops = null, sentPending = null, touchedSkipped = null } = {}) {
-        if (!hasChrome || !stillHere() || storeState !== "ready") return Promise.resolve();
-        clearTimeout(mtnTimer); mtnTimer = null;
+    function ensureSessionId() {
+        if (sessionId) return Promise.resolve(sessionId);
+        if (!hasChrome || !stillHere()) return Promise.resolve(null);
+        if (!sessionReq) {
+            sessionReq = Promise.resolve(chrome.runtime.sendMessage({ type: "MT_SESSION" }))
+                .then(r => (r && typeof r.sid === "string" && r.sid) ? (sessionId = r.sid) : null, () => null)
+                .finally(() => { sessionReq = null; });
+        }
+        return sessionReq;
+    }
+    function buildMtnPayload({ closed = false, ops = null } = {}) {
         const clicks = {}, traps = {};
         for (const [cid, n] of docClicks) if (n > 0) clicks[cid] = n;
         for (const [cid, seq] of docTraps) traps[cid] = seq;
         const hasC = Object.keys(clicks).length > 0, hasT = Object.keys(traps).length > 0, hasO = !!(ops && ops.length);
-        if (!hasC && !hasT && !hasO && !(closed && mtnWritten)) return mtnInFlight;
-        if (!closed && !hasO && !mtnDirty && !mtnErr) return mtnInFlight;
+        if (!hasC && !hasT && !hasO && !(closed && mtnWritten)) return null;
         const payload = {};
         if (hasC) payload.c = clicks;
         if (hasT) payload.t = traps;
         if (hasO) payload.ops = ops;
         if (closed) payload.closed = true;
+        if (sessionId) payload.sid = sessionId;
+        return payload;
+    }
+    function flushMtn({ closed = false, ops = null, sentPending = null, touchedSkipped = null } = {}) {
+        if (!hasChrome || !stillHere() || storeState !== "ready") return Promise.resolve();
+        clearTimeout(mtnTimer); mtnTimer = null;
+        const initial = buildMtnPayload({ closed, ops });
+        if (!initial) return mtnInFlight;
+        if (!closed && !initial.ops && !mtnDirty && !mtnErr) return mtnInFlight;
         const mk = currentMtnKey();
-        if (!closed && !mtnHelloSent) {
-            mtnHelloSent = true;
-            try { chrome.runtime.sendMessage({ type: "MT_DOC_HELLO", docId }).catch(() => {}); } catch (_) {}
-        }
+        const commit = (payload) => {
+            if (closed) inflightClosedMtn.set(mk, payload);
+            else if (mk === currentMtnKey()) mtnWritten = true;
+            const ok = () => {
+                inflightClosedMtn.delete(mk);
+                if (!closed && mk === currentMtnKey()) mtnWritten = true;
+                if (sentPending) for (const op of sentPending) { const i = pendingOps.indexOf(op); if (i !== -1) pendingOps.splice(i, 1); }
+                if (touchedSkipped) for (const s of touchedSkipped) s.stored = true;
+                failedClosedMtn.delete(mk);
+                if (mtnErr && !failedClosedMtn.size && !mtnDirty) { mtnErr = null; syncNotice(); }
+            };
+            const fail = (err) => {
+                inflightClosedMtn.delete(mk);
+                if (closed) failedClosedMtn.set(mk, payload); else mtnDirty = true;
+                mtnErr = (err && err.message) || "storage write failed"; noticeHidden = false; syncNotice();
+            };
+            try {
+                return Promise.resolve(chrome.storage.local.set({ [mk]: payload })).then(ok, fail);
+            } catch (err) { fail(err); return Promise.resolve(); }
+        };
         lastMtnFlushAt = Date.now(); mtnDirty = false;
-        if (closed) inflightClosedMtn.set(mk, payload);
-        const ok = () => {
-            inflightClosedMtn.delete(mk);
-            if (!closed && mk === currentMtnKey()) mtnWritten = true;
-            if (sentPending) for (const op of sentPending) { const i = pendingOps.indexOf(op); if (i !== -1) pendingOps.splice(i, 1); }
-            if (touchedSkipped) for (const s of touchedSkipped) s.stored = true;
-            failedClosedMtn.delete(mk);
-            if (mtnErr && !failedClosedMtn.size && !mtnDirty) { mtnErr = null; syncNotice(); }
-        };
-        const fail = (err) => {
-            inflightClosedMtn.delete(mk);
-            if (closed) failedClosedMtn.set(mk, payload); else mtnDirty = true;
-            mtnErr = (err && err.message) || "storage write failed"; noticeHidden = false; syncNotice();
-        };
-        try {
-            const p = Promise.resolve(chrome.storage.local.set({ [mk]: payload })).then(ok, fail);
-            mtnInFlight = p;
-            return p;
-        } catch (err) { fail(err); return Promise.resolve(); }
+        if (closed || sessionId) {
+            mtnInFlight = commit(initial);
+            return mtnInFlight;
+        }
+        if (mtnWaitingSession) return mtnInFlight;
+        mtnWaitingSession = true;
+        const p = ensureSessionId().then((sid) => {
+            mtnWaitingSession = false;
+            if (mk !== currentMtnKey() || !stillHere() || storeState !== "ready") return;
+            if (!sid) {
+                mtnDirty = true; mtnErr = "could not reach Pocket Sand worker"; noticeHidden = false; syncNotice();
+                return;
+            }
+            const latest = buildMtnPayload({ closed: false, ops });
+            if (!latest) return;
+            clearTimeout(mtnTimer); mtnTimer = null; lastMtnFlushAt = Date.now(); mtnDirty = false;
+            return commit(latest);
+        });
+        mtnInFlight = p;
+        return p;
     }
     function retryFailedMtn() {
         return Promise.all([...failedClosedMtn].map(([mk, payload]) =>
@@ -3527,15 +3561,22 @@
         try {
             return Promise.resolve(chrome.runtime.sendMessage({ type: "MT_MUTATE", key, ops })).then((res) => {
                 if (!res || !res.ok) return onFail(new Error((res && res.err) || "storage write failed"));
+                if (typeof res.sid === "string" && res.sid && !sessionId) sessionId = res.sid;
                 if (storeKey === key) for (const op of sentPending) {
                     const i = pendingOps.indexOf(op); if (i !== -1) pendingOps.splice(i, 1);
                 }
                 for (const s of touchedSkipped) s.stored = true;
                 const list = Array.isArray(res.list) ? res.list : [];
+                const dropped = new Set(res.droppedCreates || []);
                 let missingUncreated = false;
                 for (const t of touched) {
                     if (t.kind === "create") { t.c._creating = false; t.c._creatingSnap = null; }
                     t.c._sentSigs?.delete(t.sig);
+                    if (t.c.uid && dropped.has(t.c.uid)) {
+                        if (clickers.get(t.c.id) === t.c) detachClicker(t.c);
+                        docClicks.delete(t.c.uid); docTraps.delete(t.c.uid);
+                        continue;
+                    }
                     const assigned = t.c.uid && res.idMap?.[t.c.uid];
                     if (assigned && t.c.id !== assigned && clickers.get(t.c.id) === t.c) rekeyClicker(t.c, assigned);
                     const rec = list.find(r => plain.clickerKey(r) === plain.clickerKey(t.c));
@@ -3757,7 +3798,8 @@
         if (typeof chrome.storage.local.getKeys === "function") {
             const allKeys = await chrome.storage.local.getKeys();
             mtnKeys = allKeys.filter(k => plain.isMtnFor(k, key));
-            if (mtnKeys.length) readKeys = [key, ARM_KEY, FOLDED_KEY, ...mtnKeys];
+            if (mtnKeys.length || inflightClosedMtn.size || failedClosedMtn.size)
+                readKeys = [key, ARM_KEY, FOLDED_KEY, DELETED_KEY, ...mtnKeys];
         }
         const got = await chrome.storage.local.get(readKeys);
         const armed = got[ARM_KEY] !== false;
@@ -3765,6 +3807,7 @@
         let value = got[key];
         if (storeKey === key) {
             const folded = new Set(Array.isArray(got[FOLDED_KEY]) ? got[FOLDED_KEY] : []);
+            const deleted = new Set(Array.isArray(got[DELETED_KEY]) ? got[DELETED_KEY] : []);
             const pendingMtnOps = [], seenMk = new Set();
             let needFold = false;
             const mine = currentMtnKey();
@@ -3786,7 +3829,7 @@
                 }
             }
             if (pendingMtnOps.length && (!present || Array.isArray(value))) {
-                const proj = plain.applyOps(present, value, pendingMtnOps);
+                const proj = plain.applyOps(present, value, pendingMtnOps, deleted);
                 if (proj.ok) value = proj.list;
             }
             if (needFold) try { chrome.runtime.sendMessage({ type: "MT_FOLD", key }).catch(() => {}); } catch (_) {}
