@@ -29,9 +29,21 @@ async function modeOf(tabId) {
 }
 
 async function setMode(tabId, on) {
-    if (on) await chrome.storage.session.set({ [MTP_KEY(tabId)]: true });
-    else    await chrome.storage.session.remove(MTP_KEY(tabId));
-    chrome.tabs.sendMessage(tabId, { type: "MTP_SET", on }).catch(() => {});
+    if (on) {
+        await chrome.storage.session.set({ [MTP_KEY(tabId)]: true });
+        try {
+            const seen = await chrome.scripting.executeScript({
+                target: { tabId, allFrames: true },
+                func: () => !window.__MTP_LOADED
+            });
+            const documentIds = seen.filter(r => r.result === true).map(r => r.documentId);
+            if (documentIds.length)
+                await chrome.scripting.executeScript({ target: { tabId, documentIds }, files: ["piercer/content.js"] });
+        } catch (_) {}
+    } else {
+        await chrome.storage.session.remove(MTP_KEY(tabId));
+    }
+    await chrome.tabs.sendMessage(tabId, { type: "MTP_SET", on }).catch(() => {});
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -39,8 +51,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     // Esc in any frame stops the whole tab — the frame reports, we broadcast.
     if (msg.type === "MTP_EXITED" && sender.tab && sender.tab.id)
         setMode(sender.tab.id, false);
-    if (msg.type === "MTP_SETTAB" && msg.tabId)
-        setMode(msg.tabId, !!msg.on);
+    if (msg.type === "MTP_SETTAB" && msg.tabId) {
+        setMode(msg.tabId, !!msg.on).then(() => reply(true), () => reply(false));
+        return true;
+    }
     // A fresh document asking whether its tab is piercing.
     if (msg.type === "MTP_ASK" && sender.tab && sender.tab.id) {
         modeOf(sender.tab.id).then(on => reply({ on }), () => reply({ on: false }));

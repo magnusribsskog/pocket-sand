@@ -10,8 +10,21 @@ async function grabAt(tabId, frameId) {
             target: { tabId, documentIds: [injected.documentId] },
             func: () => window.__MTG?.openAtLast()
         });
-        if (opened?.result === "no-point")
-            toast(tabId, frameId, "Pocket Sand was reloaded. Refresh this page (F5) to use it here.");
+        if (opened?.result === "no-point") {
+            const [hasUnlock] = await chrome.scripting.executeScript({
+                target: { tabId, documentIds: [injected.documentId] },
+                func: () => !!window.__MTU_LOADED
+            });
+            if (hasUnlock?.result) {
+                toast(tabId, frameId, "Pocket Sand was reloaded. Refresh this page (F5) to use it here.");
+            } else {
+                await chrome.scripting.executeScript({
+                    target: { tabId, documentIds: [injected.documentId] },
+                    files: ["unlock/content.js"]
+                });
+                toast(tabId, frameId, "Pocket Sand just loaded on this tab — right-click the image again.");
+            }
+        }
         return opened?.result;
     } catch (_) {
         toast(tabId, frameId, "Pocket Sand cannot run on this page.");

@@ -402,7 +402,7 @@
     // ── State ───────────────────────────────────────────────────────────────
     const clickers = new Map();     // id → clicker
     let nextId = 1;
-    let lastCtx = { x: 40, y: 40 }; // last right-click, page coords
+    let lastCtx = null; // last right-click, page coords (null until seen in this document)
     let picking = false;
 
     // ── Orphans (v0.5.19) ───────────────────────────────────────────────────
@@ -3738,8 +3738,15 @@
                 // Since 0.5.16 the drop is AIMED (see aimAt): on a control it
                 // becomes an element clicker, on a surface a pinned point, on
                 // the bare page the coordinate it always was.
-                const a = aimAt(lastCtx.x, lastCtx.y);
-                const c = makeClicker({ mode: a.mode, x: lastCtx.x, y: lastCtx.y,
+                const pt = lastCtx || (window.__MT_LAST_CTX
+                    ? { x: window.__MT_LAST_CTX.pageX, y: window.__MT_LAST_CTX.pageY }
+                    : null);
+                if (!pt) {
+                    enterPickMode(null, "Pocket Sand just loaded on this tab — click what to auto-click (Esc to cancel)");
+                    break;
+                }
+                const a = aimAt(pt.x, pt.y);
+                const c = makeClicker({ mode: a.mode, x: pt.x, y: pt.y,
                                         fp: a.fp, rel: a.rel, pin: a.pin, placed: true,
                                         nav: a.nav, navGuard: !!(a.nav && a.nav.guard) });
                 c.el = a.el || null; c.pinEl = a.pinEl || null;
@@ -3799,7 +3806,7 @@
         start, stop, stopAll, startAll, removeAll, save,
         enterPickMode, exitPickMode, fingerprint, refind, handleMessage,
         _routeChange: onRouteChange,
-        _setCtx: (x, y) => { lastCtx = { x, y }; },
+        _setCtx: (x, y) => { lastCtx = x == null ? null : { x, y }; },
         _parseNum: parseNum,
         _navIntent: navIntent,
         _navSentence: navSentence,
