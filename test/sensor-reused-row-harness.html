@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html>
+<!--
+  Pocket Sand AutoClicker — watched reused-row & aria-label regression harness
+  Run via `node test/run-harnesses.mjs sensor-reused-row-harness`.
+-->
+<head><meta charset="utf-8"><title>Pocket Sand — watched reused-row harness</title>
+<style>
+  body { font-family: monospace; background: #111; color: #ccc; margin: 16px; }
+  ul { list-style: none; padding: 0; margin: 12px 0; }
+  li { height: 32px; display: flex; gap: 12px; align-items: center; }
+  table { border-collapse: collapse; margin: 12px 0; }
+  td { padding: 4px 10px; border: 1px solid #333; }
+  #result { white-space: pre-wrap; margin-top: 16px; }
+</style>
+</head>
+<body>
+
+<button id="buy">Order more</button>
+<a id="link" href="https://elsewhere.example/order">Order page</a>
+<div id="arena"></div>
+<div id="result">RUNNING…</div>
+
+<script>
+window.chrome = {
+    storage: {
+        local: {
+            _data: {},
+            async get(keys) {
+                if (keys == null) return { ...this._data };
+                const out = {};
+                for (const k of [].concat(keys))
+                    if (this._data[k] !== undefined) out[k] = this._data[k];
+                return out;
+            },
+            async set(obj) { Object.assign(this._data, obj); },
+            async remove(k) { delete this._data[k]; }
+        },
+        onChanged: { addListener() {} }
+    },
+    runtime: {
+        id: "harness",
+        onMessage: { addListener() {} },
+        sendMessage() { return Promise.resolve(); }
+    }
+};
+let buyClicks = 0, linkClicks = 0;
+document.getElementById("buy").addEventListener("click", () => buyClicks++);
+document.getElementById("link").addEventListener("click", (e) => { linkClicks++; e.preventDefault(); });
+</script>
+
+<script src="../extension/autoclicker/plain-address.js"></script>
+<script src="../extension/autoclicker/content.js"></script>
+
+<script>
+const lines = [];
+let pass = 0, fail = 0;
+window.addEventListener("error", (e) => {
+    fail++;
+    lines.push(`FAIL  HARNESS ERROR: ${e.message} @ ${e.filename}:${e.lineno}`);
+    document.getElementById("result").textContent = `${pass} passed, ${fail} FAILED\n` + lines.join("\n");
+});
+window.addEventListener("unhandledrejection", (e) => {
+    fail++;
+    lines.push(`FAIL  HARNESS REJECTION: ${e.reason && e.reason.stack || e.reason}`);
+    document.getElementById("result").textContent = `${pass} passed, ${fail} FAILED\n` + lines.join("\n");
+});
+function assert(name, cond, detail) {
+    lines.push(`${cond ? "PASS" : "FAIL"}  ${name}${cond || !detail ? "" : "  — " + detail}`);
+    cond ? pass++ : fail++;
+    document.getElementById("result").textContent = "IN PROGRESS…\n\n" + lines.join("\n");
+}
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+
+(async () => {
+    const MT = window.__MT;
+    const buy = document.getElementById("buy");
+    const link = document.getElementById("link");
+    const arena = document.getElementById("arena");
+    const fpBuy = MT.fingerprint(buy);
+    const fpLink = MT.fingerprint(link);
+
+    const mountList = () => {
+        arena.innerHTML =
+            '<ul><li><span class="name">Apples</span> <span class="qty">12</span></li>' +
+            '<li><span class="name">Pears</span> <span class="qty">40</span></li></ul>';
+        return arena.querySelector(".qty");
+    };
+
+    // 1. Control (button): Apples drops 12 -> 3 in place -> clicks.
+    {
+        const qty = mountList();
+        const fpS = MT.fingerprint(qty);
+        buyClicks = 0;
+        const c = MT.makeClicker({
+            mode: "element", fp: structuredClone(fpBuy), x: 60, y: 20,
+            stopAfterN: 1, intervalMs: 50, stopAfterMin: 0,
+            sensor: { fp: structuredClone(fpS), cond: "lte", value: "5" }
+        });
+        c.sensorEl = qty;
+        MT.start(c);
+        await wait(80);
+        const before = buyClicks;
+        qty.textContent = "3";
+        await wait(160);
+        assert("button control: Apples 12 -> 3 clicks",
+            before === 0 && buyClicks === 1, `before=${before}, after=${buyClicks}, status="${c.status}"`);
+        MT.removeClicker(c);
+    }
+
+    // 2. Reused row in place (button): Apples rewritten to Plums, 3 -> zero clicks, honest reason.
+    {
+        const qty = mountList();
+        const fpS = MT.fingerprint(qty);
+        buyClicks = 0;
+        const c = MT.makeClicker({
+            mode: "element", fp: structuredClone(fpBuy), x: 60, y: 20,
+            stopAfterN: 1, intervalMs: 50, stopAfterMin: 0,
+            sensor: { fp: structuredClone(fpS), cond: "lte", value: "5" }
+        });
+        c.sensorEl = qty;
+        MT.start(c);
+        await wait(80);
+        arena.querySelector(".name").textContent = "Plums";
+        qty.textContent = "3";
+        await wait(250);
+        assert("button reused row: Apples -> Plums, 3 refuses to click and names row change",
+            buyClicks === 0 && /Apples/.test(c.status) && /Plums/.test(c.status),
+            `clicks=${buyClicks}, status="${c.status}"`);
+        // 3. Scrolling Apples back into the row resumes clicking.
+        arena.querySelector(".name").textContent = "Apples";
+        await wait(200);
+        assert("button reused row scroll-back: Apples returning to the row resumes clicking",
+            buyClicks === 1, `clicks=${buyClicks}, status="${c.status}"`);
+        MT.removeClicker(c);
+    }
+
+    // 4. Reused table row whose watched cell has an author ID (Finding 5): Apples -> Plums, 0 -> zero clicks.
+    {
+        arena.innerHTML =
+            '<table><tbody><tr id="row1"><td class="name">Apples</td><td class="stock" id="s1">10</td></tr></tbody></table>';
+        const stock = document.getElementById("s1");
+        const fpS = MT.fingerprint(stock);
+        buyClicks = 0;
+        const c = MT.makeClicker({
+            mode: "element", fp: structuredClone(fpBuy), x: 60, y: 20,
+            intervalMs: 60, stopAfterMin: 0,
+            sensor: { fp: structuredClone(fpS), cond: "lte", value: "2" }
+        });
+        c.el = buy; c.sensorEl = stock;
+        MT.start(c);
+        await wait(200);
+        const before = buyClicks;
+        arena.querySelector("#row1 .name").textContent = "Plums";
+        stock.textContent = "0";
+        await wait(300);
+        assert("table row reused in place (watched cell has id): zero clicks and names row change",
+            before === 0 && buyClicks === 0 && /Apples/.test(c.status) && /Plums/.test(c.status),
+            `before=${before}, after=${buyClicks}, status="${c.status}"`);
+        MT.removeClicker(c);
+    }
+
+    // 5. Control (real link): Apples drops 12 -> 3 -> link fires once.
+    {
+        const qty = mountList();
+        const fpS = MT.fingerprint(qty);
+        linkClicks = 0;
+        const c = MT.makeClicker({
+            mode: "element", fp: structuredClone(fpLink), x: 160, y: 20,
+            stopAfterN: 1, intervalMs: 50, stopAfterMin: 0, nav: { kind: "link" }, navGuard: true,
+            sensor: { fp: structuredClone(fpS), cond: "lte", value: "5" }
+        });
+        c.sensorEl = qty;
+        MT.start(c);
+        await wait(200);
+        qty.textContent = "3";
+        await wait(3400);
+        assert("real link control: Apples 12 -> 3 fires once",
+            linkClicks === 1 && !c.running, `linkClicks=${linkClicks}, status="${c.status}"`);
+        MT.removeClicker(c);
+    }
+
+    // 6. Reused row in place (real link): Apples -> Plums, 3 -> zero clicks, waits with reason then stops sad.
+    {
+        const qty = mountList();
+        const fpS = MT.fingerprint(qty);
+        linkClicks = 0;
+        const c = MT.makeClicker({
+            mode: "element", fp: structuredClone(fpLink), x: 160, y: 20,
+            stopAfterN: 1, intervalMs: 50, stopAfterMin: 0, nav: { kind: "link" }, navGuard: true,
+            sensor: { fp: structuredClone(fpS), cond: "lte", value: "5" }
+        });
+        c.sensorEl = qty;
+        MT.start(c);
+        await wait(200);
+        arena.querySelector(".name").textContent = "Plums";
+        qty.textContent = "3";
+        await wait(5400);
+        assert("real link reused row: Apples -> Plums, 3 causes zero clicks and stops sad with reason",
+            linkClicks === 0 && !c.running && c.sad && /Apples/.test(c.status) && /Plums/.test(c.status),
+            `linkClicks=${linkClicks}, running=${c.running}, sad=${c.sad}, status="${c.status}"`);
+        MT.removeClicker(c);
+    }
+
+    // 7. Bare unclassed watched node whose reading already changed before resolve (same row, same slot): still counts as same element.
+    {
+        arena.innerHTML = '<ul><li><span>Apples</span> <span>12</span></li><li><span>Pears</span> <span>40</span></li></ul>';
+        const span12 = arena.querySelectorAll("li")[0].querySelectorAll("span")[1];
+        const fpS = MT.fingerprint(span12);
+        span12.textContent = "3";   // reading changed before c.sensorEl is attached (like after a reload)
+        buyClicks = 0;
+        const c = MT.makeClicker({
+            mode: "element", fp: structuredClone(fpBuy), x: 60, y: 20,
+            stopAfterN: 1, intervalMs: 50, stopAfterMin: 0,
+            sensor: { fp: structuredClone(fpS), cond: "lte", value: "5" }
+        });
+        MT.start(c);
+        await wait(200);
+        assert("changed reading alone on unclassed slot: still counts as the same element and clicks",
+            buyClicks === 1, `clicks=${buyClicks}, status="${c.status}"`);
+        MT.removeClicker(c);
+    }
+
+    // 8. Unproven repair (row re-rendered in a different slot AND reading changed, no author ID/hpath): treated as lost.
+    {
+        const qty = mountList();
+        const fpS = MT.fingerprint(qty);
+        arena.innerHTML =
+            '<ul><li><span class="name">Plums</span> <span class="qty">99</span></li>' +
+            '<li><span class="name">Pears</span> <span class="qty">40</span></li>' +
+            '<li><span class="name">Oranges</span> <span class="qty">20</span></li>' +
+            '<li><span class="name">Apples</span> <span class="qty">3</span></li></ul>';
+        buyClicks = 0;
+        const c = MT.makeClicker({
+            mode: "element", fp: structuredClone(fpBuy), x: 60, y: 20,
+            stopAfterN: 1, intervalMs: 50, stopAfterMin: 0,
+            sensor: { fp: structuredClone(fpS), cond: "lte", value: "5" }
+        });
+        MT.start(c);
+        await wait(200);
+        assert("unproven sensor repair (moved slot + changed reading, no id): treated as lost with zero clicks",
+            buyClicks === 0 && !c.sensorEl, `clicks=${buyClicks}, sensorEl=${!!c.sensorEl}, status="${c.status}"`);
+        MT.removeClicker(c);
+    }
+
+    // 9. Connected watched element whose aria-label changes in place: refused, zero clicks.
+    {
+        arena.innerHTML = '<div><span class="lbl-qty" aria-label="Apples stock">12</span></div>';
+        const el = arena.querySelector(".lbl-qty");
+        const fpS = MT.fingerprint(el);
+        buyClicks = 0;
+        const c = MT.makeClicker({
+            mode: "element", fp: structuredClone(fpBuy), x: 60, y: 20,
+            stopAfterN: 1, intervalMs: 50, stopAfterMin: 0,
+            sensor: { fp: structuredClone(fpS), cond: "lte", value: "5" }
+        });
+        c.sensorEl = el;
+        MT.start(c);
+        await wait(80);
+        el.setAttribute("aria-label", "Plums stock");
+        el.textContent = "3";
+        await wait(200);
+        assert("watched aria-label changed in place: refused with zero clicks",
+            buyClicks === 0 && /aria-label/i.test(c.status), `clicks=${buyClicks}, status="${c.status}"`);
+        MT.removeClicker(c);
+    }
+
+    MT.removeAll();
+    document.getElementById("result").textContent =
+        (fail === 0 ? `ALL PASS (${pass})` : `${pass} passed, ${fail} FAILED`) + "\n" + lines.join("\n");
+})();
+</script>
+</body>
+</html>

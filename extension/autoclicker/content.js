@@ -1057,7 +1057,7 @@
         return { n, pts: 1 };
     }
 
-    function refindScored(fp) {
+    function refindScored(fp, { allowTextChange = false } = {}) {
         // The fast path is a privilege earned by explicit identity, not a
         // right of structural coincidence (F1, resolved 2026-07-23). A CSS
         // path resolving to the right TAG proves only that some element
@@ -1104,6 +1104,7 @@
         const addNamed = (el, pts) => {
             if (el && el.tagName === fp.tag) { identified.add(el); add(el, pts); }
         };
+        if (allowTextChange && resolved) add(resolved, 0);
         if (authorId(fp.id)) addNamed(root.getElementById(fp.id), 2);   // ids are strong
         if (fp.text) {
             const tmatch = [];
@@ -1324,10 +1325,11 @@
     function reanchor(c, fp, fp0, what) {
         if (!fp) return null;
         const isTarget = what === "target";
-        let r = refindScored(fp);
+        const opts = { allowTextChange: what === "sensor" };
+        let r = refindScored(fp, opts);
         let why = r.healed ? `${r.score} facets agree` : null;
         if (!r.el && fp0 && fp0.css !== fp.css) {
-            const r0 = refindScored(fp0);
+            const r0 = refindScored(fp0, opts);
             if (r0.el) {
                 why = r0.healed ? `${r0.score} facets agree via the original anchor`
                                 : "original anchor works again";
@@ -1403,8 +1405,38 @@
     }
 
     function readSensorEl(c) {
+        // Mirror resolveTarget(): a connected watched node is not proven — a
+        // virtualized or re-sorted table/list can reuse the row in place for
+        // another item, or change the cell's aria-label.
+        let moved = null, renamed = false, newName = null;
+        if (c.sensorEl && c.sensorEl.isConnected) {
+            if (ctxVerdict(c.sensor.fp, c.sensorEl) < 0) {
+                moved = contextOf(c.sensorEl); c.sensorEl = null;
+            } else if (nameVerdict(c.sensor.fp, c.sensorEl) < 0) {
+                renamed = true; newName = ariaLabelOf(c.sensorEl); c.sensorEl = null;
+            }
+        }
         if (!c.sensorEl || !c.sensorEl.isConnected)
             c.sensorEl = reanchor(c, c.sensor.fp, c.sensor.fp0, "sensor");
+        if (!c.sensorEl && !moved && !renamed) {
+            try {
+                const root = scopeOf(c.sensor.fp);
+                const slot = root && root.querySelector(c.sensor.fp.css);
+                if (slot && slot.tagName === c.sensor.fp.tag) {
+                    if (ctxVerdict(c.sensor.fp, slot) < 0) moved = contextOf(slot);
+                    else if (nameVerdict(c.sensor.fp, slot) < 0) {
+                        renamed = true; newName = ariaLabelOf(slot);
+                    }
+                }
+            } catch (_) {}
+        }
+        const repick = !c.sensorEl && needsNameRepick(c.sensor.fp);
+        c.sensorGone = !c.sensorEl && moved ? `the watched row changed — picked in ` +
+            `"${c.sensor.fp.ctxSaid}", now "${moved.said}"` : !c.sensorEl && renamed ?
+            (!Object.prototype.hasOwnProperty.call(c.sensor.fp, "ariaLabel") ?
+                `its old sensor fingerprint did not record the aria-label — re-pick the watched element` :
+                `the watched element's aria-label changed — picked "${c.sensor.fp.ariaLabel || "nothing"}", now "${newName || "nothing"}"`) :
+            repick ? `the watched element needs a fresh pick to record its aria-label` : null;
         return c.sensorEl;
     }
 
@@ -1462,10 +1494,10 @@
             default:
                 return { pass: false, invalid: true, why: `watch condition damaged — unknown operator "${String(s.cond)}"` };
         }
-        return { pass, why, reading };
+        return { pass, why, reading, el };
     }
 
-    function syncSensorBadge(c) {
+    function syncSensorBadge(c, preEl) {
         if (!c.sensor) {
             if (c.sensorBadge) { c.sensorBadge.remove(); c.sensorBadge = null; }
             return;
@@ -1496,7 +1528,7 @@
             root.appendChild(b);
             c.sensorBadge = b;
         }
-        const el = readSensorEl(c);
+        const el = preEl !== undefined ? preEl : readSensorEl(c);
         if (!el) { c.sensorBadge.style.display = "none"; return; }
         const r = el.getBoundingClientRect();
         c.sensorBadge.style.display = "flex";
@@ -1852,13 +1884,15 @@
             stop(c, c.exhausted, true);
             return false;
         }
-        syncSensorBadge(c);          // watched element may have moved
+        syncSensorBadge(c, s.lost ? null : s.el);          // watched element may have moved
         if (s.lost) {
             // A missing sensor is a fault, not a wait: the gate cannot
             // be honestly evaluated, so we don't click on a guess.
             c.gated = false;
-            if (missed(c)) stop(c, "sensor element lost", true);
-            else c.status = "sensor element missing — retrying";
+            if (missed(c)) stop(c, c.sensorGone || "sensor element lost", true);
+            else c.status = c.sensorGone
+                ? c.sensorGone + (needsNameRepick(c.sensor.fp) ? "" : " — waiting for it")
+                : "sensor element missing — retrying";
             return false;
         }
         const wasGated = c.gated;
