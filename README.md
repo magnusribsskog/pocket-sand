@@ -183,6 +183,7 @@ Pocket Sand uses Chrome's Manifest V3 extension platform and the following APIs:
 - `alarms`
 - `commands`
 - `contextMenus`
+- `i18n`
 - `power`
 - `runtime`
 - `scripting`
@@ -195,7 +196,7 @@ It also uses three ordinary web features: the EyeDropper API for the colour pick
 
 ## Size and memory
 
-Nine utilities, about 420 KiB unpacked.
+Ten utilities, about 490 KiB unpacked.
 
 Measured with version 0.8.0, before Bug Jar: in our Chromium tests, Pocket Sand added approximately 26 MiB of RAM with one tab open and 43 MiB with ten, or 20 and 36 MiB in a browser already running another extension. Actual usage varies with pages and active tools.
 
