@@ -82,6 +82,7 @@
     // ── Our own UI lives in a shadow root; page CSS cannot touch it ─────────
     const host = document.createElement("div");
     host.id = "pocket-sand-piercer-root";
+    (window.__PS_HOSTS ||= new WeakSet()).add(host);
     host.style.cssText =
         "position:absolute;top:0;left:0;width:0;height:0;overflow:visible;" +
         "z-index:2147483647;pointer-events:none;";
@@ -331,11 +332,11 @@
     const controlAncestor = (el) =>
         el.closest ? el.closest(CONTROL_SEL) : null;
 
-    const OUR_HOSTS = new Set(["pocket-sand-root", "pocket-sand-grab-root",
-                               "pocket-sand-unlock-note", "pocket-sand-inspector-root"]);
-
+    // Actual UI host nodes created by Pocket Sand's own content scripts are
+    // registered in window.__PS_HOSTS (extension isolated world), so a page
+    // cannot exempt its own overlay by naming it "pocket-sand-root".
     function protectedWhy(el) {
-        if (el.id && OUR_HOSTS.has(el.id)) return "Pocket Sand UI";
+        if (window.__PS_HOSTS && window.__PS_HOSTS.has(el)) return "Pocket Sand UI";
         if (NATIVE_INTERACTIVE.test(el.tagName))
             return `<${el.tagName.toLowerCase()}> is a native control`;
         const role = (el.getAttribute("role") || "").toLowerCase();

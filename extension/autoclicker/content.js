@@ -80,6 +80,7 @@
     // ── Shadow-DOM root (page CSS cannot touch us; we cannot leak) ──────────
     const host = document.createElement("div");
     host.id = "pocket-sand-root";
+    (window.__PS_HOSTS ||= new WeakSet()).add(host);
     // Absolute at the document origin: children positioned in page
     // coordinates scroll naturally with the content.
     host.style.cssText =

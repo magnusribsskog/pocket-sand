@@ -79,6 +79,7 @@
         const put = () => {
             const host = document.createElement("div");
             host.id = "pocket-sand-unlock-note";
+            (window.__PS_HOSTS ||= new WeakSet()).add(host);
             host.style.cssText = "position:fixed;left:12px;bottom:12px;max-width:calc(100vw - 24px);z-index:2147483647;pointer-events:none;";
             const r = host.attachShadow({ mode: "open" });
             r.innerHTML = `<style>
