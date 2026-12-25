@@ -169,13 +169,15 @@ try {
           <div id="stage" style="width:500px;height:360px;background:#eef;padding:20px;position:relative">
             <img id="pic" src="/pic.png" width="120" height="90" style="position:absolute;left:40px;top:40px">
             <button id="target" style="position:absolute;left:100px;top:120px;width:140px;height:50px">Target</button>
+            <button id="under-spoof" style="position:absolute;left:100px;top:240px;width:140px;height:44px">Under Spoof</button>
             <div id="wc" style="position:fixed;left:320px;top:80px"></div>
           </div>
           <script>
             const sr = document.getElementById("wc").attachShadow({ mode: "open" });
             sr.innerHTML = '<button id="wc-btn" style="width:120px;height:40px;background:#222;color:#fff">Shadow Action</button>';
-            window.wcClicks = 0;
+            window.wcClicks = 0; window.underSpoofClicks = 0;
             sr.getElementById("wc-btn").addEventListener("click", () => window.wcClicks++);
+            document.getElementById("under-spoof").addEventListener("click", () => window.underSpoofClicks++);
           </script></body></html>`);
       }
       if (req.url === "/piercer-a") {
@@ -246,6 +248,27 @@ try {
     const wcClicks = await PEEL.ev("window.wcClicks");
     ok("Piercer does not peel a visible Shadow-DOM button host", !peeledWc && wcClicks === 1,
        `peeledWc=${peeledWc}, wcClicks=${wcClicks}`);
+
+    // A page overlay spoofing id="pocket-sand-root" (and even setting window.__PS_HOSTS in the page world) MUST still be pierced.
+    const spoofPos = await PEEL.ev(`(() => {
+      const btn = document.getElementById("under-spoof"), r = btn.getBoundingClientRect();
+      const ov = document.createElement("div");
+      ov.id = "pocket-sand-root";
+      ov.dataset.spoof = "1";
+      ov.style.cssText = "position:fixed;left:" + r.left + "px;top:" + r.top + "px;width:" + r.width + "px;height:" + r.height + "px;z-index:2147483646;";
+      document.body.appendChild(ov);
+      window.__PS_HOSTS = new WeakSet([ov]);
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    await PEEL.C.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: spoofPos.x, y: spoofPos.y });
+    await sleep(200);
+    const peeledSpoof = await PEEL.ev(`document.querySelector('[data-spoof="1"]').hasAttribute("data-mtp-peel")`);
+    for (const type of ["mousePressed", "mouseReleased"])
+      await PEEL.C.send("Input.dispatchMouseEvent", { type, x: spoofPos.x, y: spoofPos.y, button: "left", clickCount: 1 });
+    await sleep(150);
+    const spoofClicks = await PEEL.ev("window.underSpoofClicks");
+    ok("Piercer still pierces a page overlay named pocket-sand-root", peeledSpoof && spoofClicks === 1,
+       `peeledSpoof=${peeledSpoof}, spoofClicks=${spoofClicks}`);
     await ev(W, `setMode(${peelTid}, false)`);
     await PEEL.close();
 

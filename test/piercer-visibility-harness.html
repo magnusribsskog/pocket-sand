@@ -109,14 +109,22 @@
   <div id="wc-op0-host" class="abs" style="inset:0;z-index:10;opacity:0"></div>
 </div>
 
-<!-- 13. Pocket Sand's own UI hosts (#pocket-sand-root, #pocket-sand-grab-root) -> must NOT pierce -->
+<!-- 13. Pocket Sand's own UI hosts vs spoofed page overlays with the same ids -->
 <div class="fx" id="ps-ac-host">
   <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Behind</button>
-  <div id="pocket-sand-root" class="abs" style="left:0;top:0;width:0;height:0;overflow:visible;z-index:20"></div>
+  <div id="real-ac-host" class="abs" style="left:0;top:0;width:0;height:0;overflow:visible;z-index:20"></div>
 </div>
 <div class="fx" id="ps-grab-host">
   <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Behind</button>
-  <div id="pocket-sand-grab-root" class="abs" style="left:0;top:0;width:0;height:0;overflow:visible;z-index:20"></div>
+  <div id="real-grab-host" class="abs" style="left:0;top:0;width:0;height:0;overflow:visible;z-index:20"></div>
+</div>
+<div class="fx" id="spoof-ac-host">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Behind</button>
+  <div id="pocket-sand-root" class="abs" style="inset:0;z-index:20"></div>
+</div>
+<div class="fx" id="spoof-grab-host">
+  <button class="abs" data-aim style="left:40px;top:40px;width:120px;height:36px">Behind</button>
+  <div id="pocket-sand-grab-root" class="abs" style="inset:0;z-index:20"></div>
 </div>
 
 <input id="focus-input" type="text" value="hello" style="position:absolute;left:40px;top:220px">
@@ -145,10 +153,14 @@
     '<div style="position:absolute;inset:0"></div>';
   document.getElementById("wc-op0-host").attachShadow({ mode: "open" }).innerHTML =
     '<div style="position:absolute;inset:0;background:#224;color:#fff">Hidden</div>';
-  document.getElementById("pocket-sand-root").attachShadow({ mode: "open" }).innerHTML =
+  const realAc = document.getElementById("real-ac-host");
+  realAc.attachShadow({ mode: "open" }).innerHTML =
     '<div style="position:absolute;left:40px;top:40px;width:120px;height:36px"></div>';
-  document.getElementById("pocket-sand-grab-root").attachShadow({ mode: "open" }).innerHTML =
+  const realGrab = document.getElementById("real-grab-host");
+  realGrab.attachShadow({ mode: "open" }).innerHTML =
     '<div style="position:absolute;left:40px;top:40px;width:120px;height:36px"></div>';
+  (window.__PS_HOSTS ||= new WeakSet()).add(realAc);
+  window.__PS_HOSTS.add(realGrab);
 
   MTP.start();
   for (const [id, expectArmed, label] of [
@@ -164,8 +176,10 @@
     ["shadow-nested", false, "nested open Shadow-DOM button host is not pierced"],
     ["shadow-trap", true, "transparent Shadow-DOM clickjack overlay is still pierced"],
     ["shadow-op0", true, "opaque Shadow-DOM div inside opacity:0 host is still pierced"],
-    ["ps-ac-host", false, "Pocket Sand AutoClicker host (#pocket-sand-root) is protected (not pierced)"],
-    ["ps-grab-host", false, "Pocket Sand Grab host (#pocket-sand-grab-root) is protected (not pierced)"],
+    ["ps-ac-host", false, "registered Pocket Sand AutoClicker host node is protected (not pierced)"],
+    ["ps-grab-host", false, "registered Pocket Sand Grab host node is protected (not pierced)"],
+    ["spoof-ac-host", true, "page overlay spoofed as #pocket-sand-root is still pierced"],
+    ["spoof-grab-host", true, "page overlay spoofed as #pocket-sand-grab-root is still pierced"],
   ]) {
     const fx = document.getElementById(id);
     fx.classList.add("on");

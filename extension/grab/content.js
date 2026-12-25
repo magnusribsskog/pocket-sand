@@ -219,6 +219,7 @@
         close();
         host = document.createElement("div");
         host.id = "pocket-sand-grab-root";
+        (window.__PS_HOSTS ||= new WeakSet()).add(host);
         host.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;";
         const root = host.attachShadow({ mode: "open" });
         root.innerHTML = `<style>
