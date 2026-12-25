@@ -13,6 +13,8 @@ node test/run-harnesses-test.mjs            # that the runner itself can't be fo
 node test/extension-loadtest.mjs
 node test/bug-jar-loadtest.mjs
 node test/live-clicker-loadtest.mjs
+node test/concurrent-sync-loadtest.mjs
+node test/open-tab-install-loadtest.mjs
 node test/grammar-loadtest.mjs
 node test/bug-jar-basket.mjs
 node test/bug-jar-org.mjs
@@ -39,6 +41,8 @@ Set `--window-size`: the headless default is too small for some fixtures. Run th
 | `extension-loadtest.mjs` | the extension in headless Chromium: Piercer staying on through a reload, Keep Awake, the QR page | 21 |
 | `autostart-loadtest.mjs` | restart on page load | 9 |
 | `live-clicker-loadtest.mjs` | editing a clicker while it runs, the panel as a form, Bug Jar pausing the clickers, a one-time click waiting for its watch, and where the panel and the pause notice are | 258 |
+| `concurrent-sync-loadtest.mjs` | the same clickers in several tabs, the popup and the settings page: nothing deleted comes back, every click counts once | 13 |
+| `open-tab-install-loadtest.mjs` | tabs that were open before the extension was installed | 7 |
 | `sound-loadtest.mjs` | tab muting | 8 |
 | `grab-loadtest.mjs` | Unlock, Image under the pointer and Copy clean link | 40 |
 | `grammar-loadtest.mjs` | GrammarFixer: off until switched on, one site at a time, what it may change, and the page's own words coming back | 32 |
