@@ -1137,6 +1137,37 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
         const mtRet = MT.handleMessage({ type: "MT_STOP_ALL" }, null, (r) => { mtReplied = r; });
         assert("handleMessage still answers MT_STOP_ALL",
             mtRet === true && mtReplied && typeof mtReplied.count === "number");
+
+        // Non-numeric / below-floor numeric fields are refused by makeClicker
+        // and by start() rather than silently running a 4ms NaN click storm or
+        // disabling the safety valve.
+        const throwsNamed = (cfg, re) => {
+            try { MT.makeClicker(cfg); return false; }
+            catch (err) { return re.test(err && err.message || ""); }
+        };
+        assert("makeClicker refuses non-numeric intervalMs and names it",
+            throwsNamed({ mode: "point", x: 10, y: 10, intervalMs: "50ms" }, /intervalMs/));
+        assert("makeClicker refuses non-numeric stopAfterMin and names it",
+            throwsNamed({ mode: "point", x: 10, y: 10, stopAfterMin: "10m" }, /stopAfterMin/));
+        assert("makeClicker refuses intervalMs below 30ms and names it",
+            throwsNamed({ mode: "point", x: 10, y: 10, intervalMs: 10 }, /intervalMs/));
+        const guardC = MT.makeClicker({
+            mode: "element", fp: MT.fingerprint(document.getElementById("btn-a")),
+            x: 10, y: 10, intervalMs: 100, stopAfterMin: 10
+        });
+        aClicks = 0;
+        guardC.intervalMs = "50ms";
+        MT.start(guardC);
+        assert("start() refuses corrupted runtime intervalMs with 0 clicks and names field",
+            !guardC.running && aClicks === 0 && guardC.sad && /intervalMs/.test(guardC.status),
+            `running=${guardC.running} clicks=${aClicks} status=${guardC.status}`);
+        guardC.intervalMs = 100;
+        guardC.stopAfterMin = "10m";
+        MT.start(guardC);
+        assert("start() refuses corrupted runtime stopAfterMin with 0 clicks and names field",
+            !guardC.running && aClicks === 0 && guardC.sad && /stopAfterMin/.test(guardC.status),
+            `running=${guardC.running} clicks=${aClicks} status=${guardC.status}`);
+        MT.removeAll();
     }
 
     function phase16() {

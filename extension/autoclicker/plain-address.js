@@ -51,5 +51,54 @@ globalThis.PocketSandPlain = (() => {
         return plain ? "mt:" + plain : null;
     }
 
-    return { address, nav, record, pageKey };
+    // Numeric fields on a clicker record and their lowest allowed value
+    // (null = any finite number). Absent fields use AutoClicker's defaults;
+    // any supplied value that isn't a finite number (or falls below its floor)
+    // is refused, never quietly replaced.
+    const NUM_FIELDS = [
+        ["intervalMs", 30, false],
+        ["jitterMs", 0, false],
+        ["stopAfterN", 0, false],
+        ["stopAfterMin", 0, false],
+        ["holdMs", 0, false],
+        ["x", null, false],
+        ["y", null, false],
+        ["heals", 0, false],
+        ["lifetime", 0, false],
+        ["trust", 0, true],
+        ["ringFull", 1, true]
+    ];
+
+    function badNumbers(r) {
+        if (!r || typeof r !== "object" || Array.isArray(r)) return [];
+        const bad = [];
+        for (const [field, min, nullable] of NUM_FIELDS) {
+            const v = r[field];
+            if (v === undefined) {
+                if (r.mode === "point" && (field === "x" || field === "y"))
+                    bad.push({ field, value: v, why: "must be a number" });
+                continue;
+            }
+            if (v === null && nullable) continue;
+            if (typeof v !== "number" || !Number.isFinite(v)) {
+                bad.push({ field, value: v, why: "must be a number" });
+            } else if (min !== null && v < min) {
+                bad.push({ field, value: v, why: min === 0 ? "must be 0 or greater" : `must be at least ${min}` });
+            }
+        }
+        if (r.rel !== undefined && r.rel !== null) {
+            if (typeof r.rel !== "object" || Array.isArray(r.rel)) {
+                bad.push({ field: "rel", value: r.rel, why: "must be an object" });
+            } else {
+                for (const k of ["dx", "dy", "fx", "fy"]) {
+                    const v = r.rel[k];
+                    if (v !== undefined && (typeof v !== "number" || !Number.isFinite(v)))
+                        bad.push({ field: "rel." + k, value: v, why: "must be a number" });
+                }
+            }
+        }
+        return bad;
+    }
+
+    return { address, nav, record, pageKey, badNumbers };
 })();
