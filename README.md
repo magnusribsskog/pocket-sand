@@ -1,12 +1,94 @@
-# Pocket Sand — Browser utilities
+# Pocket Sand
 
-A collection of useful browser tools that are often poorly implemented or bundled with unwanted functionality, implemented carefully and cleanly.
+Ten browser tools in one Chrome extension. No accounts or ads. Pocket Sand will never contain telemetry.
 
-Pocket Sand will never contain telemetry. All user configuration is stored locally in your browser. We deliberately avoid external libraries and keep the memory footprint of the entire suite small.
+[Install](#install) · [Try Bug Jar](#catch-your-first-bug) · [See a report](docs/bug-jar-example.org) · [Export to issue trackers](#export-to-issue-trackers) · [Explore the toolbox](#toolbox) · [Privacy and permissions](#privacy-and-permissions)
+
+## Bug Jar
+
+**Click the broken part of a web page and describe what went wrong.** Bug Jar turns that one sentence into a report you can hand to a developer or an AI assistant.
+
+> After I close Help, clicking the mic no longer starts recording.
+
+That’s everything you typed. Here’s what Bug Jar adds in this [example report](docs/bug-jar-example.org).
+
+| Detail | What Bug Jar found |
+| --- | --- |
+| Button | Start voice input |
+| Disabled | No |
+| **Covering the button** | **Help dialog** |
+| DOM path | `main › form#composer › button#mic` |
+| Viewport | 1200 × 800 px |
+
+Now you have a question worth asking. **Why is Help still in front of the microphone after you close it?** A screenshot could show a perfectly ordinary button.
+
+In one timed try on Google’s AI page, we went from spotting a problem with the microphone icon to getting an AI reply in **17 seconds**, including the upload. That was one run. The example above uses a fictional chat app so you can inspect the report without anyone sharing a private conversation.
+
+### Catch your first bug
+
+1. Open Pocket Sand in the toolbar and choose **Catch a bug**.
+2. Click the problem with either mouse button. Bug Jar intercepts that click, so you can point out a **Buy** button without placing an order. If something covers the button you meant, pick the button from the layers on the card. Bug Jar records what was above it.
+3. Say what happened and what you expected. Check **Technical details**, then choose **Add to jar**.
+4. Open **Bug Jar** in the toolbar popup. **Copy** a short plain-text summary for chat, or **Download all** for the full reports in one `.org` file.
+
+**You decide what leaves your browser.** Check the page addresses and visible text before sharing. **Download all** can include several sites. The extension never submits a report for you.
+
+### Hand it off
+
+**For one bug**, give the file to a coding assistant with access to the project, or [convert it to Markdown](tools/bug-jar-convert.mjs) and paste it into an issue. GitHub doesn’t accept `.org` attachments. For the [sample report](docs/bug-jar-example.org), you might ask
+
+> Trace what happens when Help closes. Check whether the dialog still intercepts clicks on the microphone. Show me how to reproduce it before changing the code.
+
+**For a testing session**, keep going. Catch up to 200 findings, then download them grouped by site and page. Each entry starts with your words and includes the captured data as JSON. The file is plain text. You can read it in any editor.
+
+### Export to issue trackers
+
+One person can test a whole site without opening the issue tracker. Someone else can turn the findings into tickets later. The [converter](tools/bug-jar-convert.mjs) runs locally and produces one entry per finding.
+
+| Where it’s going | What to use |
+| --- | --- |
+| [Jira Cloud](https://support.atlassian.com/jira-software-cloud/docs/create-issues-using-the-csv-importer/) or another tracker with CSV import | **CSV** (`-f csv`). Map the columns in your tracker and add any required project fields before importing. |
+| GitHub Issues | **GitHub issue payloads** (`-f gh`) for a local preview, or the [GitHub helper](tools/bug-jar-to-github.mjs) to open issues with your approval. |
+| An existing ticket or pull request | **Markdown** (`-f md`). Paste the report into a comment. |
+| Your own integration | **JSON** (`-f json`). Feed the findings into your own script. |
+
+**Try the adapter** from the repository root with Node.js 20 or later. No packages to install. This prints a CSV preview in your terminal.
+
+```sh
+node tools/bug-jar-convert.mjs docs/bug-jar-example.org -f csv
+```
+
+To make an import file, replace the sample path with your download and redirect the output to a new file, for example `> bugs.csv`. On Windows, use Command Prompt or PowerShell 7.4 or later. The older Windows PowerShell can garble the file. **Description contains your note.** Map **Covered by**, **DOM path**, **URL** and **Browser** separately if you want those clues in the ticket.
+
+<details>
+<summary><strong>Open GitHub issues from a download</strong></summary>
+
+With GitHub CLI (`gh`) installed and signed in, replace `report.org` and `owner/repo` with your file and destination.
+
+```sh
+node tools/bug-jar-to-github.mjs report.org --repo owner/repo
+```
+
+The helper shows each proposed issue and asks before posting it. Check the repository visibility and page details before saying yes. A public issue is visible immediately.
+
+</details>
+
+<details>
+<summary><strong>What Bug Jar captures and where it stops</strong></summary>
+
+Bug Jar intercepts the selection click and records the page at that moment. You can report the whole page or choose from up to four layers under the pointer.
+
+- **Element.** Role, label, visible text, DOM path, size, position, disabled state and any layers above the selected target in the list.
+- **Page.** URL, viewport, browser, extension version and time. Query strings and fragments are omitted unless you include them.
+- **Privacy.** The page can’t read your note in the isolated report card. Bug Jar leaves out form values, editable text, hidden text, HTML and screenshots. Visible text and URL paths can still identify people and private documents.
+- **Limits.** Hover menus close when capture starts. The page can see pointer movement. For frames from other sites, Bug Jar identifies the origin only.
+- **Storage.** Findings stay on this device. Copying leaves them in the jar. Downloading takes the exported findings out of the jar and keeps the last download until you forget or replace it.
+
+</details>
 
 ## Toolbox
 
-### Featured tools
+Alongside Bug Jar, Pocket Sand can automate repeated clicks, reach through invisible overlays, keep your screen awake, restore text selection, fix grammar, clean links, find images, pick colours and make QR codes.
 
 <details>
 <summary><strong>AutoClicker</strong>: element-bound auto-clicking with self-healing targets and conditional triggers.</summary>
@@ -24,26 +106,6 @@ Pocket Sand will never contain telemetry. All user configuration is stored local
 **Limits.** Chrome throttles timers in background tabs. Before clicking, an element clicker checks that its target still sits in the row you chose, by the row's text. Rows that differ only by a number can't be told apart that way.
 
 </details>
-
-<details>
-<summary><strong>Bug Jar</strong>: intuitive point-and-click bug reporting on any web page.</summary>
-
-Designed for extreme ease of use by non-technical staff who need to communicate issues in any web interface. The flow guides them through structuring a bug report, and the tool captures the relevant page information and integrates it with what they wrote.
-
-- **Capture.** Pick an element or report the whole page. The click is intercepted before the page's own handlers, so reporting a **Buy** button doesn't buy anything. Details are recorded at the moment of the click, so later changes to the page don't affect them.
-- **Layers.** Lists up to four layers under the pointer, so a button can be reported along with the overlay covering it.
-- **Recorded.** Your description, the element's role, label, visible text, DOM path, size, position and disabled state, what covered it, viewport, browser, extension version, time and URL. Query strings and fragments are left out unless you include them.
-- **Never recorded.** Form values, editable text, hidden text, HTML or screenshots.
-- **Review.** You can see everything before it's saved; the full record, with the page's text, is under **Technical details** on the card. The report card runs in an isolated extension frame, so the page can't read what you type.
-- **Collection.** Holds up to 200 reports from any number of sites, in local storage. Sorted by site, and can be copied or removed individually.
-- **Export.** One `.org` file, grouped by site and page. Each entry has your description first, then the exact data as JSON, ready for a maintainer or an AI assistant. Nothing is sent anywhere.
-- **Convert.** [`tools/bug-jar-convert.mjs`](tools/bug-jar-convert.mjs) turns the `.org` file into Markdown, CSV, JSON or GitHub issue payloads. [`tools/bug-jar-to-github.mjs`](tools/bug-jar-to-github.mjs) opens the issues through GitHub's `gh` command, showing each one and asking first. Both run on your own computer with [Node](https://nodejs.org) 20 or later, and neither needs any packages.
-
-**Limits.** A URL path or visible text can itself be private, so read the file before sharing it. Hover menus close when capture starts. Frames from other sites are identified by origin only. The page can still see pointer movement during capture.
-
-</details>
-
-### More tools
 
 <details>
 <summary><strong>Piercer</strong>: lets you click what you can see when an invisible layer is in the way.</summary>
@@ -142,11 +204,13 @@ We expect the toolbox to grow without compromising the properties described on t
 
 Pocket Sand is not on the Chrome Web Store yet, so for now you load it by hand:
 
-1. Download and unzip this repository, or clone it.
+1. [Download the ZIP](https://github.com/magnusribsskog/pocket-sand/archive/refs/heads/main.zip) and unzip it, or clone this repository.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Choose **Load unpacked** and select the `extension/` folder inside it.
 
-To try it, open a regular web page (reload it if it was already open), right-click a button, choose **Place Clicker-Icon**, then press **START**. The other tools are in the right-click menu and in the popup on the toolbar.
+Reload any tabs you already had open. Open Pocket Sand from Chrome’s **Extensions** menu and choose **Catch a bug** to [try Bug Jar](#catch-your-first-bug). Pin Pocket Sand if you want it one click away.
+
+To try AutoClicker, right-click a button, choose **Place Clicker-Icon**, then press **START**.
 
 <details>
 <summary>Updating, and limiting it to certain sites</summary>
@@ -196,7 +260,7 @@ It also uses three ordinary web features: the EyeDropper API for the colour pick
 
 ## Size and memory
 
-Ten utilities, about 490 KiB unpacked.
+Ten utilities, about 525 KiB unpacked.
 
 Measured with version 0.8.0, before Bug Jar: in our Chromium tests, Pocket Sand added approximately 26 MiB of RAM with one tab open and 43 MiB with ten, or 20 and 36 MiB in a browser already running another extension. Actual usage varies with pages and active tools.
 

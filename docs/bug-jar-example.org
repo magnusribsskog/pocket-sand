@@ -1,0 +1,67 @@
+#+TITLE: Pocket Sand bug report [2026-12-27 Sun 09:15]
+#+STARTUP: overview
+#+BUG_JAR_FORMAT: 1
+# A bug report from Pocket Sand: one entry per finding, the reporter's
+# words first, then the exact data.
+# A heading is a title of its own: if you rewrite the words under it,
+# rewrite the heading too.
+# It holds what each card showed and the addresses of the pages;
+# read it through before you share it.
+
+* chat.example.org
+** /new
+*** TODO After I close Help, clicking the mic no longer starts recording.
+    :PROPERTIES:
+    :ID:       f63318ad-59df-4387-915f-fbb5dfaa9874
+    :FOUND:    [2026-12-27 Sun 09:15]
+    :URL:      https://chat.example.org/new
+    :KIND:     element
+    :TARGET:   button "Start voice input"
+    :COVERED_BY: dialog "Help"
+    :POSITION: 1024, 680 · 40×40 px
+    :VIEWPORT: 1200×800 px
+    :BROWSER:  Chrome 131 on Linux
+    :VERSION:  0.9.2
+    :DOM:      main › form#composer › button#mic
+    :END:
+    #+NAME: bug-jar-note-f63318ad-59df-4387-915f-fbb5dfaa9874
+    #+begin_quote
+    After I close Help, clicking the mic no longer starts recording.
+    #+end_quote
+    #+NAME: bug-jar-data-f63318ad-59df-4387-915f-fbb5dfaa9874
+    #+begin_src json
+    {
+      "id": "f63318ad-59df-4387-915f-fbb5dfaa9874",
+      "kind": "element",
+      "found": "2026-12-27T09:15:00.000Z",
+      "url": "https://chat.example.org/new",
+      "target": {
+        "role": "button",
+        "name": "Start voice input",
+        "tag": "button",
+        "disabled": false,
+        "box": [
+          1024,
+          680,
+          40,
+          40
+        ],
+        "dom": "main › form#composer › button#mic",
+        "text": ""
+      },
+      "coveredBy": [
+        {
+          "role": "dialog",
+          "name": "Help",
+          "tag": "div"
+        }
+      ],
+      "viewport": [
+        1200,
+        800
+      ],
+      "browser": "Chrome 131 on Linux",
+      "version": "0.9.2"
+    }
+    #+end_src
+
