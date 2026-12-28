@@ -61,7 +61,7 @@ ok("and the DOM path", lines.includes("    :DOM:      div * d"));
 ok("a disabled target says so", lines.includes("    :DISABLED: yes"));
 ok("a page report is about the whole page", lines.includes("    :TARGET:   the whole page") && lines.includes("    :KIND:     page"));
 ok("a frame names only its origin", lines.includes("    :FRAME:    https://ads.example"));
-ok("position and viewport are there", lines.includes("    :POSITION: 40, 120 · 63×21 px") && lines.includes("    :VIEWPORT: 1200×800 px"));
+ok("the viewport is there, and the position only in the data", !text.includes(":POSITION:") && /"box": \[ 40, 120, 63, 21 \]/.test(text) && lines.includes("    :VIEWPORT: 1200×800 px"));
 ok("every block end in the file is one we wrote",
   lines.filter(l => /^\s*#\+end_quote\s*$/i.test(l)).length === 7 && lines.filter(l => /^\s*#\+end_src\s*$/i.test(l)).length === 7,
   `${lines.filter(l => /^\s*#\+end_quote/i.test(l)).length} quote ends, ${lines.filter(l => /^\s*#\+end_src/i.test(l)).length} src ends`);
@@ -105,6 +105,17 @@ if (emacs) {
   out.push("SKIP  Org read-back: no emacs on PATH");
 }
 
+{
+  const t = { role: "button", name: "Delete", tag: "button", dom: "td › button", box: [1, 2, 3, 4], text: "", code: "[data-testid=delete-row]", which: { number: 3, of: 10, hidden: 2 }, place: { number: 1, of: 5, in: "td.tools" }, near: { before: "button.edit", after: null } };
+  const one = orgReport([{ id: "n1", kind: "element", host: "h", route: "/", url: "https://h/", note: "x", target: t, coveredBy: [] }], { product: "Test" });
+  ok("which one is a property, right after what it is", one.includes("    :TARGET:   button \"Delete\"\n    :WHICH:    3 of 10 alike, 2 of them hidden\n"), one);
+  ok("place, code word and neighbours are in the data only", !/:PLACE:|:CODE:|:BETWEEN:/.test(one) && /"place": \{ "number": 1.*"near": \{ "before": "button.edit"/.test(one.replace(/"which".*?\},/, "")), one);
+  ok("a report is short: the data takes eleven lines", one.split("\n").findIndex(l => l.includes("#+end_src")) - one.split("\n").findIndex(l => l.includes("#+begin_src")) === 12, one);
+  const inRow = orgReport([{ id: "n3", kind: "element", host: "h", route: "/", url: "https://h/", note: "x", target: { ...t, which: { number: 2, of: 2, component: { number: 1, of: 2 } } }, coveredBy: [] }], { product: "Test" });
+  ok("and in which component", inRow.includes("    :WHICH:    2 of 2 alike, in component 1 of 2\n"), inRow);
+  const { which, code, near, place, ...old } = t, two = orgReport([{ id: "n2", kind: "element", host: "h", route: "/", url: "https://h/", note: "x", target: old, coveredBy: [] }], { product: "Test" });
+  ok("and are not there when there is nothing to say", !/:WHICH:|:PLACE:|:CODE:|:BETWEEN:/.test(two), two);
+}
 console.log(out.join("\n"));
 const fails = out.filter(l => l.startsWith("FAIL")).length;
 console.log(`\n${out.filter(l => l.startsWith("PASS")).length} passed, ${fails} failed`);

@@ -159,6 +159,75 @@ const ReportKit = (() => {
         return textOf(el, 120) || clip(el.getAttribute('title') || '', 120);
     }
 
+    // ---- For finding it in the source ------------------------------------
+    // Ten rows can each have a "Delete". These say which one was meant, and
+    // what kind of thing stands beside it. What you point at gets quoted; what is
+    // beside it does not, and neither do its id, its test id or its classes: a
+    // page can put a person's name in any of them (Sophie, 2026-12-29).
+
+    const TEST_IDS = ['data-testid', 'data-test', 'data-cy', 'data-qa'];
+    const codeLike = w => !!w && w.length <= 40 && /^[a-z][\w:-]*$/i.test(w) && !/\d{3,}|[0-9a-f]{8,}/i.test(w);
+
+    // A test id or a form name; the DOM path does not have these.
+    function codeWord(el) {
+        for (const a of TEST_IDS) if (codeLike(el.getAttribute(a))) return `[${a}=${el.getAttribute(a)}]`;
+        return el.matches('input, select, textarea, button, form') && codeLike(el.getAttribute('name')) ? `[name=${el.getAttribute('name')}]` : '';
+    }
+
+    // The kind of a thing: a tag, a role or a type from the lists that HTML and ARIA fix.
+    // A tag that is not on the list can be called anything, <alice-smith> too, so it is not told.
+    const KNOWN_TAGS = new Set(('a abbr address area article aside audio b blockquote body br button canvas caption cite code col colgroup data datalist dd del ' +
+        'details dfn dialog div dl dt em embed fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr html i iframe img input ins kbd label ' +
+        'legend li link main map mark menu meter nav object ol optgroup option output p picture pre progress q s samp search section select slot small source ' +
+        'span strong sub summary sup svg table tbody td textarea tfoot th thead time tr track u ul var video wbr').split(' '));
+    const KNOWN_ROLES = new Set([...Object.values(ROLES), ...Object.values(INPUT_ROLES), 'link', 'tab', 'tablist', 'tabpanel', 'menu',
+        'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'listbox', 'switch', 'status', 'alert', 'alertdialog', 'toolbar',
+        'tooltip', 'tree', 'treeitem', 'grid', 'gridcell', 'row', 'rowgroup', 'cell', 'columnheader', 'rowheader', 'search', 'region', 'article',
+        'group', 'radiogroup', 'separator', 'progressbar', 'scrollbar', 'spinbutton', 'complementary', 'presentation', 'none']);
+    function kindOf(el) {
+        const own = el.tagName.toLowerCase(), tag = KNOWN_TAGS.has(own) ? own : 'another element', role = (el.getAttribute('role') || '').trim().split(/\s+/)[0];
+        return tag + (tag === 'input' ? `[type=${el.type}]` : '') + (KNOWN_ROLES.has(role) ? `[role=${role}]` : '');
+    }
+
+    // The nearest thing drawn on one side. An only child asks for its parent's
+    // neighbour, and then it says that this one stands outside.
+    function neighbour(el, side) {
+        for (let node = el, up = 0; node && node !== document.body && up < 3; node = node.parentElement, up++) {
+            for (let n = node[side]; n; n = n[side]) {
+                if (!n.matches('script, style, template, noscript, [' + UI + ']') && n.checkVisibility(SEEN)) return (up ? '(outside) ' : '') + kindOf(n);
+            }
+        }
+        return null;
+    }
+
+    // Counted as the source does, hidden ones too: whoever looks there meets
+    // them all. What a hidden one says is compared here and goes no further.
+    const counted = (el, list) => {
+        if (list.length < 2) return null;
+        const hidden = list.filter(e => e !== el && !e.checkVisibility(SEEN)).length;
+        return { number: list.indexOf(el) + 1, of: list.length, ...(hidden ? { hidden } : {}) };
+    };
+    const saysItself = el => (el.getAttribute('aria-label') || (el.matches('input') ? el.getAttribute('value') : el.textContent) || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+
+    // The third of ten with the same role and the same words. Null when it is the only one.
+    function whichOf(el) {
+        const root = el.getRootNode(), all = root.querySelectorAll(CSS.escape(el.localName));
+        if (all.length > 1000) return null;   // too many to go through while a person waits
+        const role = roleOf(el), says = saysItself(el);
+        const which = counted(el, [...all].filter(e => e === el || (roleOf(e) === role && saysItself(e) === says)));
+        if (!which || !root.host) return which;
+        // Counted inside a component. When there are several of those, say which one.
+        const hosts = [...root.host.getRootNode().querySelectorAll(CSS.escape(root.host.localName))];
+        return { ...which, component: { number: hosts.indexOf(root.host) + 1, of: hosts.length } };
+    }
+
+    // The first of five <li> in its list, whatever they say.
+    function placeOf(el) {
+        const parent = el.parentElement;
+        const place = parent && counted(el, [...parent.children].filter(e => e.localName === el.localName));
+        return place && { ...place, in: kindOf(parent) };
+    }
+
     function describe(el) {
         const r = el.getBoundingClientRect();
         const d = {
@@ -171,6 +240,12 @@ const ReportKit = (() => {
             text: textOf(el, 400),
         };
         if (d.tag === 'iframe') d.frame = frameOrigin(el);
+        const code = codeWord(el), which = whichOf(el), place = placeOf(el);
+        const before = neighbour(el, 'previousElementSibling'), after = neighbour(el, 'nextElementSibling');
+        if (code) d.code = code;
+        if (which) d.which = which;
+        if (place) d.place = place;
+        if (before || after) d.near = { before, after };
         return d;
     }
 

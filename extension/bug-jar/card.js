@@ -130,6 +130,7 @@ async function show() {
             const above = layers.slice(0, choice);
             if (above.length) lines.push('Covered by ' + above.map(label).join(', then '));
             lines.push('Where: ' + (t.dom || '(page root)'));
+            if (t.which) lines.push(`Which: number ${t.which.number} of ${t.which.of} alike ${t.which.component ? `in component ${t.which.component.number} of ${t.which.component.of}` : 'on the page'}${t.which.hidden ? `, ${t.which.hidden} of them hidden` : ''}`);
         }
         seen.textContent = lines.join('\n');
         const { id, note: _n, ...rest } = entryFor(claim, choice, '', url());

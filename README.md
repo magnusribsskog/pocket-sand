@@ -78,7 +78,7 @@ The helper shows each proposed issue and asks before posting it. Check the repos
 
 Bug Jar intercepts the selection click and records the page at that moment. You can report the whole page or choose from up to four layers under the pointer.
 
-- **Element.** Role, label, visible text, DOM path, size, position, disabled state and any layers above the selected target in the list.
+- **Element.** Role, label, visible text, DOM path, which one it is when several look alike, its test id or form name, what kind of element stands on each side of it (not what they say or are called), size, position, disabled state and any layers above the selected target in the list.
 - **Page.** URL, viewport, browser, extension version and time. Query strings and fragments are omitted unless you include them.
 - **Privacy.** The page can’t read your note in the isolated report card. Bug Jar leaves out form values, editable text, hidden text, HTML and screenshots. Visible text and URL paths can still identify people and private documents.
 - **Limits.** Hover menus close when capture starts. The page can see pointer movement. For frames from other sites, Bug Jar identifies the origin only.
