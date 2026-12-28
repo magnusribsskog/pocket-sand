@@ -108,7 +108,7 @@ ok("naming the right ones settles it", parseBugJarOrg(after(before, planted).rep
 refuses("our block without its name, in a new file", one.replace("    #+NAME: bug-jar-note-a\n", ""), /can't tell which quote block/);
 refuses("another finding's data", one.replace("bug-jar-data-a", "bug-jar-data-b"), /mixes more than one finding/);
 refuses("an address changed in one place only", one.replace(":URL:      https://example.org/one", ":URL:      https://example.org/"), /not the same in its properties and its JSON/);
-refuses("JSON that isn't a finding", one.replace(/("target": ){[\s\S]*?\n {6}}/, '$1"x"'), /isn't a Bug Jar finding/);
+refuses("JSON that isn't a finding", one.replace(/("target": )\{.*\}(?=,\n)/, '$1"x"'), /isn't a Bug Jar finding/);
 refuses("somebody's own three-level notes", '* Work\n** Monday\n*** TODO call\n    #+begin_quote\n    hi\n    #+end_quote\n    #+begin_src json\n    {}\n    #+end_src\n', /No Bug Jar findings/);
 
 // The heading is the title, also after the note under it has been rewritten.
@@ -195,7 +195,7 @@ try {
   const near = { ...base.target, code: "[data-testid=delete-row]", which: { number: 3, of: 10, hidden: 2 }, place: { number: 1, of: 5, in: "td.tools" }, near: { before: "button.edit", after: null } };
   const text = orgReport([{ ...base, id: "n", target: near }], { product: "Test" }), doc = parseBugJarOrg(text), md = toMarkdown(doc), row = toCsv(doc).trim().split("\r\n");
   ok("which one, its code word and its neighbours come back whole", JSON.stringify(doc.findings[0].target) === JSON.stringify(near), JSON.stringify(doc.findings[0].target));
-  ok("and are in the Markdown", ["3 of 10 alike, 2 of them hidden", "1 of 5 button in td.tools", "[data-testid=delete-row]", "button.edit and (nothing)"].every(x => md.includes(x)), md);
+  ok("and are in the Markdown", ["| Which | `3 of 10 alike, 2 of them hidden` |", '"code": "[data-testid=delete-row]"', '"before": "button.edit"'].every(x => md.includes(x)) && !/\| (Place|Between|DOM path|Position|Finding ID) \|/.test(md), md);
   ok("and last in the CSV, so older column mappings still fit", row[0].endsWith("ID,Which,Place,In the code,Between") && /,"3 of 10 alike, 2 of them hidden",1 of 5 button in td\.tools,\[data-testid=delete-row\],button\.edit and \(nothing\)$/.test(row[1]), row.join(" / "));
   refuses("a damaged number is an error", text.replace(/"number": 3/, '"number": "x"'), /isn't a Bug Jar finding/);
   refuses("and damaged neighbours", text.replace('"before": "button.edit"', '"before": 5'), /isn't a Bug Jar finding/);

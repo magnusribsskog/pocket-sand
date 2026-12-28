@@ -47,6 +47,13 @@
         return /^\s*,*(\*|#\+|#(\s|$))/.test(line) ? line.replace(/^(\s*)/, '$1,') : line;
     }
 
+    // JSON with one line for each key at the top, so that the data stays small on the page.
+    // A line break inside a text is written \\n in JSON, so every real one here is only layout.
+    function dataLines(data) {
+        const keys = Object.entries(data);
+        return ['{', ...keys.map(([k, v], i) => `  ${JSON.stringify(k)}: ${JSON.stringify(v ?? null, null, 1).replace(/\n\s*/g, ' ')}${i < keys.length - 1 ? ',' : ''}`), '}'];
+    }
+
     function block(out, name, begin, end, lines) {
         out.push('    #+NAME: ' + name);
         out.push('    ' + begin);
@@ -69,6 +76,7 @@
             '# words first, then the exact data.',
             '# A heading is a title of its own: if you rewrite the words under it,',
             '# rewrite the heading too.',
+            '# For you: the headings and the quotes. For a program or an AI: the rest.',
         ];
         if (meta.issues) out.push('# To send it: attach this file to an issue at', `#   ${oneLine(meta.issues, 200)}`,
             "# or give it to your AI assistant together with the extension's source.");
@@ -89,38 +97,33 @@
                 for (const f of list) {
                     const t = f.target;
                     const what = t ? `${t.role} "${t.name || t.tag}"` : 'the whole page';
-                    out.push(`*** TODO ${oneLine(f.note) || oneLine(what) || 'Report'}`,
-                        '    :PROPERTIES:',
-                        `    :ID:       ${oneLine(f.id, 60)}`,
-                        `    :FOUND:    ${f.found ? stamp(new Date(f.found)) : '-'}`,
-                        `    :URL:      ${oneLine(f.url, 500)}`,
-                        `    :KIND:     ${oneLine(f.kind, 20)}`,
-                        `    :TARGET:   ${oneLine(what, 200)}`);
-                    if (t && t.disabled) out.push('    :DISABLED: yes');
-                    if (t && t.frame) out.push(`    :FRAME:    ${oneLine(t.frame, 200)}`);
-                    const count = (c, what) => `${c.number} of ${c.of} ${what}${c.hidden ? `, ${c.hidden} of them hidden` : ''}`;
-                    if (t && t.which) out.push(`    :WHICH:    ${oneLine(count(t.which, 'alike'), 60)}`);
-                    if (t && t.place) out.push(`    :PLACE:    ${oneLine(count(t.place, `${t.tag} in ${t.place.in}`), 120)}`);
-                    if (t && t.code) out.push(`    :CODE:     ${oneLine(t.code, 80)}`);
-                    if (t && t.near) out.push(`    :BETWEEN:  ${oneLine(`${t.near.before || '(nothing)'} and ${t.near.after || '(nothing)'}`, 200)}`);
-                    if (f.coveredBy && f.coveredBy.length) {
-                        out.push(`    :COVERED_BY: ${oneLine(f.coveredBy.map(c => `${c.role} "${c.name || c.tag}"`).join(', then '), 300)}`);
-                    }
-                    if (t && Array.isArray(t.box)) out.push(`    :POSITION: ${oneLine(`${t.box[0]}, ${t.box[1]} · ${t.box[2]}×${t.box[3]} px`, 60)}`);
-                    if (Array.isArray(f.viewport)) out.push(`    :VIEWPORT: ${oneLine(`${f.viewport[0]}×${f.viewport[1]} px`, 40)}`);
-                    out.push(`    :BROWSER:  ${oneLine(f.browser, 80) || '-'}`,
-                        `    :VERSION:  ${oneLine(f.version, 40) || '-'}`,
-                        `    :DOM:      ${oneLine(t && t.dom, 300) || '-'}`,
-                        '    :END:');
+                    // What a person asks first comes first. The converter needs ID, FOUND, URL, KIND and DOM; the rest is in the data too.
+                    const line = (key, value, max) => { if (value) out.push(`    ${`:${key}:`.padEnd(10)} ${oneLine(value, max)}`); };
+                    const which = t && t.which;
+                    out.push(`*** TODO ${oneLine(f.note) || oneLine(what) || 'Report'}`, '    :PROPERTIES:');
+                    line('TARGET', what, 200);
+                    line('WHICH', which && `${which.number} of ${which.of} alike${which.hidden ? `, ${which.hidden} of them hidden` : ''}`, 60);
+                    line('DISABLED', t && t.disabled && 'yes');
+                    line('COVERED_BY', f.coveredBy && f.coveredBy.map(c => `${c.role} "${c.name || c.tag}"`).join(', then '), 300);
+                    line('FRAME', t && t.frame, 200);
+                    line('URL', f.url || '-', 500);
+                    line('BROWSER', f.browser || '-', 80);
+                    line('VIEWPORT', Array.isArray(f.viewport) && `${f.viewport[0]}×${f.viewport[1]} px`, 40);
+                    line('FOUND', f.found ? stamp(new Date(f.found)) : '-');
+                    line('KIND', f.kind || '-', 20);
+                    line('DOM', t && t.dom || '-', 300);
+                    line('VERSION', f.version || '-', 40);
+                    line('ID', f.id || '-', 60);
+                    out.push('    :END:');
                     const id = oneLine(f.id, 60);
                     block(out, `bug-jar-note-${id}`, '#+begin_quote', '#+end_quote',
                         f.note ? String(f.note).split(/\r\n?|\n/) : []);
                     block(out, `bug-jar-data-${id}`, '#+begin_src json', '#+end_src',
-                        JSON.stringify({
+                        dataLines({
                             id: f.id ?? null, kind: f.kind ?? null, found: f.found ?? null, url: f.url,
                             target: t ?? null, coveredBy: f.coveredBy || [], viewport: f.viewport ?? null,
                             browser: f.browser ?? null, version: f.version ?? null,
-                        }, null, 2).split('\n'));
+                        }));
                     out.push('');
                 }
             }

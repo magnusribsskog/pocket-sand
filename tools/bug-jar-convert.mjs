@@ -307,22 +307,14 @@ export function formatFindingMarkdown(f) {
         ? f.note.split('\n').map(l => (l.trim() ? `> ${mdText(l.trimEnd())}  ` : '>'))
         : ['> _(nothing written)_'];
     const rows = [
-        ['URL', f.url],
-        ['Kind', f.kind],
         ['Target', describeTarget(f)],
-        ['Frame origin', f.target?.frame],
-        ['Covered by', describeCoveredBy(f)],
-        ['DOM path', f.target?.dom],
         ['Which', describeWhich(f)],
-        ['Place', describePlace(f)],
-        ['In the code', f.target?.code],
-        ['Between', describeBetween(f)],
-        ['Position', describePosition(f)],
-        ['Viewport', describeViewport(f)],
+        ['Covered by', describeCoveredBy(f)],
+        ['Frame origin', f.target?.frame],
+        ['URL', f.url],
         ['Browser', f.browser],
+        ['Viewport', describeViewport(f)],
         ['Found', f.found],
-        ['Version', f.version],
-        ['Finding ID', f.id],
     ].filter(([, v]) => v);
     const data = {
         id: f.id, kind: f.kind, found: f.found, url: f.url, target: f.target,
@@ -333,7 +325,7 @@ export function formatFindingMarkdown(f) {
         ...note, '',
         '| Field | Value |', '| --- | --- |',
         ...rows.map(([k, v]) => `| ${k} | ${mdCode(v).replace(/\|/g, '\\|')} |`), '',
-        '<details>', '<summary>Exact data</summary>', '',
+        '<details>', '<summary>Exact data, for a program or an AI</summary>', '',
         '```json', JSON.stringify(data, null, 2), '```', '',
         '</details>',
     ].join('\n');
