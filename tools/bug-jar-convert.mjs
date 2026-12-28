@@ -129,7 +129,7 @@ function readData(block, summary) {
     const count = x => x == null || (object(x) && [x.number, x.of, x.hidden ?? 0].every(Number.isInteger));
     if (!object(d) || typeof d.url !== 'string'
         || !(d.target === null || (element(d.target) && text(d.target.dom) && text(d.target.frame) && (d.target.box == null || numbers(d.target.box, 4))
-            && text(d.target.code) && [d.target.which, d.target.place].every(count) && text(d.target.place?.in)
+            && text(d.target.code) && [d.target.which, d.target.place, d.target.which?.component].every(count) && text(d.target.which?.component?.kind) && text(d.target.place?.in)
             && (d.target.near == null || (object(d.target.near) && text(d.target.near.before) && text(d.target.near.after)))))
         || !Array.isArray(d.coveredBy) || !d.coveredBy.every(element)
         || !(d.viewport === null || numbers(d.viewport, 2))
@@ -264,7 +264,7 @@ function named(x) { return `${x.role} "${x.name || x.tag}"`; }
 const describeTarget = f => (f.handWritten ? '' : f.target ? named(f.target) + (f.target.disabled ? ' (disabled)' : '') : 'the whole page');
 const describeCoveredBy = f => f.coveredBy.map(named).join(', then ');
 const counted = (c, what) => (c ? `${c.number} of ${c.of} ${what}${c.hidden ? `, ${c.hidden} of them hidden` : ''}` : '');
-const describeWhich = f => counted(f.target?.which, 'alike');
+const describeWhich = f => { const c = f.target?.which?.component; return counted(f.target?.which, 'alike') + (c ? `, in ${c.kind} ${c.number} of ${c.of}` : ''); };
 const describePlace = f => counted(f.target?.place, `${f.target?.tag} in ${f.target?.place?.in}`);
 const describeBetween = f => (f.target?.near ? `${f.target.near.before || '(nothing)'} and ${f.target.near.after || '(nothing)'}` : '');
 const describePosition = f => (Array.isArray(f.target?.box) ? `${f.target.box[0]}, ${f.target.box[1]} · ${f.target.box[2]}×${f.target.box[3]} px` : '');

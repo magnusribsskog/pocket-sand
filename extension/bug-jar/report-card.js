@@ -161,16 +161,12 @@ const ReportKit = (() => {
 
     // ---- For finding it in the source ------------------------------------
     // Ten rows can each have a "Delete". These say which one was meant, and
-    // what the code calls it and the things beside it. Never what a neighbour
-    // says to the person: that can be a name, and nobody chose to report it.
+    // what kind of thing stands beside it. What you point at gets quoted; what is
+    // beside it does not, and neither do its id, its test id or its classes: a
+    // page can put a person's name in any of them (Sophie, 2026-12-29).
 
     const TEST_IDS = ['data-testid', 'data-test', 'data-cy', 'data-qa'];
     const codeLike = w => !!w && w.length <= 40 && /^[a-z][\w:-]*$/i.test(w) && !/\d{3,}|[0-9a-f]{8,}/i.test(w);
-
-    // "saveButton" and "delete-row" were written by somebody; "TooCGb" and
-    // "ncoeY" were made by a machine, and nobody finds them in the source.
-    const written = w => w.split(/[-_:]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter(Boolean)
-        .every(p => p.length > 1 && /[aeiouy]|^(js|kbd|btn|nav|img|src|html|css|xs|sm|md|lg|xl|ctrl|ctx|cta|hdr|ftr|wrp|tbl|txt|sr)$/i.test(p));
 
     // A test id or a form name; the DOM path does not have these.
     function codeWord(el) {
@@ -178,12 +174,14 @@ const ReportKit = (() => {
         return el.matches('input, select, textarea, button, form') && codeLike(el.getAttribute('name')) ? `[name=${el.getAttribute('name')}]` : '';
     }
 
-    function codeName(el) {
-        const tag = el.tagName.toLowerCase(), word = codeWord(el);
-        if (word) return tag + word;
-        if (codeLike(el.id) && written(el.id)) return tag + '#' + el.id;
-        const cls = [...el.classList].find(c => codeLike(c) && !/\d/.test(c) && written(c));
-        return cls ? tag + '.' + cls : tag;
+    // The kind of a thing: its tag, and a role or type from the lists that HTML and ARIA fix.
+    const KNOWN_ROLES = new Set([...Object.values(ROLES), ...Object.values(INPUT_ROLES), 'link', 'tab', 'tablist', 'tabpanel', 'menu',
+        'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'listbox', 'switch', 'status', 'alert', 'alertdialog', 'toolbar',
+        'tooltip', 'tree', 'treeitem', 'grid', 'gridcell', 'row', 'rowgroup', 'cell', 'columnheader', 'rowheader', 'search', 'region', 'article',
+        'group', 'radiogroup', 'separator', 'progressbar', 'scrollbar', 'spinbutton', 'complementary', 'presentation', 'none']);
+    function kindOf(el) {
+        const tag = el.tagName.toLowerCase(), role = (el.getAttribute('role') || '').trim().split(/\s+/)[0];
+        return tag + (tag === 'input' ? `[type=${el.type}]` : '') + (KNOWN_ROLES.has(role) ? `[role=${role}]` : '');
     }
 
     // The nearest thing drawn on one side. An only child asks for its parent's
@@ -191,7 +189,7 @@ const ReportKit = (() => {
     function neighbour(el, side) {
         for (let node = el, up = 0; node && node !== document.body && up < 3; node = node.parentElement, up++) {
             for (let n = node[side]; n; n = n[side]) {
-                if (!n.matches('script, style, template, noscript, [' + UI + ']') && n.checkVisibility(SEEN)) return (up ? '(outside) ' : '') + codeName(n);
+                if (!n.matches('script, style, template, noscript, [' + UI + ']') && n.checkVisibility(SEEN)) return (up ? '(outside) ' : '') + kindOf(n);
             }
         }
         return null;
@@ -208,17 +206,21 @@ const ReportKit = (() => {
 
     // The third of ten with the same role and the same words. Null when it is the only one.
     function whichOf(el) {
-        const all = el.getRootNode().querySelectorAll(el.localName);
+        const root = el.getRootNode(), all = root.querySelectorAll(CSS.escape(el.localName));
         if (all.length > 1000) return null;   // too many to go through while a person waits
         const role = roleOf(el), says = saysItself(el);
-        return counted(el, [...all].filter(e => e === el || (roleOf(e) === role && saysItself(e) === says)));
+        const which = counted(el, [...all].filter(e => e === el || (roleOf(e) === role && saysItself(e) === says)));
+        if (!which || !root.host) return which;
+        // Counted inside a component. When there are several of those, say which one.
+        const hosts = [...root.host.getRootNode().querySelectorAll(CSS.escape(root.host.localName))];
+        return { ...which, component: { kind: kindOf(root.host), number: hosts.indexOf(root.host) + 1, of: hosts.length } };
     }
 
     // The first of five <li> in its list, whatever they say.
     function placeOf(el) {
         const parent = el.parentElement;
         const place = parent && counted(el, [...parent.children].filter(e => e.localName === el.localName));
-        return place && { ...place, in: codeName(parent) };
+        return place && { ...place, in: kindOf(parent) };
     }
 
     function describe(el) {

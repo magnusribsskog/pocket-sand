@@ -599,21 +599,34 @@ try {
   P.events.length = 0;
   await waitFor(async () => (await inPage(`location.pathname`)) === "/rows" && (await inPage(`document.readyState`)) === "complete");
   iso = await isolated();
-  const picked1 = async sel => { await inPop(`armTab(${pageTabId})`); await pick(sel); const c = await card(); const r = { seen: await c.eval(`document.getElementById("seen").textContent`), all: await c.eval(`document.body.textContent`), data: JSON.parse(await c.eval(`document.getElementById("exact").textContent`)) }; await c.eval(`document.getElementById("close").click()`); await waitFor(async () => !(await cardShown()), 4000); return r; };
+  const picked1 = async sel => { await inPop(`armTab(${pageTabId})`); await pick(sel); const c = await card(); const r = { seen: await c.eval(`document.getElementById("seen").textContent`), all: await c.eval(`document.body.textContent`), data: JSON.parse(await c.eval(`document.getElementById("exact").textContent`)) }; c.closeCard(); await waitFor(async () => !(await cardShown()), 4000); return r; };
   const third = await picked1("#d3"), t3 = third.data.target;
   ok("it counts as the source does, and says how many are hidden", JSON.stringify(t3.which) === '{"number":3,"of":4,"hidden":1}' && third.seen.includes("Which: number 3 of 4 alike on the page, 1 of them hidden"), JSON.stringify(t3));
   ok("and what the code calls it", t3.code === "[data-testid=delete-row]", t3.code);
-  ok("the neighbours, by what the code calls them; one with a generated id by its tag", t3.near?.before === "button.message" && t3.near?.after === "button", JSON.stringify(t3.near));
+  ok("the neighbours, by kind only", t3.near?.before === "button" && t3.near?.after === "button", JSON.stringify(t3.near));
   ok("no name from the row or from a neighbour comes along", !/PERSON/.test(third.all), third.all.match(/.{40}PERSON.{10}/s)?.[0]);
   const save = (await picked1(".save")).data.target;
   ok("the only one of its name has no number", !("which" in save) && save.near?.before === null && save.near?.after === "table", JSON.stringify(save));
   ok("and its place among its own kind", JSON.stringify(t3.place) === '{"number":2,"of":3,"in":"td"}', JSON.stringify(t3.place));
   const li = await picked1("#i1"), i1 = li.data.target;
   ok("first in a list where no two say the same", JSON.stringify(i1.place) === '{"number":1,"of":3,"in":"ul"}' && !("which" in i1), JSON.stringify(i1));
-  ok("a neighbour from outside the list is said to be that; a name somebody wrote is used", i1.near.before === "(outside) table" && i1.near.after === "li.saveButton", JSON.stringify(i1.near));
-  ok("a machine-made name is not passed off as a word to look for", !/ncoeY|TooCGb|mvUURb/.test(JSON.stringify([i1.near, i1.place])), JSON.stringify(i1));
+  ok("a neighbour from outside the list is said to be that", i1.near.before === "(outside) table" && i1.near.after === "li", JSON.stringify(i1.near));
+  ok("no class of a neighbour or a parent comes along", !/ncoeY|TooCGb|mvUURb|saveButton/.test(JSON.stringify([i1.near, i1.place])), JSON.stringify(i1));
   ok("a form field has its name", (await picked1("#mail")).data.target.code === "[name=email]");
   ok("a name that is not a code word is left out", !("code" in (await picked1("#code")).data.target));
+
+  // Sophie's review of 0686712: a name can sit in an id, a test id or a form name.
+  await inPage(`document.body.innerHTML = '<div class="KariNordmann" id="KariNordmann"><button data-testid="Alice-Smith" role="Bob">View</button><button id="pick">Delete</button><input name="EveJones" type="email" class="EveJones" id="EveJones"></div>';
+    for (let i = 0; i < 2; i++) document.body.appendChild(document.createElement("x-row")).attachShadow({ mode: "open" }).innerHTML = "<button>Save</button><button>Save</button>"; true`);
+  const del = (await picked1("#pick")).data.target;
+  ok("no name comes along from what a neighbour or the parent is called", !/Alice|Eve|Bob|Kari/.test(JSON.stringify([del.near, del.place])) && del.near.before === "button" && del.near.after === "input[type=email]" && del.place.in === "div", JSON.stringify(del));
+  await pick("#pick"); const whole = await card();
+  const onlyPage = JSON.parse(await whole.eval(`document.querySelector('#choices input[value="-1"]').click(); document.getElementById("exact").textContent`));
+  ok("switching to the whole page drops it all", onlyPage.target === null && !/Alice|Eve|Kari|near|which/.test(JSON.stringify(onlyPage)));
+  whole.closeCard(); await waitFor(async () => !(await cardShown()), 4000);
+  const saves = await inIso(`[...document.querySelectorAll("x-row")].map(x => ReportKit.describe(x.shadowRoot.lastChild).which)`);
+  ok("alike in two components: it says in which one", JSON.stringify(saves) === JSON.stringify([1, 2].map(number => ({ number: 2, of: 2, component: { kind: "x-row", number, of: 2 } }))), JSON.stringify(saves));
+  ok("a colon in a tag stops nothing", (await inIso(`(() => { const e = document.body.appendChild(document.createElement("x:widget")); try { return ReportKit.describe(e).tag; } catch (err) { return err.message; } })()`)) === "x:widget");
 
   Q.close(); Br.close(); P.close();
 } catch (e) {

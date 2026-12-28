@@ -102,7 +102,7 @@
                     const which = t && t.which;
                     out.push(`*** TODO ${oneLine(f.note) || oneLine(what) || 'Report'}`, '    :PROPERTIES:');
                     line('TARGET', what, 200);
-                    line('WHICH', which && `${which.number} of ${which.of} alike${which.hidden ? `, ${which.hidden} of them hidden` : ''}`, 60);
+                    line('WHICH', which && `${which.number} of ${which.of} alike${which.hidden ? `, ${which.hidden} of them hidden` : ''}${which.component ? `, in ${which.component.kind} ${which.component.number} of ${which.component.of}` : ''}`, 120);
                     line('DISABLED', t && t.disabled && 'yes');
                     line('COVERED_BY', f.coveredBy && f.coveredBy.map(c => `${c.role} "${c.name || c.tag}"`).join(', then '), 300);
                     line('FRAME', t && t.frame, 200);
