@@ -98,7 +98,9 @@
                         `    :TARGET:   ${oneLine(what, 200)}`);
                     if (t && t.disabled) out.push('    :DISABLED: yes');
                     if (t && t.frame) out.push(`    :FRAME:    ${oneLine(t.frame, 200)}`);
-                    if (t && Array.isArray(t.which)) out.push(`    :WHICH:    ${oneLine(`${t.which[0]} of ${t.which[1]} alike`, 40)}`);
+                    const count = (c, what) => `${c.number} of ${c.of} ${what}${c.hidden ? `, ${c.hidden} of them hidden` : ''}`;
+                    if (t && t.which) out.push(`    :WHICH:    ${oneLine(count(t.which, 'alike'), 60)}`);
+                    if (t && t.place) out.push(`    :PLACE:    ${oneLine(count(t.place, `${t.tag} in ${t.place.in}`), 120)}`);
                     if (t && t.code) out.push(`    :CODE:     ${oneLine(t.code, 80)}`);
                     if (t && t.near) out.push(`    :BETWEEN:  ${oneLine(`${t.near.before || '(nothing)'} and ${t.near.after || '(nothing)'}`, 200)}`);
                     if (f.coveredBy && f.coveredBy.length) {

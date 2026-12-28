@@ -54,7 +54,7 @@ const PAGE = () => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>benc
 // Rows that look alike, with a person's name in each, and a neighbour that says the name aloud.
 const ROWS = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0;font:16px sans-serif"><button class="x9 save" style="display:block;margin:20px">Save</button><table>${[1, 2, 3, 4].map(i =>
   `<tr${i === 2 ? ' style="display:none"' : ""}><td class="who">PERSON-${i}</td><td><button class="mt-4 message" aria-label="Write to PERSON-${i}">Write</button><script></script><button id="d${i}" data-testid="delete-row">Delete</button><span hidden class="hidden-one">x</span><button id="row-83920${i}" title="PERSON-${i}">More</button></td></tr>`).join("")}</table>
-  <form><label>Mail <input id="mail" name="email"></label><input id="code" name="PERSON 7"></form></body>`;
+  <div class="TooCGb"><ul class="mvUURb"><li id="i1">One PERSON</li><li class="hdrX saveButton">Two</li><li class="ncoeY">Three</li></ul></div><form><label>Mail <input id="mail" name="email"></label><input id="code" name="PERSON 7"></form></body>`;
 
 const server = createServer((req, res) => {
   res.setHeader("content-type", "text/html");
@@ -601,12 +601,17 @@ try {
   iso = await isolated();
   const picked1 = async sel => { await inPop(`armTab(${pageTabId})`); await pick(sel); const c = await card(); const r = { seen: await c.eval(`document.getElementById("seen").textContent`), all: await c.eval(`document.body.textContent`), data: JSON.parse(await c.eval(`document.getElementById("exact").textContent`)) }; await c.eval(`document.getElementById("close").click()`); await waitFor(async () => !(await cardShown()), 4000); return r; };
   const third = await picked1("#d3"), t3 = third.data.target;
-  ok("of three that can be seen, it says which one", JSON.stringify(t3.which) === "[2,3]" && third.seen.includes("Which: number 2 of 3 alike"), JSON.stringify(t3));
+  ok("it counts as the source does, and says how many are hidden", JSON.stringify(t3.which) === '{"number":3,"of":4,"hidden":1}' && third.seen.includes("Which: number 3 of 4 alike on the page, 1 of them hidden"), JSON.stringify(t3));
   ok("and what the code calls it", t3.code === "[data-testid=delete-row]", t3.code);
   ok("the neighbours, by what the code calls them; one with a generated id by its tag", t3.near?.before === "button.message" && t3.near?.after === "button", JSON.stringify(t3.near));
   ok("no name from the row or from a neighbour comes along", !/PERSON/.test(third.all), third.all.match(/.{40}PERSON.{10}/s)?.[0]);
   const save = (await picked1(".save")).data.target;
   ok("the only one of its name has no number", !("which" in save) && save.near?.before === null && save.near?.after === "table", JSON.stringify(save));
+  ok("and its place among its own kind", JSON.stringify(t3.place) === '{"number":2,"of":3,"in":"td"}', JSON.stringify(t3.place));
+  const li = await picked1("#i1"), i1 = li.data.target;
+  ok("first in a list where no two say the same", JSON.stringify(i1.place) === '{"number":1,"of":3,"in":"ul"}' && !("which" in i1), JSON.stringify(i1));
+  ok("a neighbour from outside the list is said to be that; a name somebody wrote is used", i1.near.before === "(outside) table" && i1.near.after === "li.saveButton", JSON.stringify(i1.near));
+  ok("a machine-made name is not passed off as a word to look for", !/ncoeY|TooCGb|mvUURb/.test(JSON.stringify([i1.near, i1.place])), JSON.stringify(i1));
   ok("a form field has its name", (await picked1("#mail")).data.target.code === "[name=email]");
   ok("a name that is not a code word is left out", !("code" in (await picked1("#code")).data.target));
 

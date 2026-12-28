@@ -192,12 +192,12 @@ try {
 }
 
 {
-  const near = { ...base.target, code: "[data-testid=delete-row]", which: [3, 10], near: { before: "button.edit", after: null } };
+  const near = { ...base.target, code: "[data-testid=delete-row]", which: { number: 3, of: 10, hidden: 2 }, place: { number: 1, of: 5, in: "td.tools" }, near: { before: "button.edit", after: null } };
   const text = orgReport([{ ...base, id: "n", target: near }], { product: "Test" }), doc = parseBugJarOrg(text), md = toMarkdown(doc), row = toCsv(doc).trim().split("\r\n");
   ok("which one, its code word and its neighbours come back whole", JSON.stringify(doc.findings[0].target) === JSON.stringify(near), JSON.stringify(doc.findings[0].target));
-  ok("and are in the Markdown", ["3 of 10 alike", "[data-testid=delete-row]", "button.edit and (nothing)"].every(x => md.includes(x)), md);
-  ok("and last in the CSV, so older column mappings still fit", row[0].endsWith("ID,Which,In the code,Between") && /,3 of 10 alike,\[data-testid=delete-row\],button\.edit and \(nothing\)$/.test(row[1]), row.join(" / "));
-  refuses("a damaged number is an error", text.replace(/"which": \[\s*3,/, '"which": [ "x",'), /isn't a Bug Jar finding/);
+  ok("and are in the Markdown", ["3 of 10 alike, 2 of them hidden", "1 of 5 button in td.tools", "[data-testid=delete-row]", "button.edit and (nothing)"].every(x => md.includes(x)), md);
+  ok("and last in the CSV, so older column mappings still fit", row[0].endsWith("ID,Which,Place,In the code,Between") && /,"3 of 10 alike, 2 of them hidden",1 of 5 button in td\.tools,\[data-testid=delete-row\],button\.edit and \(nothing\)$/.test(row[1]), row.join(" / "));
+  refuses("a damaged number is an error", text.replace(/"number": 3/, '"number": "x"'), /isn't a Bug Jar finding/);
   refuses("and damaged neighbours", text.replace('"before": "button.edit"', '"before": 5'), /isn't a Bug Jar finding/);
 }
 

@@ -126,9 +126,10 @@ function readData(block, summary) {
     const numbers = (x, n) => Array.isArray(x) && x.length === n && x.every(Number.isFinite);
     const text = x => x == null || typeof x === 'string';
     const element = x => object(x) && typeof x.role === 'string' && text(x.name) && text(x.tag);
+    const count = x => x == null || (object(x) && [x.number, x.of, x.hidden ?? 0].every(Number.isInteger));
     if (!object(d) || typeof d.url !== 'string'
         || !(d.target === null || (element(d.target) && text(d.target.dom) && text(d.target.frame) && (d.target.box == null || numbers(d.target.box, 4))
-            && text(d.target.code) && (d.target.which == null || numbers(d.target.which, 2))
+            && text(d.target.code) && [d.target.which, d.target.place].every(count) && text(d.target.place?.in)
             && (d.target.near == null || (object(d.target.near) && text(d.target.near.before) && text(d.target.near.after)))))
         || !Array.isArray(d.coveredBy) || !d.coveredBy.every(element)
         || !(d.viewport === null || numbers(d.viewport, 2))
@@ -262,7 +263,9 @@ function readFinding(s, where, formatVersion, warn) {
 function named(x) { return `${x.role} "${x.name || x.tag}"`; }
 const describeTarget = f => (f.handWritten ? '' : f.target ? named(f.target) + (f.target.disabled ? ' (disabled)' : '') : 'the whole page');
 const describeCoveredBy = f => f.coveredBy.map(named).join(', then ');
-const describeWhich = f => (f.target?.which ? `${f.target.which[0]} of ${f.target.which[1]} alike` : '');
+const counted = (c, what) => (c ? `${c.number} of ${c.of} ${what}${c.hidden ? `, ${c.hidden} of them hidden` : ''}` : '');
+const describeWhich = f => counted(f.target?.which, 'alike');
+const describePlace = f => counted(f.target?.place, `${f.target?.tag} in ${f.target?.place?.in}`);
 const describeBetween = f => (f.target?.near ? `${f.target.near.before || '(nothing)'} and ${f.target.near.after || '(nothing)'}` : '');
 const describePosition = f => (Array.isArray(f.target?.box) ? `${f.target.box[0]}, ${f.target.box[1]} · ${f.target.box[2]}×${f.target.box[3]} px` : '');
 const describeViewport = f => (f.viewport ? `${f.viewport[0]}×${f.viewport[1]} px` : '');
@@ -311,6 +314,7 @@ export function formatFindingMarkdown(f) {
         ['Covered by', describeCoveredBy(f)],
         ['DOM path', f.target?.dom],
         ['Which', describeWhich(f)],
+        ['Place', describePlace(f)],
         ['In the code', f.target?.code],
         ['Between', describeBetween(f)],
         ['Position', describePosition(f)],
@@ -379,6 +383,7 @@ export function toCsv(doc) {
         ['DOM path', f => f.target?.dom],
         ['ID', f => f.id],
         ['Which', describeWhich],
+        ['Place', describePlace],
         ['In the code', f => f.target?.code],
         ['Between', describeBetween],
     ];

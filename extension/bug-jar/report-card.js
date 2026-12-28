@@ -167,6 +167,11 @@ const ReportKit = (() => {
     const TEST_IDS = ['data-testid', 'data-test', 'data-cy', 'data-qa'];
     const codeLike = w => !!w && w.length <= 40 && /^[a-z][\w:-]*$/i.test(w) && !/\d{3,}|[0-9a-f]{8,}/i.test(w);
 
+    // "saveButton" and "delete-row" were written by somebody; "TooCGb" and
+    // "ncoeY" were made by a machine, and nobody finds them in the source.
+    const written = w => w.split(/[-_:]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter(Boolean)
+        .every(p => p.length > 1 && /[aeiouy]|^(js|kbd|btn|nav|img|src|html|css|xs|sm|md|lg|xl|ctrl|ctx|cta|hdr|ftr|wrp|tbl|txt|sr)$/i.test(p));
+
     // A test id or a form name; the DOM path does not have these.
     function codeWord(el) {
         for (const a of TEST_IDS) if (codeLike(el.getAttribute(a))) return `[${a}=${el.getAttribute(a)}]`;
@@ -176,27 +181,44 @@ const ReportKit = (() => {
     function codeName(el) {
         const tag = el.tagName.toLowerCase(), word = codeWord(el);
         if (word) return tag + word;
-        if (codeLike(el.id)) return tag + '#' + el.id;
-        const cls = [...el.classList].find(c => codeLike(c) && !/\d/.test(c));
+        if (codeLike(el.id) && written(el.id)) return tag + '#' + el.id;
+        const cls = [...el.classList].find(c => codeLike(c) && !/\d/.test(c) && written(c));
         return cls ? tag + '.' + cls : tag;
     }
 
-    // The nearest thing drawn on one side. An only child asks for its parent's neighbour.
+    // The nearest thing drawn on one side. An only child asks for its parent's
+    // neighbour, and then it says that this one stands outside.
     function neighbour(el, side) {
         for (let node = el, up = 0; node && node !== document.body && up < 3; node = node.parentElement, up++) {
             for (let n = node[side]; n; n = n[side]) {
-                if (!n.matches('script, style, template, noscript, [' + UI + ']') && n.checkVisibility(SEEN)) return codeName(n);
+                if (!n.matches('script, style, template, noscript, [' + UI + ']') && n.checkVisibility(SEEN)) return (up ? '(outside) ' : '') + codeName(n);
             }
         }
         return null;
     }
 
-    // [3, 10]: the third of ten drawn things with the same role and name. Null when it is the only one.
-    function whichOf(el, role, name) {
+    // Counted as the source does, hidden ones too: whoever looks there meets
+    // them all. What a hidden one says is compared here and goes no further.
+    const counted = (el, list) => {
+        if (list.length < 2) return null;
+        const hidden = list.filter(e => e !== el && !e.checkVisibility(SEEN)).length;
+        return { number: list.indexOf(el) + 1, of: list.length, ...(hidden ? { hidden } : {}) };
+    };
+    const saysItself = el => (el.getAttribute('aria-label') || (el.matches('input') ? el.getAttribute('value') : el.textContent) || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+
+    // The third of ten with the same role and the same words. Null when it is the only one.
+    function whichOf(el) {
         const all = el.getRootNode().querySelectorAll(el.localName);
         if (all.length > 1000) return null;   // too many to go through while a person waits
-        const alike = [...all].filter(e => e === el || (roleOf(e) === role && e.checkVisibility(SEEN) && nameOf(e) === name));
-        return alike.length > 1 ? [alike.indexOf(el) + 1, alike.length] : null;
+        const role = roleOf(el), says = saysItself(el);
+        return counted(el, [...all].filter(e => e === el || (roleOf(e) === role && saysItself(e) === says)));
+    }
+
+    // The first of five <li> in its list, whatever they say.
+    function placeOf(el) {
+        const parent = el.parentElement;
+        const place = parent && counted(el, [...parent.children].filter(e => e.localName === el.localName));
+        return place && { ...place, in: codeName(parent) };
     }
 
     function describe(el) {
@@ -211,10 +233,11 @@ const ReportKit = (() => {
             text: textOf(el, 400),
         };
         if (d.tag === 'iframe') d.frame = frameOrigin(el);
-        const code = codeWord(el), which = whichOf(el, d.role, d.name);
+        const code = codeWord(el), which = whichOf(el), place = placeOf(el);
         const before = neighbour(el, 'previousElementSibling'), after = neighbour(el, 'nextElementSibling');
         if (code) d.code = code;
         if (which) d.which = which;
+        if (place) d.place = place;
         if (before || after) d.near = { before, after };
         return d;
     }
