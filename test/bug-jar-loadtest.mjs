@@ -620,12 +620,16 @@ try {
     for (let i = 0; i < 2; i++) document.body.appendChild(document.createElement("x-row")).attachShadow({ mode: "open" }).innerHTML = "<button>Save</button><button>Save</button>"; true`);
   const del = (await picked1("#pick")).data.target;
   ok("no name comes along from what a neighbour or the parent is called", !/Alice|Eve|Bob|Kari/.test(JSON.stringify([del.near, del.place])) && del.near.before === "button" && del.near.after === "input[type=email]" && del.place.in === "div", JSON.stringify(del));
+  await inPage(`document.body.insertAdjacentHTML("afterbegin", '<kari-nordmann><alice-smith>View</alice-smith><button id="odd" data-testid="delete-row">Delete</button><bobjones>More</bobjones></kari-nordmann>'), true`);
+  const odd = (await picked1("#odd")).data.target;
+  ok("nor from a tag that is not HTML's own, with or without a hyphen", odd.near.before === "another element" && odd.near.after === "another element" && !/alice|bob|kari/i.test(JSON.stringify([odd.near, odd.place])), JSON.stringify(odd));
+  ok("and what one points at keeps its test id", odd.code === "[data-testid=delete-row]");
   await pick("#pick"); const whole = await card();
   const onlyPage = JSON.parse(await whole.eval(`document.querySelector('#choices input[value="-1"]').click(); document.getElementById("exact").textContent`));
   ok("switching to the whole page drops it all", onlyPage.target === null && !/Alice|Eve|Kari|near|which/.test(JSON.stringify(onlyPage)));
   whole.closeCard(); await waitFor(async () => !(await cardShown()), 4000);
   const saves = await inIso(`[...document.querySelectorAll("x-row")].map(x => ReportKit.describe(x.shadowRoot.lastChild).which)`);
-  ok("alike in two components: it says in which one", JSON.stringify(saves) === JSON.stringify([1, 2].map(number => ({ number: 2, of: 2, component: { kind: "x-row", number, of: 2 } }))), JSON.stringify(saves));
+  ok("alike in two components: it says in which one", JSON.stringify(saves) === JSON.stringify([1, 2].map(number => ({ number: 2, of: 2, component: { number, of: 2 } }))), JSON.stringify(saves));
   ok("a colon in a tag stops nothing", (await inIso(`(() => { const e = document.body.appendChild(document.createElement("x:widget")); try { return ReportKit.describe(e).tag; } catch (err) { return err.message; } })()`)) === "x:widget");
 
   Q.close(); Br.close(); P.close();

@@ -111,8 +111,8 @@ if (emacs) {
   ok("which one is a property, right after what it is", one.includes("    :TARGET:   button \"Delete\"\n    :WHICH:    3 of 10 alike, 2 of them hidden\n"), one);
   ok("place, code word and neighbours are in the data only", !/:PLACE:|:CODE:|:BETWEEN:/.test(one) && /"place": \{ "number": 1.*"near": \{ "before": "button.edit"/.test(one.replace(/"which".*?\},/, "")), one);
   ok("a report is short: the data takes eleven lines", one.split("\n").findIndex(l => l.includes("#+end_src")) - one.split("\n").findIndex(l => l.includes("#+begin_src")) === 12, one);
-  const inRow = orgReport([{ id: "n3", kind: "element", host: "h", route: "/", url: "https://h/", note: "x", target: { ...t, which: { number: 2, of: 2, component: { kind: "x-row", number: 1, of: 2 } } }, coveredBy: [] }], { product: "Test" });
-  ok("and in which component", inRow.includes("    :WHICH:    2 of 2 alike, in x-row 1 of 2\n"), inRow);
+  const inRow = orgReport([{ id: "n3", kind: "element", host: "h", route: "/", url: "https://h/", note: "x", target: { ...t, which: { number: 2, of: 2, component: { number: 1, of: 2 } } }, coveredBy: [] }], { product: "Test" });
+  ok("and in which component", inRow.includes("    :WHICH:    2 of 2 alike, in component 1 of 2\n"), inRow);
   const { which, code, near, place, ...old } = t, two = orgReport([{ id: "n2", kind: "element", host: "h", route: "/", url: "https://h/", note: "x", target: old, coveredBy: [] }], { product: "Test" });
   ok("and are not there when there is nothing to say", !/:WHICH:|:PLACE:|:CODE:|:BETWEEN:/.test(two), two);
 }

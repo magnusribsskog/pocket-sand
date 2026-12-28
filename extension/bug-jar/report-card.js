@@ -174,13 +174,18 @@ const ReportKit = (() => {
         return el.matches('input, select, textarea, button, form') && codeLike(el.getAttribute('name')) ? `[name=${el.getAttribute('name')}]` : '';
     }
 
-    // The kind of a thing: its tag, and a role or type from the lists that HTML and ARIA fix.
+    // The kind of a thing: a tag, a role or a type from the lists that HTML and ARIA fix.
+    // A tag that is not on the list can be called anything, <alice-smith> too, so it is not told.
+    const KNOWN_TAGS = new Set(('a abbr address area article aside audio b blockquote body br button canvas caption cite code col colgroup data datalist dd del ' +
+        'details dfn dialog div dl dt em embed fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr html i iframe img input ins kbd label ' +
+        'legend li link main map mark menu meter nav object ol optgroup option output p picture pre progress q s samp search section select slot small source ' +
+        'span strong sub summary sup svg table tbody td textarea tfoot th thead time tr track u ul var video wbr').split(' '));
     const KNOWN_ROLES = new Set([...Object.values(ROLES), ...Object.values(INPUT_ROLES), 'link', 'tab', 'tablist', 'tabpanel', 'menu',
         'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'listbox', 'switch', 'status', 'alert', 'alertdialog', 'toolbar',
         'tooltip', 'tree', 'treeitem', 'grid', 'gridcell', 'row', 'rowgroup', 'cell', 'columnheader', 'rowheader', 'search', 'region', 'article',
         'group', 'radiogroup', 'separator', 'progressbar', 'scrollbar', 'spinbutton', 'complementary', 'presentation', 'none']);
     function kindOf(el) {
-        const tag = el.tagName.toLowerCase(), role = (el.getAttribute('role') || '').trim().split(/\s+/)[0];
+        const own = el.tagName.toLowerCase(), tag = KNOWN_TAGS.has(own) ? own : 'another element', role = (el.getAttribute('role') || '').trim().split(/\s+/)[0];
         return tag + (tag === 'input' ? `[type=${el.type}]` : '') + (KNOWN_ROLES.has(role) ? `[role=${role}]` : '');
     }
 
@@ -213,7 +218,7 @@ const ReportKit = (() => {
         if (!which || !root.host) return which;
         // Counted inside a component. When there are several of those, say which one.
         const hosts = [...root.host.getRootNode().querySelectorAll(CSS.escape(root.host.localName))];
-        return { ...which, component: { kind: kindOf(root.host), number: hosts.indexOf(root.host) + 1, of: hosts.length } };
+        return { ...which, component: { number: hosts.indexOf(root.host) + 1, of: hosts.length } };
     }
 
     // The first of five <li> in its list, whatever they say.
