@@ -98,6 +98,9 @@
                         `    :TARGET:   ${oneLine(what, 200)}`);
                     if (t && t.disabled) out.push('    :DISABLED: yes');
                     if (t && t.frame) out.push(`    :FRAME:    ${oneLine(t.frame, 200)}`);
+                    if (t && Array.isArray(t.which)) out.push(`    :WHICH:    ${oneLine(`${t.which[0]} of ${t.which[1]} alike`, 40)}`);
+                    if (t && t.code) out.push(`    :CODE:     ${oneLine(t.code, 80)}`);
+                    if (t && t.near) out.push(`    :BETWEEN:  ${oneLine(`${t.near.before || '(nothing)'} and ${t.near.after || '(nothing)'}`, 200)}`);
                     if (f.coveredBy && f.coveredBy.length) {
                         out.push(`    :COVERED_BY: ${oneLine(f.coveredBy.map(c => `${c.role} "${c.name || c.tag}"`).join(', then '), 300)}`);
                     }

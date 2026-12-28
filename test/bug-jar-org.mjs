@@ -105,6 +105,13 @@ if (emacs) {
   out.push("SKIP  Org read-back: no emacs on PATH");
 }
 
+{
+  const t = { role: "button", name: "Delete", tag: "button", dom: "td › button", box: [1, 2, 3, 4], text: "", code: "[data-testid=delete-row]", which: [3, 10], near: { before: "button.edit", after: null } };
+  const one = orgReport([{ id: "n1", kind: "element", host: "h", route: "/", url: "https://h/", note: "x", target: t, coveredBy: [] }], { product: "Test" });
+  ok("which one, its code word and its neighbours are properties", one.includes("    :WHICH:    3 of 10 alike\n    :CODE:     [data-testid=delete-row]\n    :BETWEEN:  button.edit and (nothing)\n"), one);
+  const { which, code, near, ...old } = t, two = orgReport([{ id: "n2", kind: "element", host: "h", route: "/", url: "https://h/", note: "x", target: old, coveredBy: [] }], { product: "Test" });
+  ok("and are not there when there is nothing to say", !/:WHICH:|:CODE:|:BETWEEN:/.test(two), two);
+}
 console.log(out.join("\n"));
 const fails = out.filter(l => l.startsWith("FAIL")).length;
 console.log(`\n${out.filter(l => l.startsWith("PASS")).length} passed, ${fails} failed`);

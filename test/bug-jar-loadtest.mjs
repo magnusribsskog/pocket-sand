@@ -51,11 +51,16 @@ const PAGE = () => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>benc
   }
 </script></body></html>`;
 
+// Rows that look alike, with a person's name in each, and a neighbour that says the name aloud.
+const ROWS = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0;font:16px sans-serif"><button class="x9 save" style="display:block;margin:20px">Save</button><table>${[1, 2, 3, 4].map(i =>
+  `<tr${i === 2 ? ' style="display:none"' : ""}><td class="who">PERSON-${i}</td><td><button class="mt-4 message" aria-label="Write to PERSON-${i}">Write</button><script></script><button id="d${i}" data-testid="delete-row">Delete</button><span hidden class="hidden-one">x</span><button id="row-83920${i}" title="PERSON-${i}">More</button></td></tr>`).join("")}</table>
+  <form><label>Mail <input id="mail" name="email"></label><input id="code" name="PERSON 7"></form></body>`;
+
 const server = createServer((req, res) => {
   res.setHeader("content-type", "text/html");
   // A strict page: no frames of its own, no scripts from elsewhere.
   if (req.url.startsWith("/strict/")) res.setHeader("content-security-policy", "default-src 'self'; frame-src 'none'; script-src 'unsafe-inline'");
-  res.end(req.url.startsWith("/frame") ? "<p>inside the frame</p>" : PAGE());
+  res.end(req.url.startsWith("/rows") ? ROWS : req.url.startsWith("/frame") ? "<p>inside the frame</p>" : PAGE());
 });
 await new Promise(r => server.listen(0, "127.0.0.1", r));
 const ORIGIN = `http://127.0.0.1:${server.address().port}`;
@@ -588,6 +593,22 @@ try {
   await pick("#t");
   const strict = await card();
   ok("a page that forbids frames still gets the card", !!strict && (await strict.eval(`document.body.innerText`)).includes("Visible words"));
+
+  // ---- Which one of several alike, and what the code calls the things beside it.
+  await P.send("Page.navigate", { url: `${ORIGIN}/rows` });
+  P.events.length = 0;
+  await waitFor(async () => (await inPage(`location.pathname`)) === "/rows" && (await inPage(`document.readyState`)) === "complete");
+  iso = await isolated();
+  const picked1 = async sel => { await inPop(`armTab(${pageTabId})`); await pick(sel); const c = await card(); const r = { seen: await c.eval(`document.getElementById("seen").textContent`), all: await c.eval(`document.body.textContent`), data: JSON.parse(await c.eval(`document.getElementById("exact").textContent`)) }; await c.eval(`document.getElementById("close").click()`); await waitFor(async () => !(await cardShown()), 4000); return r; };
+  const third = await picked1("#d3"), t3 = third.data.target;
+  ok("of three that can be seen, it says which one", JSON.stringify(t3.which) === "[2,3]" && third.seen.includes("Which: number 2 of 3 alike"), JSON.stringify(t3));
+  ok("and what the code calls it", t3.code === "[data-testid=delete-row]", t3.code);
+  ok("the neighbours, by what the code calls them; one with a generated id by its tag", t3.near?.before === "button.message" && t3.near?.after === "button", JSON.stringify(t3.near));
+  ok("no name from the row or from a neighbour comes along", !/PERSON/.test(third.all), third.all.match(/.{40}PERSON.{10}/s)?.[0]);
+  const save = (await picked1(".save")).data.target;
+  ok("the only one of its name has no number", !("which" in save) && save.near?.before === null && save.near?.after === "table", JSON.stringify(save));
+  ok("a form field has its name", (await picked1("#mail")).data.target.code === "[name=email]");
+  ok("a name that is not a code word is left out", !("code" in (await picked1("#code")).data.target));
 
   Q.close(); Br.close(); P.close();
 } catch (e) {

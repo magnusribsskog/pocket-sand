@@ -127,7 +127,9 @@ function readData(block, summary) {
     const text = x => x == null || typeof x === 'string';
     const element = x => object(x) && typeof x.role === 'string' && text(x.name) && text(x.tag);
     if (!object(d) || typeof d.url !== 'string'
-        || !(d.target === null || (element(d.target) && text(d.target.dom) && text(d.target.frame) && (d.target.box == null || numbers(d.target.box, 4))))
+        || !(d.target === null || (element(d.target) && text(d.target.dom) && text(d.target.frame) && (d.target.box == null || numbers(d.target.box, 4))
+            && text(d.target.code) && (d.target.which == null || numbers(d.target.which, 2))
+            && (d.target.near == null || (object(d.target.near) && text(d.target.near.before) && text(d.target.near.after)))))
         || !Array.isArray(d.coveredBy) || !d.coveredBy.every(element)
         || !(d.viewport === null || numbers(d.viewport, 2))
         || ![d.id, d.kind, d.found, d.browser, d.version].every(text)) throw bad("isn't a Bug Jar finding.");
@@ -260,6 +262,8 @@ function readFinding(s, where, formatVersion, warn) {
 function named(x) { return `${x.role} "${x.name || x.tag}"`; }
 const describeTarget = f => (f.handWritten ? '' : f.target ? named(f.target) + (f.target.disabled ? ' (disabled)' : '') : 'the whole page');
 const describeCoveredBy = f => f.coveredBy.map(named).join(', then ');
+const describeWhich = f => (f.target?.which ? `${f.target.which[0]} of ${f.target.which[1]} alike` : '');
+const describeBetween = f => (f.target?.near ? `${f.target.near.before || '(nothing)'} and ${f.target.near.after || '(nothing)'}` : '');
 const describePosition = f => (Array.isArray(f.target?.box) ? `${f.target.box[0]}, ${f.target.box[1]} · ${f.target.box[2]}×${f.target.box[3]} px` : '');
 const describeViewport = f => (f.viewport ? `${f.viewport[0]}×${f.viewport[1]} px` : '');
 const titleOf = f => `[${f.host || 'web'}] ${f.summary || describeTarget(f)}`.replace(/\s+/g, ' ');
@@ -306,6 +310,9 @@ export function formatFindingMarkdown(f) {
         ['Frame origin', f.target?.frame],
         ['Covered by', describeCoveredBy(f)],
         ['DOM path', f.target?.dom],
+        ['Which', describeWhich(f)],
+        ['In the code', f.target?.code],
+        ['Between', describeBetween(f)],
         ['Position', describePosition(f)],
         ['Viewport', describeViewport(f)],
         ['Browser', f.browser],
@@ -371,6 +378,9 @@ export function toCsv(doc) {
         ['Found', f => f.found],
         ['DOM path', f => f.target?.dom],
         ['ID', f => f.id],
+        ['Which', describeWhich],
+        ['In the code', f => f.target?.code],
+        ['Between', describeBetween],
     ];
     const rows = [columns.map(([name]) => name), ...doc.findings.map(f => columns.map(([, get]) => get(f)))];
     // Excel takes a CSV without this mark for something other than UTF-8.

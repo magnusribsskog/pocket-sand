@@ -159,6 +159,46 @@ const ReportKit = (() => {
         return textOf(el, 120) || clip(el.getAttribute('title') || '', 120);
     }
 
+    // ---- For finding it in the source ------------------------------------
+    // Ten rows can each have a "Delete". These say which one was meant, and
+    // what the code calls it and the things beside it. Never what a neighbour
+    // says to the person: that can be a name, and nobody chose to report it.
+
+    const TEST_IDS = ['data-testid', 'data-test', 'data-cy', 'data-qa'];
+    const codeLike = w => !!w && w.length <= 40 && /^[a-z][\w:-]*$/i.test(w) && !/\d{3,}|[0-9a-f]{8,}/i.test(w);
+
+    // A test id or a form name; the DOM path does not have these.
+    function codeWord(el) {
+        for (const a of TEST_IDS) if (codeLike(el.getAttribute(a))) return `[${a}=${el.getAttribute(a)}]`;
+        return el.matches('input, select, textarea, button, form') && codeLike(el.getAttribute('name')) ? `[name=${el.getAttribute('name')}]` : '';
+    }
+
+    function codeName(el) {
+        const tag = el.tagName.toLowerCase(), word = codeWord(el);
+        if (word) return tag + word;
+        if (codeLike(el.id)) return tag + '#' + el.id;
+        const cls = [...el.classList].find(c => codeLike(c) && !/\d/.test(c));
+        return cls ? tag + '.' + cls : tag;
+    }
+
+    // The nearest thing drawn on one side. An only child asks for its parent's neighbour.
+    function neighbour(el, side) {
+        for (let node = el, up = 0; node && node !== document.body && up < 3; node = node.parentElement, up++) {
+            for (let n = node[side]; n; n = n[side]) {
+                if (!n.matches('script, style, template, noscript, [' + UI + ']') && n.checkVisibility(SEEN)) return codeName(n);
+            }
+        }
+        return null;
+    }
+
+    // [3, 10]: the third of ten drawn things with the same role and name. Null when it is the only one.
+    function whichOf(el, role, name) {
+        const all = el.getRootNode().querySelectorAll(el.localName);
+        if (all.length > 1000) return null;   // too many to go through while a person waits
+        const alike = [...all].filter(e => e === el || (roleOf(e) === role && e.checkVisibility(SEEN) && nameOf(e) === name));
+        return alike.length > 1 ? [alike.indexOf(el) + 1, alike.length] : null;
+    }
+
     function describe(el) {
         const r = el.getBoundingClientRect();
         const d = {
@@ -171,6 +211,11 @@ const ReportKit = (() => {
             text: textOf(el, 400),
         };
         if (d.tag === 'iframe') d.frame = frameOrigin(el);
+        const code = codeWord(el), which = whichOf(el, d.role, d.name);
+        const before = neighbour(el, 'previousElementSibling'), after = neighbour(el, 'nextElementSibling');
+        if (code) d.code = code;
+        if (which) d.which = which;
+        if (before || after) d.near = { before, after };
         return d;
     }
 
