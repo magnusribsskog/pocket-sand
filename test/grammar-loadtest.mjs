@@ -15,13 +15,14 @@ const out = [], ok = (n, c, d = "") => { const l = `${c ? "PASS" : "FAIL"}  ${n}
 
 // The engine is shared with Purple Tuxedo of Shame and is changed at its source, never here.
 // After bringing in a newer one, put its SHA-256 here.
-const ENGINE = "8a6ab5102035895bb750d2b56050057e57524be5e3cfc86ca8982c9d15b7b265";
+const ENGINE = "1a1bfd3bc203d045b98ceae43bd50b9ea4064ba1f8aa7a1be8cd084e852f8551";
 const sum = createHash("sha256").update(readFileSync(join(EXT, "grammar/engine.js"), "utf8").replace(/\r\n/g, "\n")).digest("hex");
 ok("the engine is the shared one, unchanged", sum === ENGINE, sum);
 
 const HTML = `<!DOCTYPE html><html lang="en"><body><main>
 <p id="a">yeah i dont think this is right, and im sure he doesnt either</p>
 <p id="link">I told her about it and <a id="in" href="/x">her</a> mother said no, i dont think so</p>
+<p id="im">Im never forgiving Republicans. Im 36. Never. Forgiving them. Ever.</p>
 <pre id="pre">dont capitalize i</pre><button id="btn">i dont know</button>
 <textarea id="ta">i dont want edits</textarea><div id="ed" contenteditable>i dont want edits</div>
 <p id="de">Ich glaube nicht, dass wir heute noch im Haus bleiben wollen, weil das Wetter so schön ist und die Kinder draußen spielen möchten.</p>
@@ -111,6 +112,8 @@ try {
   ok("the popup's switch is there, and off", await until(() => popup.ev(`${sw} && !${sw}.disabled && ${sw}.getAttribute("aria-checked") === "false"`)) === true);
   await popup.ev(`${sw}.click()`);
   ok("switching on fixes the open page, without a reload", await until(async () => await text(P, "a") === FIXED) === true, await text(P, "a"));
+  const IM = "I'm never forgiving Republicans. I'm 36. Never. Forgiving them. Ever.";
+  ok("both missing apostrophes in a short comment are put in", await until(async () => await text(P, "im") === IM) === true, await text(P, "im"));
   ok("the switch shows it is on", await until(() => popup.ev(`${sw}.getAttribute("aria-checked") === "true"`)) === true);
   ok("only this site is registered", await registered() === `grammar:fix:http://127.0.0.1:${web},grammar:hook:http://127.0.0.1:${web}`, await registered());
 

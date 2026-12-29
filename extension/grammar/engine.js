@@ -175,7 +175,7 @@ const EnglishPack = {
         String.raw`(?:(?:\bcant|(?<=^\s*|[.!?]\s+)Cant)\b(?=\s+(?:(?:even|really|just|possibly|ever|still|actually|quite|totally|honestly|literally|seriously|simply|always|never)\s+)?(?:be|go|get|do|see|wait|believe|stand|sleep|find|make|take|tell|say|think|help|stop|remember|understand|imagine|afford|figure|hear|read|decide|keep|let|leave|live|stay|win|lose|play|work|eat|breathe|move|focus|explain|handle|deal|trust|agree|argue|seem|put|give|come|look|feel|know|have|use|buy|pay|change|open|close|fix|run|walk|talk|speak|write|watch|access|log|load|sign|connect|login|wrap|care|bear|face|hold|reach|catch|beat|finish|start|install|send|post|join|call|relax|function|tolerate|resist|recall|picture|describe|express|even)\b))` +
         String.raw`|(?:(?<=^\s*|[.!?]\s+)Cant\b(?=\s+(?:you|i|we|they|he|she|it|u|anyone|someone|people)\b))`,
         'g'),
-    contextualImRegex: /\bim\b(?=\s+(?:actually|already|also|back|certain|currently|done|fine|glad|going|happy|here|just|not|okay|only|probably|quite|ready|really|sorry|still|sure|there|trying|very)\b)/gi,
+    contextualImRegex: /\bim\b(?=\s+(?:actually|already|also|back|certain|currently|done|fine|glad|going|happy|here|just|never|not|okay|only|probably|quite|ready|really|sorry|still|sure|there|trying|very)\b)/gi,
 
     // With a whole English paragraph in view, `im` is I'm. German `im` is
     // followed by its noun, capitalised, directly or after a lowercase
@@ -183,6 +183,20 @@ const EnglishPack = {
     // either of the next two words, other than English I, leaves `im` alone:
     // "im with Sarah" stays unrepaired, and a miss is the cheaper error.
     generalImRegex: /\b[Ii]m\b(?!\s+(?:[A-ZÄÖÜ]|[a-zäöüß]+\s+(?!I\b)[A-ZÄÖÜ]))/g,
+
+    // Misspellings that are words in no other language we know of. Not "dont"
+    // (French), nor the short ones that could be a name or a foreign word.
+    onlyEnglishRegex: /\b(?:arent|couldnt|didnt|doesnt|hadnt|hasnt|havent|isnt|shouldnt|theyre|wasnt|werent|wouldnt|youre|youve)\b/i,
+
+    // Does a short text carry something only English has? For the browser
+    // layer: chrome.i18n was "reliably" sure, at 100%, that "Im never forgiving
+    // Republicans. Im 36. Never. Forgiving them. Ever." is Portuguese
+    // (2026-12-29). A long text is the detector's to judge, not ours.
+    provenEnglish(text) {
+        if (text.trim().split(/\s+/).length > 20 || /(?=[^\x00-\x7F])\p{L}/u.test(text)) return false;
+        return this.onlyEnglishRegex.test(text) ||
+            (text.match(this.contextualImRegex) || []).some(m => m !== 'IM');
+    },
 
     // Stricter than looksLikeEnglish: it never passes a short fragment.
     clearlyEnglish(text) {
@@ -224,10 +238,18 @@ const EnglishPack = {
         const english = this.clearlyEnglish(readableText);
 
         let fixed = readableText;
-        fixed = fixed.replace(this.contextualImRegex, "I'm");
+        // One `im` proven English by the word after it speaks for the others
+        // in the same paragraph. "Im 36." alone has the shape of the German
+        // "Im 19. Jahrhundert"; after "Im never forgiving" it is an age
+        // (Magnus, Reddit, 2026-12-29). Capitals, IM, are no proof.
+        let provenIm = false;
+        fixed = fixed.replace(this.contextualImRegex, match => {
+            if (match !== 'IM') provenIm = true;
+            return "I'm";
+        });
         this.contextualCantRegex.lastIndex = 0;
         fixed = fixed.replace(this.contextualCantRegex, m => m === 'Cant' ? "Can't" : "can't");
-        if (english) {
+        if (english || provenIm) {
             this.generalImRegex.lastIndex = 0;
             fixed = fixed.replace(this.generalImRegex, "I'm");
         }
