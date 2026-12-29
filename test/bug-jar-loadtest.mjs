@@ -624,6 +624,9 @@ try {
   const odd = (await picked1("#odd")).data.target;
   ok("nor from a tag that is not HTML's own, with or without a hyphen", odd.near.before === "another element" && odd.near.after === "another element" && !/alice|bob|kari/i.test(JSON.stringify([odd.near, odd.place])), JSON.stringify(odd));
   ok("and what one points at keeps its test id", odd.code === "[data-testid=delete-row]");
+  await inPage(`document.body.insertAdjacentHTML("afterbegin", '<ul><li id="glue">Twin text<ol><li>Deep <b>al</b>pha</li><li>beta</li></ol>one<br>two <span style="display:inline-block">H</span><span style="display:inline-block">i</span><table><tr><td>Sum</td><td>100</td></tr></table><p>co<br hidden>de co<br style="display:none">de</p></li></ul>'), true`);
+  const glue = (await inIso(`ReportKit.describe(document.getElementById("glue")).text`));
+  ok("a new block, cell or line gets a space; a word cut up for show, or by a line break that is not shown, does not", glue === "Twin text Deep alpha beta one two Hi Sum 100 code code", JSON.stringify(glue));
   await pick("#pick"); const whole = await card();
   const onlyPage = JSON.parse(await whole.eval(`document.querySelector('#choices input[value="-1"]').click(); document.getElementById("exact").textContent`));
   ok("switching to the whole page drops it all", onlyPage.target === null && !/Alice|Eve|Kari|near|which/.test(JSON.stringify(onlyPage)));
