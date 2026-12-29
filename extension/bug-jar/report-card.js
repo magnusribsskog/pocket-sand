@@ -83,6 +83,13 @@ const ReportKit = (() => {
     // (form fields, editable areas), and text that is not drawn (hidden,
     // display: none, visibility: hidden, opacity: 0). Text that is drawn but
     // hard to see, off-screen or the colour of its background, still counts.
+    // A space goes in where the page starts a new block, cell or line, as a
+    // person sees it. Not between inline parts: a word can be cut up for show.
+    const blockOf = (node, top) => {
+        let e = node.parentElement;
+        while (e && e !== top && /^(inline|contents|ruby)/.test(getComputedStyle(e).display)) e = e.parentElement;
+        return e;
+    };
     function textOf(el, max = MAX_TEXT) {
         if (!el || el.nodeType !== Node.ELEMENT_NODE) return '';
         if (el.closest(NO_TEXT) || !el.checkVisibility(SEEN)) return '';
@@ -90,13 +97,17 @@ const ReportKit = (() => {
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
             acceptNode: n => {
                 if (n.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+                if (n.localName === 'br') return NodeFilter.FILTER_ACCEPT;
                 // Rejecting an element skips everything inside it.
                 return n.matches(NO_TEXT) || !n.checkVisibility(SEEN) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
             },
         });
-        let length = 0;
+        let length = 0, last = null;
         while (walker.nextNode() && length < max) {
-            if (walker.currentNode.nodeType !== Node.TEXT_NODE) continue;
+            if (walker.currentNode.nodeType !== Node.TEXT_NODE) { parts.push(' '); continue; }
+            const block = blockOf(walker.currentNode, el);
+            if (last && block !== last) parts.push(' ');
+            last = block;
             parts.push(walker.currentNode.data);
             length += walker.currentNode.data.length;
         }
