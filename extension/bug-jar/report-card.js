@@ -85,10 +85,15 @@ const ReportKit = (() => {
     // hard to see, off-screen or the colour of its background, still counts.
     // A space goes in where the page starts a new block, cell or line, as a
     // person sees it. Not between inline parts: a word can be cut up for show.
-    const blockOf = (node, top) => {
+    // known: what has been found in this walk, so that no parent is asked twice.
+    const blockOf = (node, top, known) => {
+        const passed = [];
         let e = node.parentElement;
-        while (e && e !== top && /^(inline|contents|ruby)/.test(getComputedStyle(e).display)) e = e.parentElement;
-        return e;
+        while (e && e !== top && !known.has(e) && /^(inline|contents|ruby)/.test(getComputedStyle(e).display)) { passed.push(e); e = e.parentElement; }
+        const block = known.get(e) ?? e;
+        for (const p of passed) known.set(p, block);
+        known.set(e, block);
+        return block;
     };
     function textOf(el, max = MAX_TEXT) {
         if (!el || el.nodeType !== Node.ELEMENT_NODE) return '';
@@ -97,15 +102,16 @@ const ReportKit = (() => {
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
             acceptNode: n => {
                 if (n.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-                if (n.localName === 'br') return NodeFilter.FILTER_ACCEPT;
+                if (n.localName === 'br') return n.checkVisibility(SEEN) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
                 // Rejecting an element skips everything inside it.
                 return n.matches(NO_TEXT) || !n.checkVisibility(SEEN) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
             },
         });
+        const known = new Map();
         let length = 0, last = null;
         while (walker.nextNode() && length < max) {
             if (walker.currentNode.nodeType !== Node.TEXT_NODE) { parts.push(' '); continue; }
-            const block = blockOf(walker.currentNode, el);
+            const block = blockOf(walker.currentNode, el, known);
             if (last && block !== last) parts.push(' ');
             last = block;
             parts.push(walker.currentNode.data);
