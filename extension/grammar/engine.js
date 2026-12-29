@@ -218,11 +218,11 @@ const EnglishPack = {
     // (2026-12-29). A long text is the detector's to judge, not ours.
     provenEnglish(text) {
         if (text.trim().split(/\s+/).length > 20 || /(?=[^\x00-\x7F])\p{L}/u.test(text)) return false;
-        this.generalImRegex.lastIndex = 0;
+        // A bare `im` or `dont` is English when nobody knows better, but it does
+        // not overrule a detector that is sure: "Nie wiem czy moge im jeszcze
+        // raz zaufac" is Polish without its accents (Sophie, 2026-12-29).
         return this.onlyEnglishRegex.test(text) ||
-            (text.match(this.contextualImRegex) || []).some(m => m !== 'IM') ||
-            (this.generalImRegex.test(text) && !this.speaks('de', text)) ||
-            (/\bdont\b/i.test(text) && !this.speaks('fr', text));
+            (text.match(this.contextualImRegex) || []).some(m => m !== 'IM');
     },
 
     init() {

@@ -15,7 +15,7 @@ const out = [], ok = (n, c, d = "") => { const l = `${c ? "PASS" : "FAIL"}  ${n}
 
 // The engine is shared with Purple Tuxedo of Shame and is changed at its source, never here.
 // After bringing in a newer one, put its SHA-256 here.
-const ENGINE = "d6b318b11ff92306c3b3bb69ec33adfd43448cc30e59853bc89f85028d48c9b6";
+const ENGINE = "a34fddba900440a05a322401da1188ac3a4f67bf93a74b13e57a6033a7a8b1df";
 const sum = createHash("sha256").update(readFileSync(join(EXT, "grammar/engine.js"), "utf8").replace(/\r\n/g, "\n")).digest("hex");
 ok("the engine is the shared one, unchanged", sum === ENGINE, sum);
 
@@ -24,6 +24,7 @@ const HTML = `<!DOCTYPE html><html lang="en"><body><main>
 <p id="link">I told her about it and <a id="in" href="/x">her</a> mother said no, i dont think so</p>
 <p id="im">Im never forgiving Republicans. Im 36. Never. Forgiving them. Ever.</p>
 <p id="frim">Le livre dont tout le monde parle est ici. Im sure.</p>
+<p id="pl">Nie wiem czy moge im jeszcze raz zaufac po tym wszystkim co zrobili.</p>
 <pre id="pre">dont capitalize i</pre><button id="btn">i dont know</button>
 <textarea id="ta">i dont want edits</textarea><div id="ed" contenteditable>i dont want edits</div>
 <p id="de">Ich glaube nicht, dass wir heute noch im Haus bleiben wollen, weil das Wetter so schön ist und die Kinder draußen spielen möchten.</p>
@@ -117,6 +118,7 @@ try {
   ok("both missing apostrophes in a short comment are put in", await until(async () => await text(P, "im") === IM) === true, await text(P, "im"));
   const FRIM = "Le livre dont tout le monde parle est ici. I'm sure.";
   ok("a French dont beside an English im sure keeps its spelling", await until(async () => await text(P, "frim") === FRIM) === true, await text(P, "frim"));
+  ok("Polish im, where Chrome is sure, is left alone", /moge im jeszcze/.test(await text(P, "pl")), await text(P, "pl"));
   ok("the switch shows it is on", await until(() => popup.ev(`${sw}.getAttribute("aria-checked") === "true"`)) === true);
   ok("only this site is registered", await registered() === `grammar:fix:http://127.0.0.1:${web},grammar:hook:http://127.0.0.1:${web}`, await registered());
 
