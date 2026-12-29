@@ -137,7 +137,11 @@
         if (known && known.text === text) return known.language;
         const r = await detect(text);
         const says = (document.documentElement.lang || "").toLowerCase();
-        const language = r && r.isReliable && r.languages.length ? r.languages[0].language
+        // Chrome can be "reliably" wrong about a short text: a comment beginning "Im never" was Portuguese.
+        // Where the words themselves say English, its other verdict counts as none, and the page's stands in.
+        const sure = r && r.isReliable && r.languages.length &&
+            (r.languages[0].language === "en" || !EnglishPack.provenEnglish(text));
+        const language = sure ? r.languages[0].language
             : await pageLanguage() || (says && !says.startsWith("en") ? says.split("-")[0] : undefined);
         verdicts.set(block, { text, language });
         return language;

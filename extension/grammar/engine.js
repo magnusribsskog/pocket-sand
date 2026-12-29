@@ -175,23 +175,54 @@ const EnglishPack = {
         String.raw`(?:(?:\bcant|(?<=^\s*|[.!?]\s+)Cant)\b(?=\s+(?:(?:even|really|just|possibly|ever|still|actually|quite|totally|honestly|literally|seriously|simply|always|never)\s+)?(?:be|go|get|do|see|wait|believe|stand|sleep|find|make|take|tell|say|think|help|stop|remember|understand|imagine|afford|figure|hear|read|decide|keep|let|leave|live|stay|win|lose|play|work|eat|breathe|move|focus|explain|handle|deal|trust|agree|argue|seem|put|give|come|look|feel|know|have|use|buy|pay|change|open|close|fix|run|walk|talk|speak|write|watch|access|log|load|sign|connect|login|wrap|care|bear|face|hold|reach|catch|beat|finish|start|install|send|post|join|call|relax|function|tolerate|resist|recall|picture|describe|express|even)\b))` +
         String.raw`|(?:(?<=^\s*|[.!?]\s+)Cant\b(?=\s+(?:you|i|we|they|he|she|it|u|anyone|someone|people)\b))`,
         'g'),
-    contextualImRegex: /\bim\b(?=\s+(?:actually|already|also|back|certain|currently|done|fine|glad|going|happy|here|just|not|okay|only|probably|quite|ready|really|sorry|still|sure|there|trying|very)\b)/gi,
+    contextualImRegex: /\bim\b(?=\s+(?:actually|already|also|back|certain|currently|done|fine|glad|going|happy|here|just|never|not|okay|only|probably|quite|ready|really|sorry|still|sure|there|trying|very)\b)/gi,
 
-    // With a whole English paragraph in view, `im` is I'm. German `im` is
+    // Where the text isn't German by its small words, `im` is I'm. German `im` is
     // followed by its noun, capitalised, directly or after a lowercase
     // adjective ("im Haus", "im alten Haus"; Sophie, 2026-10-14). A capital in
     // either of the next two words, other than English I, leaves `im` alone:
     // "im with Sarah" stays unrepaired, and a miss is the cheaper error.
-    generalImRegex: /\b[Ii]m\b(?!\s+(?:[A-ZÄÖÜ]|[a-zäöüß]+\s+(?!I\b)[A-ZÄÖÜ]))/g,
+    generalImRegex: /\b[Ii]m\b(?=\s+[a-z0-9])(?!\s+(?:[A-ZÄÖÜ]|[a-zäöüß]+\s+(?!I\b)[A-ZÄÖÜ]))/g,
 
-    // Stricter than looksLikeEnglish: it never passes a short fragment.
-    clearlyEnglish(text) {
-        const cleanText = text.replace(/<<<[A-Z]+_\d+>>>/g, '');
-        const words = cleanText.toLowerCase().match(/\b[a-z]+\b/g);
-        if (!words || words.length < this.langDetectMinWords) return false;
-        if (/(?=[^\x00-\x7F])\p{L}/u.test(cleanText)) return false;
-        const hits = words.filter(w => this.tier1Stopwords.has(w)).length;
-        return hits >= 2 && hits / words.length >= this.langDetectThreshold;
+    // Misspellings that are words in no other language we know of. Not "dont"
+    // (French), nor the short ones that could be a name or a foreign word.
+    onlyEnglishRegex: /\b(?:arent|couldnt|didnt|doesnt|hadnt|hasnt|havent|isnt|shouldnt|theyre|wasnt|werent|wouldnt|youre|youve)\b/i,
+
+    // `im` is German and `dont` is French (`im` is Polish too, rarely met). They are
+    // taken for English unless that language's own small words are there
+    // (Magnus, 2026-12-29). Words that are also English are left out of the
+    // lists: die, war, was, also, den, on, pour, sur, me, son.
+    stopwords: {
+        de: new Set(["der", "das", "und", "ist", "nicht", "ein", "eine", "einen", "einem", "einer", "ich", "wir",
+            "mir", "mich", "dich", "sich", "auf", "von", "dem", "des", "zu", "zum", "zur", "vom", "mit", "nach",
+            "bei", "auch", "aber", "noch", "wenn", "oder", "sind", "wird", "wurde", "kein", "keine", "sehr",
+            "schon", "nur", "wie", "heute", "habe", "haben", "sie", "er", "es"]),
+        fr: new Set(["je", "tu", "il", "elle", "nous", "vous", "ils", "elles", "le", "la", "les", "un", "une",
+            "des", "du", "et", "est", "sont", "que", "qui", "ne", "pas", "dans", "avec", "ce", "cette", "ces",
+            "mais", "ou", "au", "aux", "leur", "se", "sa", "ses", "mon", "ma", "mes", "y"])
+    },
+
+    // Is the text in this language, by its small words? At least as many of
+    // them as of English ones, so an English comment that quotes a few words
+    // is still English. Capitals (UN, LA) are not small words.
+    speaks(language, text) {
+        const words = text.replace(/<<<[A-Z]+_\d+>>>/g, '').match(/\p{L}+/gu) || [];
+        const count = set => words.filter(w => (w.length === 1 || w !== w.toUpperCase()) && set.has(w.toLowerCase())).length;
+        const theirs = count(this.stopwords[language]);
+        return theirs > 0 && theirs >= count(this.tier1Stopwords);
+    },
+
+    // Does a short text carry something only English has? For the browser
+    // layer: chrome.i18n was "reliably" sure, at 100%, that "Im never forgiving
+    // Republicans. Im 36. Never. Forgiving them. Ever." is Portuguese
+    // (2026-12-29). A long text is the detector's to judge, not ours.
+    provenEnglish(text) {
+        if (text.trim().split(/\s+/).length > 20 || /(?=[^\x00-\x7F])\p{L}/u.test(text)) return false;
+        // A bare `im` or `dont` is English when nobody knows better, but it does
+        // not overrule a detector that is sure: "Nie wiem czy moge im jeszcze
+        // raz zaufac" is Polish without its accents (Sophie, 2026-12-29).
+        return this.onlyEnglishRegex.test(text) ||
+            (text.match(this.contextualImRegex) || []).some(m => m !== 'IM');
     },
 
     init() {
@@ -221,20 +252,21 @@ const EnglishPack = {
         // ordinary casual English wholesale. Only the two words that are
         // genuinely ambiguous across languages keep a check of their own:
         // `im` (German) and `i` (Norwegian, Danish, Swedish "in").
-        const english = this.clearlyEnglish(readableText);
+        const german = this.speaks('de', readableText) || /(?=[^\x00-\x7F])\p{L}/u.test(readableText);
+        const french = this.speaks('fr', readableText);
 
         let fixed = readableText;
         fixed = fixed.replace(this.contextualImRegex, "I'm");
         this.contextualCantRegex.lastIndex = 0;
         fixed = fixed.replace(this.contextualCantRegex, m => m === 'Cant' ? "Can't" : "can't");
-        if (english) {
+        if (!german) {
             this.generalImRegex.lastIndex = 0;
             fixed = fixed.replace(this.generalImRegex, "I'm");
         }
         this.dictRegex.lastIndex = 0;
         fixed = fixed.replace(this.dictRegex, match => {
             const entry = this.dictionary[match.toLowerCase()];
-            if (!entry) return match;
+            if (!entry || (french && match.toLowerCase() === 'dont')) return match;
 
             if (match === match.toUpperCase()) {
                 return entry.fix.toUpperCase();
