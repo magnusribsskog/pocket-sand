@@ -152,8 +152,19 @@ const EnglishPack = {
         'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',
         // Units and timestamps ("21 hr. ago"), and company/name suffixes.
         'hr', 'hrs', 'min', 'mins', 'sec', 'secs', 'wk', 'wks', 'mo', 'mos',
-        'yr', 'yrs', 'approx', 'est', 'dept', 'inc', 'ltd', 'jr', 'sr'
+        'yr', 'yrs', 'approx', 'est', 'dept', 'inc', 'ltd', 'jr', 'sr',
+        // References. Not "no.", "ex." or "ref.": they end sentences too.
+        'fig', 'figs', 'eq', 'eqs', 'pp', 'cf'
     ]),
+
+    // "Ive" with a capital is a name too (Jony Ive). It is I've only before a word that
+    // can't follow a name directly: "Ive been", "Ive never seen", but "Ive designed" stays.
+    // "got" and "had" could, and are let through: they are far more often I've.
+    iveVerb: /^\s+(?:(?:never|always|just|already|also|only|even|ever|not|really|actually|recently|finally)\s+)?(?:been|got|gotten|had|seen|done|gone|taken|given|written|known|eaten|driven|forgotten|spoken|broken|chosen|fallen|grown|shown|worn|begun)\b/,
+
+    // A letter that is named, counted with or calculated with is not the pronoun.
+    symbolBefore: /(?:\b(?:variable|index|letter|integer|counter|iterator|subscript|coefficient|parameter|constant)|\b(?:loop|loops|looping|iterate|iterates|iterating|sum|summed|summing)\s+over)\s+$/i,
+    symbolAfter: /^\s*(?:[=<>+*\/^]|\+\+)/,
 
     dictRegex: null,
     // `^\s*`: rendered text arrives indented ("\n      as a girl…"), and
@@ -230,7 +241,8 @@ const EnglishPack = {
             .sort((a, b) => b.length - a.length)
             .map(escapeRegex)
             .join('|');
-        this.dictRegex = new RegExp(`\\b(${keys})\\b`, 'gi');
+        // Not a part of a hyphened name: dont-ask, some-dont.
+        this.dictRegex = new RegExp(`(?<!\\w-)\\b(${keys})\\b(?!-\\w)`, 'gi');
     },
 
     looksLikeEnglish(text) {
@@ -264,9 +276,13 @@ const EnglishPack = {
             fixed = fixed.replace(this.generalImRegex, "I'm");
         }
         this.dictRegex.lastIndex = 0;
-        fixed = fixed.replace(this.dictRegex, match => {
+        fixed = fixed.replace(this.dictRegex, (match, _key, offset, full) => {
             const entry = this.dictionary[match.toLowerCase()];
             if (!entry || (french && match.toLowerCase() === 'dont')) return match;
+            // IVE in capitals is a name or an acronym as often as it is shouting.
+            if (match === 'IVE') return match;
+            if (match === 'Ive' && (/(?:\p{Lu}\p{L}+|\b\p{Lu}\.)\s+$/u.test(full.slice(0, offset)) ||
+                !this.iveVerb.test(full.slice(offset + match.length)))) return match;
 
             if (match === match.toUpperCase()) {
                 return entry.fix.toUpperCase();
@@ -299,7 +315,8 @@ const EnglishPack = {
         if (floorMet && this.looksLikeEnglish(readableText) &&
             !/(?=[^\x00-\x7F])\p{L}/u.test(pronounSource)) {
             // "i." and "i)" open roman-numeral lists ("*i. You must be…").
-            fixed = fixed.replace(/\bi\b(?![.)])/g, 'I');
+            fixed = fixed.replace(/\bi\b(?![.)])/g, (i, offset, full) =>
+                this.symbolBefore.test(full.slice(0, offset)) || this.symbolAfter.test(full.slice(offset + 1)) ? i : 'I');
         }
 
         // Sentence-start capitalization. This is intentionally modest: only after
@@ -320,6 +337,9 @@ const EnglishPack = {
             // 2026-10-19 through the parade's first bug report).
             const token = p2 + (full.slice(offset + match.length).match(/^\S*/)?.[0] || '');
             if (/[\d_]/.test(token) || /[A-Z]/.test(token.slice(1))) return match;
+            // No vowel, no word: npm, css, tv. Whoever writes them small means it.
+            const letters = token.match(/^[a-z]+/)[0];
+            if (letters.length > 1 && !/[aeiouy]/.test(letters)) return match;
             const before = full.substring(0, offset);
             const rawPrev = before.split(/\s+/).pop() || '';
             const prev = rawPrev.replace(/[.,!?;:"'()[\]]+$/, '').toLowerCase();

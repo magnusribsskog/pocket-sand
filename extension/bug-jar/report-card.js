@@ -409,6 +409,7 @@ const ReportKit = (() => {
     const clampScale = s => Math.min(1.5, Math.max(0.75, Number(s) || 1));
     const CARD_CSS = `
         :host { all: initial; }
+        dialog::backdrop { background: transparent; }
         .bar { box-sizing: border-box; height: ${BAR}px; display: flex; align-items: center; gap: 8px;
                padding: 0 6px 0 12px; background: #ffda65; color: #15171f; border-radius: 10px 10px 0 0;
                font: 600 16px system-ui, sans-serif; cursor: move; user-select: none; touch-action: none; }
@@ -419,6 +420,15 @@ const ReportKit = (() => {
         .x:hover { background: rgba(255,255,255,0.2); }
         iframe { display: block; }
     `;
+
+    // Is a modal dialog (or something in full screen) open? The browser draws it over every
+    // z-index and lets nothing outside it be clicked. One inside a component is found from
+    // what was pointed at.
+    function modalOpen(el) {
+        if (document.querySelector(':modal')) return true;
+        for (; el; el = el.parentElement || el.getRootNode().host) if (el.matches?.(':modal')) return true;
+        return false;
+    }
 
     async function open(...what) {
         close();
@@ -460,7 +470,12 @@ const ReportKit = (() => {
         }
         const host = document.createElement('div');
         host.setAttribute(UI, '');
-        host.style.cssText = 'all: initial; position: fixed; z-index: 2147483647; display: block;' +
+        // Over a modal dialog only another modal can be used, so there the card is one, in our own
+        // shadow and not in the page's dialog: the note then survives that the page closes its own.
+        const modal = modalOpen(layers[0]);
+        const box = modal ? document.createElement('dialog') : host;
+        if (modal) host.style.cssText = 'all: initial; display: contents;';
+        box.style.cssText = 'all: initial; position: fixed; z-index: 2147483647; display: block;' +
             'border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,0.35);';
         const root = host.attachShadow({ mode: 'closed' });
         const sheet = new CSSStyleSheet();
@@ -487,9 +502,13 @@ const ReportKit = (() => {
         const frame = document.createElement('iframe');
         frame.src = chrome.runtime.getURL('bug-jar/card.html') + (scale !== 1 ? '?s=' + scale : '') + '#' + token;
         frame.title = 'Bug Jar';
+        // A page with Cross-Origin-Embedder-Policy lets in only frames that promise to bring no
+        // cookies. The card has none. (A fixed address would do too, but pages could then recognise us.)
+        frame.credentialless = true;
         // Focus follows the card, so the person can type straight away.
         frame.addEventListener('load', () => { if (card && card.token === token) frame.focus(); });
-        root.append(bar, frame);
+        if (modal) { box.append(bar, frame); root.append(box); box.addEventListener('close', close); }
+        else root.append(bar, frame);
 
         // While the button is held, the move is followed on the window, and the
         // card's frame stops taking the pointer: a move over it would otherwise go
@@ -511,7 +530,7 @@ const ReportKit = (() => {
             if (e.button !== 0 || e.composedPath().includes(x0)) return;
             e.preventDefault();
             try { bar.setPointerCapture(e.pointerId); } catch (_) {}
-            const r = host.getBoundingClientRect();
+            const r = box.getBoundingClientRect();
             drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
             frame.style.pointerEvents = 'none';
             addEventListener('pointermove', follow, true);
@@ -521,27 +540,28 @@ const ReportKit = (() => {
 
         // Keeps the bar on screen, so the card can always be dragged back.
         function place(left, top) {
-            const w = host.offsetWidth || 0;
-            host.style.left = Math.round(Math.max(0, Math.min(left, innerWidth - w))) + 'px';
-            host.style.top = Math.round(Math.max(0, Math.min(top, innerHeight - host.offsetHeight))) + 'px';
+            const w = box.offsetWidth || 0;
+            box.style.left = Math.round(Math.max(0, Math.min(left, innerWidth - w))) + 'px';
+            box.style.top = Math.round(Math.max(0, Math.min(top, innerHeight - box.offsetHeight))) + 'px';
         }
         // The card's size follows its scale; when it changes, the right edge stays
         // where it was, since the grip is on the left.
         let currentScale = scale;
         function size(s, keepRight) {
             currentScale = s;
-            const right = host.getBoundingClientRect().right;
+            const right = box.getBoundingClientRect().right;
             const w = Math.min(Math.round(CARD_W * s), innerWidth - 16);
             const h = Math.min(Math.round(CARD_H * s), innerHeight - 16 - BAR);
             frame.style.cssText = `all: initial; display: block; width: ${w}px; height: ${h}px; border: 0; color-scheme: light;` +
                 'border-radius: 0 0 10px 10px;';
             bar.style.width = w + 'px';
-            if (keepRight) place(right - w, host.getBoundingClientRect().top);
+            if (keepRight) place(right - w, box.getBoundingClientRect().top);
         }
 
         (document.body || document.documentElement).append(host);
+        if (modal) box.showModal();
         size(scale, false);
-        const w = host.offsetWidth, h = host.offsetHeight;
+        const w = box.offsetWidth, h = box.offsetHeight;
         place(Math.min(x + 12, innerWidth - w - 16), Math.min(y + 12, innerHeight - h - 8));
         card = { host, token, size, refit: () => size(currentScale, true) };
         window.addEventListener("resize", cardResize);
@@ -632,6 +652,9 @@ const ReportKit = (() => {
         });
 
         document.documentElement.append(host);
+        // Over a modal dialog, a popover is drawn on top and still lets the press through to
+        // what is pointed at. The buttons are found by their place, in the press itself.
+        if (modalOpen()) { host.popover = 'manual'; host.showPopover(); }
         // Without its shield it would be armed unseen, and take the person's
         // next press: when the page takes the shield away, that is the end.
         const watch = new MutationObserver(() => {
