@@ -163,7 +163,7 @@ const EnglishPack = {
     iveVerb: /^\s+(?:(?:never|always|just|already|also|only|even|ever|not|really|actually|recently|finally)\s+)?(?:been|got|gotten|had|seen|done|gone|taken|given|written|known|eaten|driven|forgotten|spoken|broken|chosen|fallen|grown|shown|worn|begun)\b/,
 
     // A letter that is named, counted with or calculated with is not the pronoun.
-    symbolBefore: /(?:\b(?:variable|index|letter|integer|counter|iterator|subscript|coefficient|parameter|constant)|\b(?:loop|loops|looping|iterate|iterates|iterating|sum|summed|summing)\s+over)\s+$/i,
+    symbolBefore: /(?:\b(?:variable|index|letter|integer|counter|iterator|subscript|coefficient|parameter|constant|imaginary\s+unit)|\b(?:loop|loops|looping|iterate|iterates|iterating|sum|summed|summing)\s+over)\s+$/i,
     symbolAfter: /^\s*(?:[=<>+*\/^]|\+\+)/,
 
     dictRegex: null,
@@ -216,7 +216,18 @@ const EnglishPack = {
         nordic: new Set(["og", "och", "jeg", "jag", "eg", "du", "vi", "det", "dette", "detta", "en", "et", "ett", "ikke",
             "ikkje", "inte", "som", "er", "har", "hadde", "hade", "havde", "med", "av", "af", "til", "fra", "bor", "hva",
             "hvor", "hvad", "vad", "eller", "skal", "ska", "vil", "vill", "ble", "blev", "noe", "noen", "meg", "deg", "seg",
-            "mig", "dig", "sig", "han", "hun", "hon", "mye", "mycket", "meget", "bare", "bara", "nå", "nu"])
+            "mig", "dig", "sig", "han", "hun", "hon", "mye", "mycket", "meget", "bare", "bara", "nå", "nu", "är", "på", "så"])
+    },
+    // Of those, the ones an English text can hold too (Meg, dig, med school, en route, the editor vi).
+    // One of them alone says nothing; two different ones do, or one of the others.
+    nordicWeak: new Set(["en", "et", "ett", "er", "du", "vi", "av", "af", "med", "meg", "dig", "sig", "mig", "deg", "til",
+        "hun", "han", "hon", "ska", "vil", "nu", "bare", "bara", "eg", "som", "har"]),
+    // Is this "hes" hoarse? "He's" can't end a clause, so there one Scandinavian word anywhere is enough
+    // ("Han var veldig hes."). Else it takes a neighbour that says so: "høres hes ut", "hes i dag".
+    hoarse(before, after, text) {
+        if (/(?<![\p{L}])(?:var|er|är|ble|blev|blir|bli|blitt|blivit|litt|lite|veldig|väldigt|meget|fortsatt|ganske|ganska|helt|så|høres|låter|virker|verkar)\s+$/iu.test(before)) return true;
+        if (/^\s+(?:i\s+dag|ut|og|och|nå|nu|etter|efter|av)(?!\p{L})/iu.test(after)) return true;
+        return /^\s*(?:[.,!?;:)]|$)/.test(after) && (text.toLowerCase().match(/\p{L}+/gu) || []).some(w => this.stopwords.nordic.has(w));
     },
 
     // Is the text in this language, by its small words? At least as many of
@@ -272,7 +283,10 @@ const EnglishPack = {
         // `im` (German) and `i` (Norwegian, Danish, Swedish "in").
         const german = this.speaks('de', readableText) || /(?=[^\x00-\x7F])\p{L}/u.test(readableText);
         const french = this.speaks('fr', readableText);
-        const nordic = this.speaks('nordic', readableText);
+        const nordic = this.speaks('nordic', readableText) && (() => {
+            const seen = new Set((readableText.toLowerCase().match(/\p{L}+/gu) || []).filter(w => this.stopwords.nordic.has(w)));
+            return seen.size > 1 || [...seen].some(w => !this.nordicWeak.has(w));
+        })();
 
         let fixed = readableText;
         // An IM in capitals is a message, unless its neighbour shouts too: "IM NOT GOING".
@@ -287,7 +301,9 @@ const EnglishPack = {
         this.dictRegex.lastIndex = 0;
         fixed = fixed.replace(this.dictRegex, (match, _key, offset, full) => {
             const entry = this.dictionary[match.toLowerCase()];
-            if (!entry || (french && match.toLowerCase() === 'dont') || (nordic && match.toLowerCase() === 'hes')) return match;
+            if (!entry || (french && match.toLowerCase() === 'dont')) return match;
+            if (match.toLowerCase() === 'hes' && (nordic ||
+                this.hoarse(full.slice(0, offset), full.slice(offset + match.length), readableText))) return match;
             // IVE in capitals is a name or an acronym as often as it is shouting.
             if (match === 'IVE') return match;
             if (match === 'Ive' && (/(?:\p{Lu}\p{L}+|\b\p{Lu}\.)\s+$/u.test(full.slice(0, offset)) ||
