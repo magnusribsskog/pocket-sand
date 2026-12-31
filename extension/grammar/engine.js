@@ -152,8 +152,19 @@ const EnglishPack = {
         'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',
         // Units and timestamps ("21 hr. ago"), and company/name suffixes.
         'hr', 'hrs', 'min', 'mins', 'sec', 'secs', 'wk', 'wks', 'mo', 'mos',
-        'yr', 'yrs', 'approx', 'est', 'dept', 'inc', 'ltd', 'jr', 'sr'
+        'yr', 'yrs', 'approx', 'est', 'dept', 'inc', 'ltd', 'jr', 'sr',
+        // References. Not "no.", "ex." or "ref.": they end sentences too.
+        'fig', 'figs', 'eq', 'eqs', 'pp', 'cf'
     ]),
+
+    // "Ive" with a capital is a name too (Jony Ive). It is I've only before a word that
+    // can't follow a name directly: "Ive been", "Ive never seen", but "Ive designed" stays.
+    // "got" and "had" could, and are let through: they are far more often I've.
+    iveVerb: /^\s+(?:(?:never|always|just|already|also|only|even|ever|not|really|actually|recently|finally)\s+)?(?:been|got|gotten|had|seen|done|gone|taken|given|written|known|eaten|driven|forgotten|spoken|broken|chosen|fallen|grown|shown|worn|begun)\b/,
+
+    // A letter that is named, counted with or calculated with is not the pronoun.
+    symbolBefore: /(?:\b(?:variable|index|letter|integer|counter|iterator|subscript|coefficient|parameter|constant|imaginary\s+unit)|\b(?:loop|loops|looping|iterate|iterates|iterating|sum|summed|summing)\s+over)\s+$/i,
+    symbolAfter: /^\s*(?:[=<>+*\/^]|\+\+)/,
 
     dictRegex: null,
     // `^\s*`: rendered text arrives indented ("\n      as a girl…"), and
@@ -199,7 +210,24 @@ const EnglishPack = {
             "schon", "nur", "wie", "heute", "habe", "haben", "sie", "er", "es"]),
         fr: new Set(["je", "tu", "il", "elle", "nous", "vous", "ils", "elles", "le", "la", "les", "un", "une",
             "des", "du", "et", "est", "sont", "que", "qui", "ne", "pas", "dans", "avec", "ce", "cette", "ces",
-            "mais", "ou", "au", "aux", "leur", "se", "sa", "ses", "mon", "ma", "mes", "y"])
+            "mais", "ou", "au", "aux", "leur", "se", "sa", "ses", "mon", "ma", "mes", "y"]),
+        // Norwegian, Danish and Swedish: `i` is "in" and `hes` is hoarse. Left out because they are
+        // English too: at, men, for, have, her, under, over, to, till, den.
+        nordic: new Set(["og", "och", "jeg", "jag", "eg", "du", "vi", "det", "dette", "detta", "en", "et", "ett", "ikke",
+            "ikkje", "inte", "som", "er", "har", "hadde", "hade", "havde", "med", "av", "af", "til", "fra", "bor", "hva",
+            "hvor", "hvad", "vad", "eller", "skal", "ska", "vil", "vill", "ble", "blev", "noe", "noen", "meg", "deg", "seg",
+            "mig", "dig", "sig", "han", "hun", "hon", "mye", "mycket", "meget", "bare", "bara", "nå", "nu", "är", "på", "så"])
+    },
+    // Of those, the ones an English text can hold too (Meg, dig, med school, en route, the editor vi).
+    // One of them alone says nothing; two different ones do, or one of the others.
+    nordicWeak: new Set(["en", "et", "ett", "er", "du", "vi", "av", "af", "med", "meg", "dig", "sig", "mig", "deg", "til",
+        "hun", "han", "hon", "ska", "vil", "nu", "bare", "bara", "eg", "som", "har"]),
+    // Is this "hes" hoarse? "He's" can't end a clause, so there one Scandinavian word anywhere is enough
+    // ("Han var veldig hes."). Else it takes a neighbour that says so: "høres hes ut", "hes i dag".
+    hoarse(before, after, text) {
+        if (/(?<![\p{L}])(?:var|er|är|ble|blev|blir|bli|blitt|blivit|litt|lite|veldig|väldigt|meget|fortsatt|ganske|ganska|helt|så|høres|låter|virker|verkar)\s+$/iu.test(before)) return true;
+        if (/^\s+(?:i\s+dag|ut|og|och|nå|nu|etter|efter|av)(?!\p{L})/iu.test(after)) return true;
+        return /^\s*(?:[.,!?;:)]|$)/.test(after) && (text.toLowerCase().match(/\p{L}+/gu) || []).some(w => this.stopwords.nordic.has(w));
     },
 
     // Is the text in this language, by its small words? At least as many of
@@ -230,7 +258,8 @@ const EnglishPack = {
             .sort((a, b) => b.length - a.length)
             .map(escapeRegex)
             .join('|');
-        this.dictRegex = new RegExp(`\\b(${keys})\\b`, 'gi');
+        // Not a part of a hyphened name: dont-ask, some-dont.
+        this.dictRegex = new RegExp(`(?<!\\w-)\\b(${keys})\\b(?!-\\w)`, 'gi');
     },
 
     looksLikeEnglish(text) {
@@ -254,9 +283,15 @@ const EnglishPack = {
         // `im` (German) and `i` (Norwegian, Danish, Swedish "in").
         const german = this.speaks('de', readableText) || /(?=[^\x00-\x7F])\p{L}/u.test(readableText);
         const french = this.speaks('fr', readableText);
+        const nordic = this.speaks('nordic', readableText) && (() => {
+            const seen = new Set((readableText.toLowerCase().match(/\p{L}+/gu) || []).filter(w => this.stopwords.nordic.has(w)));
+            return seen.size > 1 || [...seen].some(w => !this.nordicWeak.has(w));
+        })();
 
         let fixed = readableText;
-        fixed = fixed.replace(this.contextualImRegex, "I'm");
+        // An IM in capitals is a message, unless its neighbour shouts too: "IM NOT GOING".
+        fixed = fixed.replace(this.contextualImRegex, (im, offset, full) =>
+            im === 'IM' && !/^\s+[A-Z]{2}/.test(full.slice(offset + 2)) ? im : im === 'IM' ? "I'M" : "I'm");
         this.contextualCantRegex.lastIndex = 0;
         fixed = fixed.replace(this.contextualCantRegex, m => m === 'Cant' ? "Can't" : "can't");
         if (!german) {
@@ -264,9 +299,15 @@ const EnglishPack = {
             fixed = fixed.replace(this.generalImRegex, "I'm");
         }
         this.dictRegex.lastIndex = 0;
-        fixed = fixed.replace(this.dictRegex, match => {
+        fixed = fixed.replace(this.dictRegex, (match, _key, offset, full) => {
             const entry = this.dictionary[match.toLowerCase()];
             if (!entry || (french && match.toLowerCase() === 'dont')) return match;
+            if (match.toLowerCase() === 'hes' && (nordic ||
+                this.hoarse(full.slice(0, offset), full.slice(offset + match.length), readableText))) return match;
+            // IVE in capitals is a name or an acronym as often as it is shouting.
+            if (match === 'IVE') return match;
+            if (match === 'Ive' && (/(?:\p{Lu}\p{L}+|\b\p{Lu}\.)\s+$/u.test(full.slice(0, offset)) ||
+                !this.iveVerb.test(full.slice(offset + match.length)))) return match;
 
             if (match === match.toUpperCase()) {
                 return entry.fix.toUpperCase();
@@ -296,10 +337,11 @@ const EnglishPack = {
         const floorMet = words.length >= 6 ||
             (confirmed && words.length >= 2 &&
              words.some(w => signal(w.toLowerCase().replace(/[^a-z']/g, ''))));
-        if (floorMet && this.looksLikeEnglish(readableText) &&
+        if (floorMet && !nordic && this.looksLikeEnglish(readableText) &&
             !/(?=[^\x00-\x7F])\p{L}/u.test(pronounSource)) {
             // "i." and "i)" open roman-numeral lists ("*i. You must be…").
-            fixed = fixed.replace(/\bi\b(?![.)])/g, 'I');
+            fixed = fixed.replace(/\bi\b(?![.)])/g, (i, offset, full) =>
+                this.symbolBefore.test(full.slice(0, offset)) || this.symbolAfter.test(full.slice(offset + 1)) ? i : 'I');
         }
 
         // Sentence-start capitalization. This is intentionally modest: only after
@@ -320,6 +362,9 @@ const EnglishPack = {
             // 2026-10-19 through the parade's first bug report).
             const token = p2 + (full.slice(offset + match.length).match(/^\S*/)?.[0] || '');
             if (/[\d_]/.test(token) || /[A-Z]/.test(token.slice(1))) return match;
+            // No vowel, no word: npm, css, tv. Whoever writes them small means it.
+            const letters = token.match(/^[a-z]+/)[0];
+            if (letters.length > 1 && !/[aeiouy]/.test(letters)) return match;
             const before = full.substring(0, offset);
             const rawPrev = before.split(/\s+/).pop() || '';
             const prev = rawPrev.replace(/[.,!?;:"'()[\]]+$/, '').toLowerCase();
@@ -330,6 +375,8 @@ const EnglishPack = {
             // next word would already be capitalised and nothing changes.
             // (The match begins at the stop itself, so put it back first.)
             if (/^\(?(?:[A-Za-z]{1,2}\.){2,}$/.test(rawPrev + p1.trim())) return match;
+            // Three dots are a pause as often as an end, and "Yahoo!" is a name.
+            if (/\.\.[.!?]?$/.test(rawPrev + p1.trim()) || /^yahoo!$/i.test(rawPrev + p1.trim())) return match;
             return p1 + p2.toUpperCase();
         });
 

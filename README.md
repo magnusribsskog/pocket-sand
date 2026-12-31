@@ -81,7 +81,7 @@ Bug Jar intercepts the selection click and records the page at that moment. You 
 - **Element.** Role, label, visible text, DOM path, which one it is when several look alike, its test id or form name, what kind of element stands on each side of it (not what they say or are called), size, position, disabled state and any layers above the selected target in the list.
 - **Page.** URL, viewport, browser, extension version and time. Query strings and fragments are omitted unless you include them.
 - **Privacy.** The page can’t read your note in the isolated report card. Bug Jar leaves out form values, editable text, hidden text, HTML and screenshots. Visible text and URL paths can still identify people and private documents.
-- **Limits.** Hover menus close when capture starts. The page can see pointer movement. For frames from other sites, Bug Jar identifies the origin only.
+- **Limits.** Hover menus close when capture starts. The page can see pointer movement. What is inside a frame isn’t seen: Bug Jar reports the frame itself, and for one from another site only its origin. While a page has a dialog open that blocks the rest of it, the card blocks it too, until you close the card.
 - **Storage.** Findings stay on this device. Copying leaves them in the jar. Downloading takes the exported findings out of the jar and keeps the last download until you forget or replace it.
 
 </details>
@@ -103,7 +103,7 @@ Alongside Bug Jar, Pocket Sand can automate repeated clicks, reach through invis
 - **Persistence.** Clickers are kept in local storage, with JSON export and import. They survive resizing, navigation, closing the tab and closing the browser, and can be removed from the clicker icon or the popup.
 - **Stopping.** By click count or time, 10 minutes by default. Every stop states its reason. `Alt+Shift+S` stops all clickers in the tab.
 
-**Limits.** Chrome throttles timers in background tabs. Before clicking, an element clicker checks that its target still sits in the row you chose, by the row's text. Rows that differ only by a number can't be told apart that way.
+**Limits.** Chrome throttles timers in background tabs. Before clicking, an element clicker checks that its target still sits in the row you chose, by the row's text. Rows that differ only by a number can't be told apart that way. When a page opens a dialog that blocks the rest of it, the clicker's icon and panel are behind it and can't be used until it is closed.
 
 </details>
 
@@ -138,7 +138,7 @@ Sites usually block these by catching the event before your browser can act on i
 
 Switch it on from the popup. It applies to that site in every tab, also after a restart, until you switch it off. A subdomain, such as `shop.example.com`, counts as a separate site. The settings page lists every site you have unlocked.
 
-**Limits.** While it is on, the site's own right-click menu and its copy and paste handling are off too. That can upset web editors, so switch it off there. It only gives you normal use of what the page already shows. It doesn't reveal anything hidden.
+**Limits.** Some blocks are left: a page that stops the mouse press itself, or the key press of `Ctrl+C`, and text marked as not selectable inside a web component. While it is on, the site's own right-click menu and its copy and paste handling are off too. That can upset web editors, so switch it off there. It only gives you normal use of what the page already shows. It doesn't reveal anything hidden.
 
 </details>
 
@@ -149,7 +149,7 @@ It puts back missing apostrophes (`dont`, `youre`), the capital in `I`, and capi
 
 It is off until you switch it on from the popup, one site at a time. Sites you haven't chosen don't load any of it, with one exception: if they show a site you did choose in a frame, the files load in that frame and do nothing. It changes only what you see: never what you type, and never links, code or ordinary buttons. Short labels are left alone too; a longer text that a page has marked as a button or a label may be tidied. Switch it off and the page's own words come back.
 
-**Limits.** English only. Chrome's built-in language detector is asked first, and what it recognises as another language is left alone. A few words are often too little for it. Then the rest of the page decides, or its own language setting, and only if neither tells are the words treated as English. A comment section that comes from another site, such as Disqus, isn't fixed. If Purple Tuxedo of Shame is already fixing the page, GrammarFixer stands aside.
+**Limits.** English only. Chrome's built-in language detector is asked first, and what it recognises as another language is left alone. A few words are often too little for it. Then the rest of the page decides, or its own language setting, and only if neither tells are the words treated as English. A comment section that comes from another site, such as Disqus, isn't fixed. If Purple Tuxedo of Shame, another extension of ours that filters comments, is already fixing the page, GrammarFixer stands aside.
 
 </details>
 
@@ -159,7 +159,7 @@ It is off until you switch it on from the popup, one site at a time. Sites you h
 Right-click a web link and choose **Copy clean link**. It edits the address on your computer and never visits it.
 
 - It removes `utm_*`, `fbclid` and `gclid` everywhere, and `__cft__`, `__xts__`, `__tn__` and `__eep__` on Facebook links.
-- It unwraps Google's `/url` and Facebook's `l.facebook.com` redirects when it's clear where they lead, so you get the real address.
+- It unwraps Google's `/url`, in any country, and Facebook's `l.facebook.com` and `lm.facebook.com` redirects when it's clear where they lead, so you get the real address.
 - When it removes a tag, the rest of the address stays exactly as it was.
 
 **Limits.** It only removes tracking tags it knows, because removing the wrong one can break a link. Some links are signed and can stop working if they're edited, so it leaves the ones it recognises alone. If it can't copy on a page, use Chrome's own **Copy link address**.
@@ -260,7 +260,7 @@ It also uses three ordinary web features: the EyeDropper API for the colour pick
 
 ## Size and memory
 
-Ten utilities, about 525 KiB unpacked.
+Ten utilities, about 540 KiB unpacked.
 
 Measured with version 0.8.0, before Bug Jar: in our Chromium tests, Pocket Sand added approximately 26 MiB of RAM with one tab open and 43 MiB with ten, or 20 and 36 MiB in a browser already running another extension. Actual usage varies with pages and active tools.
 

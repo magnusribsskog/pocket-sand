@@ -18,8 +18,8 @@ function cleanLink(raw, unwrap = true) {
     if (names.some(n => /^(sig|signature|oauth_signature|x-amz-signature|x-goog-signature)$/.test(n))) return raw;
 
     // One layer only. Leave ambiguous wrappers and their fragments intact.
-    const google = /^(www\.)?google\.com$/.test(url.hostname) && url.pathname === "/url";
-    const facebook = url.hostname === "l.facebook.com" && url.pathname === "/l.php";
+    const google = /^(www\.)?google\.(?:com|[a-z]{2}|com?\.[a-z]{2})$/.test(url.hostname) && url.pathname === "/url";
+    const facebook = /^lm?\.facebook\.com$/.test(url.hostname) && url.pathname === "/l.php";
     if (unwrap && (google || facebook) && !url.port && !url.username && !url.password && hash < 0) {
         const keys = google ? ["q", "url"] : ["u"];
         const targets = fields.filter((_, i) => keys.includes(names[i]));

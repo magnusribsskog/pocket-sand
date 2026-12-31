@@ -15,7 +15,7 @@ const out = [], ok = (n, c, d = "") => { const l = `${c ? "PASS" : "FAIL"}  ${n}
 
 // The engine is shared with Purple Tuxedo of Shame and is changed at its source, never here.
 // After bringing in a newer one, put its SHA-256 here.
-const ENGINE = "a34fddba900440a05a322401da1188ac3a4f67bf93a74b13e57a6033a7a8b1df";
+const ENGINE = "d56fd29602a880dce002fa87184c3ae30936db0656a3464ce7047168aaae8e5a";
 const sum = createHash("sha256").update(readFileSync(join(EXT, "grammar/engine.js"), "utf8").replace(/\r\n/g, "\n")).digest("hex");
 ok("the engine is the shared one, unchanged", sum === ENGINE, sum);
 

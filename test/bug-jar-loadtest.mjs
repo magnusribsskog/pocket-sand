@@ -56,11 +56,16 @@ const ROWS = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0;font:16
   `<tr${i === 2 ? ' style="display:none"' : ""}><td class="who">PERSON-${i}</td><td><button class="mt-4 message" aria-label="Write to PERSON-${i}">Write</button><script></script><button id="d${i}" data-testid="delete-row">Delete</button><span hidden class="hidden-one">x</span><button id="row-83920${i}" title="PERSON-${i}">More</button></td></tr>`).join("")}</table>
   <div class="TooCGb"><ul class="mvUURb"><li id="i1">One PERSON</li><li class="hdrX saveButton">Two</li><li class="ncoeY">Three</li></ul></div><form><label>Mail <input id="mail" name="email"></label><input id="code" name="PERSON 7"></form></body>`;
 
+// A native modal that is small, moved and cuts off what sticks out, as many are.
+const DIALOG = `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0;font:16px sans-serif"><main id="under-it" style="height:900px">The page</main>
+  <dialog id="d" style="width:300px;height:160px;overflow:hidden;transform:translate(10px,10px)"><p>Help</p><button id="inside">Send it</button></dialog><script>d.showModal()</script></body>`;
+
 const server = createServer((req, res) => {
   res.setHeader("content-type", "text/html");
   // A strict page: no frames of its own, no scripts from elsewhere.
   if (req.url.startsWith("/strict/")) res.setHeader("content-security-policy", "default-src 'self'; frame-src 'none'; script-src 'unsafe-inline'");
-  res.end(req.url.startsWith("/rows") ? ROWS : req.url.startsWith("/frame") ? "<p>inside the frame</p>" : PAGE());
+  if (req.url.startsWith("/coep-")) res.setHeader("cross-origin-embedder-policy", req.url.slice(6));
+  res.end(req.url.startsWith("/dialog") ? DIALOG : req.url.startsWith("/rows") ? ROWS : req.url.startsWith("/frame") ? "<p>inside the frame</p>" : PAGE());
 });
 await new Promise(r => server.listen(0, "127.0.0.1", r));
 const ORIGIN = `http://127.0.0.1:${server.address().port}`;
@@ -634,6 +639,72 @@ try {
   const saves = await inIso(`[...document.querySelectorAll("x-row")].map(x => ReportKit.describe(x.shadowRoot.lastChild).which)`);
   ok("alike in two components: it says in which one", JSON.stringify(saves) === JSON.stringify([1, 2].map(number => ({ number: 2, of: 2, component: { number, of: 2 } }))), JSON.stringify(saves));
   ok("a colon in a tag stops nothing", (await inIso(`(() => { const e = document.body.appendChild(document.createElement("x:widget")); try { return ReportKit.describe(e).tag; } catch (err) { return err.message; } })()`)) === "x:widget");
+
+  // ---- On top of a real dialog: the browser draws a modal over every z-index, and everything outside it is dead.
+  const goTo = async path => {
+    await P.send("Page.navigate", { url: ORIGIN + path });
+    P.events.length = 0;
+    await waitFor(async () => (await inPage(`location.pathname`)) === path && (await inPage(`document.readyState`)) === "complete");
+    iso = await isolated();
+  };
+  // Where the card's note is on the page, from the frame's own place and the field's place in it.
+  const noteAt = async c => {
+    const f = await inIso(`(() => { const h = [...document.querySelectorAll("[data-bug-jar-ui]")].map(h => chrome.dom.openOrClosedShadowRoot(h)?.querySelector("iframe")).find(Boolean); const r = h.getBoundingClientRect(); return [r.x, r.y]; })()`);
+    const t = await c.eval(`(() => { const r = document.querySelector("textarea").getBoundingClientRect(); return [r.x + 30, r.y + 12]; })()`);
+    return [f[0] + t[0], f[1] + t[1]];
+  };
+  const clickNote = async c => {
+    const [x, y] = await noteAt(c);
+    await c.eval(`document.querySelector("textarea").blur()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await P.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+    await sleep(150);
+    return c.eval(`document.activeElement === document.querySelector("textarea")`);
+  };
+  await goTo("/dialog");
+  await inPop(`armTab(${pageTabId})`);
+  await sleep(200);
+  ok("over a dialog, the line that says what to do is drawn on top", await inIso(`(() => { const h = document.querySelector("[data-bug-jar-ui]"); return !!h && h.matches(":popover-open"); })()`) === true);
+  await pick("#inside");
+  const onTop = await card();
+  ok("a press inside a dialog picks what is there", !!onTop && JSON.parse(await onTop.eval(`document.getElementById("exact").textContent`)).target?.name === "Send it", onTop && await onTop.eval(`document.getElementById("exact").textContent`));
+  ok("the note on the card can be clicked over an open dialog", await clickNote(onTop));
+  ok("and the page's own dialog is still open under it", await inPage(`document.getElementById("d").open`) === true);
+  const cardBox = await inIso(`(() => { const r = [...document.querySelectorAll("[data-bug-jar-ui]")].map(h => chrome.dom.openOrClosedShadowRoot(h)?.querySelector("iframe")).find(Boolean).getBoundingClientRect(); return [r.width, r.height, r.x >= 0, r.right <= innerWidth, r.bottom <= innerHeight]; })()`);
+  ok("the card has its size there, and is on the screen", cardBox[0] > 400 && cardBox[1] > 400 && cardBox[2] && cardBox[3] && cardBox[4], JSON.stringify(cardBox));
+  await onTop.eval(`document.querySelector("textarea").value = "kept"`);
+  await inPage(`document.getElementById("d").close(), true`);
+  await sleep(200);
+  ok("when the page closes its dialog, the note is kept", await cardShown() && await onTop.eval(`document.querySelector("textarea").value`) === "kept");
+  onTop.closeCard();
+  ok("closing the card gives the page back", !!(await waitFor(async () => !(await cardShown()), 4000)) && await inPage(`document.elementFromPoint(20, 20)?.closest("#under-it") !== null`) === true);
+
+  // Closed with Esc over a dialog, the keyboard is back where it was (Sophie's review).
+  for (const round of [1, 2]) {
+    await goTo("/dialog");
+    await inPage(`document.getElementById("inside").focus(), true`);
+    await pick("#inside");
+    const c = await card();
+    await clickNote(c);
+    await key("Escape", "Escape", 27);
+    const gone = !!(await waitFor(async () => !(await cardShown()), 4000));
+    const now = await inPage(`JSON.stringify([document.activeElement?.id, document.hasFocus(), document.getElementById("d").open])`);
+    ok(`Esc in the card gives the dialog its focus back (${round})`, gone && now === '["inside",true,true]', `gone=${gone} ${now}`);
+  }
+  // One card after another over the same dialog: the first one's end is not the second one's.
+  await pick("#inside"); const first = await card(); first.closeCard(); await waitFor(async () => !(await cardShown()), 4000);
+  await pick("#inside"); const second = await card(first.target.id); await sleep(400);
+  ok("a card opened right after another stays", !!second && await cardShown());
+  if (second) second.closeCard(); await waitFor(async () => !(await cardShown()), 4000);
+
+  // ---- A page that lets in only frames that say they may be there.
+  for (const path of ["/coep-require-corp", "/coep-credentialless"]) {
+    await goTo(path);
+    await pick("#b");
+    const c = await card();
+    ok(`the card has its words on a page with ${path.slice(6)}`, !!c && (await c.eval(`document.body.innerText`)).includes("Buy") && await clickNote(c));
+    if (c) c.closeCard();
+    await waitFor(async () => !(await cardShown()), 4000);
+  }
 
   Q.close(); Br.close(); P.close();
 } catch (e) {

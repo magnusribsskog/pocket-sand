@@ -15,6 +15,11 @@ const wrap = "https://www.google.com/url?q=";
 const target = encodeURIComponent(base + query);
 assert.equal(clean(wrap + target), result);
 assert.equal(clean("https://google.com/url?url=" + target), result);
+for (const host of ["www.google.no", "google.de", "www.google.co.uk", "www.google.com.au"])
+    assert.equal(clean(`https://${host}/url?q=` + target), result, host);
+for (const host of ["www.google.evil.com", "google.com.evil.net", "notgoogle.no", "docs.google.no"])
+    assert.notEqual(clean(`https://${host}/url?q=` + target), result, host);
+assert.equal(clean("https://lm.facebook.com/l.php?u=" + target), result);
 for (const value of [
     base + "?X-Amz-Signature=x&utm_source=ad", base + "?sig=x&gclid=1",
     wrap + target + "&url=" + target, wrap + target + "&q=x", wrap + "javascript:alert(1)",
