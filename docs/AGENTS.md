@@ -16,7 +16,7 @@ One line for each finding: a short ID, the state, the page, and the person's wor
 node tools/bug-jar-agent.mjs show report.org f63318ad
 ```
 
-One finding in full. Any start of the ID will do, from four characters, if it fits only one.
+One finding in full. Any start of the ID will do, from four characters, if it fits only one. An entry somebody wrote by hand may have no ID. `list` marks it `(no ID)`, and you read it in the file itself.
 
 Take one finding at a time. Don't load the whole file when `list` and `show` give you what you need.
 
@@ -25,10 +25,10 @@ Take one finding at a time. Don't load the whole file when `list` and `show` giv
 | Field | What it tells you |
 | --- | --- |
 | The quote | What the person saw and expected. This is the bug |
-| `Covered by` | What lay on top of the target. When a click did nothing, start here |
+| `Covered by` | What lay on top of the target. When a click did nothing, start here. If it is missing, that proves nothing: it is filled in only when the person chose a lower layer |
 | `target.dom` | The path to the element. Classes and order can differ in the source |
 | `target.role`, `target.name` | What the element is and what it is called. Often the best words to search the code for |
-| `url` | The page, without its query unless the person included it |
+| `url` | The page. What follows `?` or `#` is left out unless the person included it |
 | `viewport` | Window size. Reproduce at this size first |
 
 1. Reproduce the fault before you change anything.
@@ -50,10 +50,10 @@ node tools/bug-jar-agent.mjs issue report.org f63318ad --repo owner/name --label
 
 **2. Show the preview to your person and wait for a yes.** It can hold page addresses and visible text, and in a public repository anyone can read it at once. "Please file these" is the request, and not yet the yes: they haven't seen what will be sent. If they aren't there, make the previews, send nothing, and give them the list.
 
-**3. Send exactly that,** with the code from the end of the preview:
+**3. Send exactly that,** with the code from the end of your own preview in place of `<code>`:
 
 ```sh
-node tools/bug-jar-agent.mjs issue report.org f63318ad --repo owner/name --label bug --send 49360a5212
+node tools/bug-jar-agent.mjs issue report.org f63318ad --repo owner/name --label bug --send <code>
 ```
 
 The answer you want begins with `Opened and read back:`. Anything else means that the issue is not confirmed. Read the message and pass it on as it is.
@@ -64,7 +64,7 @@ The answer you want begins with `Opened and read back:`. Anything else means tha
 | `This finding is in owner/name already` | Give your person the link. Don't open another |
 | `could not be read back` | Look at the address it gives before you try again |
 
-Labels have to exist in the repository. `gh label list --repo owner/name` shows them. Leave out `--label` if none fits.
+Labels have to exist in the repository, and the preview doesn't check them. `gh label list --repo owner/name` shows them. Leave out `--label` if none fits.
 
 **Several findings:** go through them one by one. Two are probably the same fault when the page, the target and what covers it are the same, even if the words differ. Suggest one issue, and ask before you open both.
 
