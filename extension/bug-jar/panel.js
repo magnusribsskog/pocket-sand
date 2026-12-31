@@ -15,6 +15,11 @@
     }
     const group = f => groupUrl(f.url);
     let snapshot = [], last = [], revision = 0;
+    let editing = '';                       // the ID of the finding whose words are open
+    let saving = Promise.resolve();         // every keystroke is kept, one after the other
+    const MAX_NOTE = 4000;                  // as on the card
+    const REPOS = 'reportRepos';            // { site: 'owner/name' }
+    const repos = async () => (await chrome.storage.local.get(REPOS))[REPOS] || {};
 
     function node(tag, text) {
         const el = document.createElement(tag);
@@ -55,7 +60,7 @@
         button.onclick = async () => {
             button.disabled = true;
             status.textContent = '';
-            try { await run(); }
+            try { await saving; await run(); }
             catch (e) { status.textContent = e.message; }
             finally { button.disabled = false; }
         };
@@ -72,19 +77,28 @@
             details.append(node('summary', 'Technical details'), node('pre', JSON.stringify(f, null, 2)));
             const buttons = node('div', '');
             buttons.className = 'line';
+            const edit = node('button', editing === f.id ? 'Done' : 'Edit');
+            const github = node('button', 'GitHub ↗');
             const copy = node('button', 'Copy');
             const remove = node('button', 'Remove');
             remove.className = 'danger';
+            action(edit, () => {
+                editing = editing === f.id ? '' : f.id;
+                draw();
+                rows.querySelector('textarea')?.focus();
+            });
+            action(github, () => toGitHub(f));
             action(copy, () => copyText([f]));
             action(remove, async () => {
                 await Basket.remove([f]);
                 await removed([f]);
             });
-            buttons.append(copy, remove);
-            article.append(node('p', f.note || 'No observation'), node('small', describe(f)),
+            buttons.append(edit, github, copy, remove);
+            article.append(editing === f.id ? words(f) : node('p', f.note || 'No observation'), node('small', describe(f)),
                 node('small', f.url), node('small', Number.isFinite(Date.parse(f.found)) ? localTime.format(new Date(f.found)) : "Time unavailable"), details, buttons);
             rows.append(article);
         }
+        drawRepo();
         action(byId('report-copy'), () => copyText(list));
         action(byId('report-clear'), async () => {
             if (!confirm('Discard these ' + list.length + ' findings for ' + group(list[0]) + '?')) return;
@@ -99,6 +113,52 @@
             last = await Basket.last();
             await removed(taken);
         });
+    }
+
+    // Kept as it is typed: the popup is gone the moment the person clicks beside it.
+    function words(f) {
+        const box = node('textarea', f.note || '');
+        box.value = f.note || '';
+        box.maxLength = MAX_NOTE;
+        box.setAttribute('aria-label', 'What happened, and what did you expect?');
+        box.addEventListener('input', () => {
+            const note = box.value.trim();
+            saving = saving.then(() => Basket.edit(f, note)).then(kept => {
+                Object.assign(f, kept);
+                status.textContent = 'Saved.';
+            }).catch(e => { status.textContent = 'Not saved. ' + e.message; });
+        });
+        return box;
+    }
+
+    async function drawRepo() {
+        const at = site.value, repo = (await repos())[at] || '';
+        if (at !== site.value) return;
+        byId('report-repo-name').textContent = repo || 'no repository yet';
+        byId('report-repo').value = repo;
+    }
+    action(byId('report-repo-save'), async () => {
+        const typed = byId('report-repo').value, repo = BugJarIssue.repository(typed), at = site.value;
+        if (typed.trim() && !repo) throw new Error('Write the repository as owner/name.');
+        const all = await repos();
+        if (repo) all[at] = repo; else delete all[at];
+        await chrome.storage.local.set({ [REPOS]: all });
+        await drawRepo();
+        byId('report-github').open = false;
+        status.textContent = repo ? 'Saved. Choose GitHub on a finding.' : 'Repository forgotten.';
+    });
+    async function toGitHub(f) {
+        const repo = (await repos())[group(f)];
+        if (!repo) {
+            byId('report-github').open = true;
+            byId('report-repo').focus();
+            status.textContent = 'Which repository do issues from this site belong in? Write owner/name and choose Save.';
+            return;
+        }
+        const { url, clipboard } = BugJarIssue.draft(repo, f);
+        if (clipboard) await navigator.clipboard.writeText(clipboard);
+        status.textContent = 'Opened on GitHub. Nothing is posted until you submit it there.';
+        await chrome.tabs.create({ url });
     }
 
     async function copyText(list) {
@@ -151,9 +211,9 @@
         byId('report-update').hidden = !all.some(f => !ids.has(f.id));
     }
 
-    byId('report-pick').onclick = async () => {
+    for (const [button, type] of [['report-pick', 'report-arm'], ['report-page', 'report-page']]) byId(button).onclick = async () => {
         const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
-        const reply = tab && await chrome.tabs.sendMessage(tab.id, {type:'report-arm'}, {frameId:0}).catch(() => null);
+        const reply = tab && await chrome.tabs.sendMessage(tab.id, {type}, {frameId:0}).catch(() => null);
         if (reply?.armed) window.close();
         else byId('pick-status').textContent = 'Could not start here. Try refreshing an ordinary web page.';
     };
@@ -170,7 +230,7 @@
         byId('report-open').focus();
     };
     action(byId('report-update'), () => refresh());
-    site.onchange = () => { status.textContent = ''; draw(); };
+    site.onchange = () => { status.textContent = ''; editing = ''; draw(); };
     action(byId('report-again'), () => download(last));
     action(byId('report-forget'), async () => {
         await Basket.clearLast(last);

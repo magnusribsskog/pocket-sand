@@ -18,3 +18,10 @@
 #report-last small { display:block; margin-bottom: 7px; }
 #report-status { color: var(--live); }
 #report-list .line button { padding: 4px 9px; }
+#report-repo-save { flex: none; }
+#report-page { width: 100%; margin-top: 8px; }
+#report-github summary { font-size: 14px; }
+#report-github label { font-size: 14px; }
+#report-github input, #report-list textarea { box-sizing: border-box; width: 100%; padding: 8px; color: inherit; background: var(--surface); border: 1px solid var(--edge); border-radius: 9px; font: inherit; }
+#report-list textarea { min-height: 96px; resize: vertical; border-color: var(--gold); }
+#report-list .line { flex-wrap: wrap; gap: 6px; }

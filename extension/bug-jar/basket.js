@@ -49,6 +49,16 @@ const Basket = (() => {
             await chrome.storage.local.set(update);
             return selected;
         }),
+        // New words for one finding, and nothing else about it.
+        edit: (reviewed, note) => locked(async () => {
+            const list = await read(KEY);
+            const at = list.findIndex(f => f.id === reviewed.id);
+            if (at < 0 || JSON.stringify(list[at]) !== JSON.stringify(reviewed))
+                throw new Error('This finding changed. Go back to All tools and open the jar again.');
+            list[at] = { ...list[at], note };
+            await chrome.storage.local.set({ [KEY]: list });
+            return list[at];
+        }),
         clearLast: expected => locked(async () => {
             if (JSON.stringify(await read(LAST)) !== JSON.stringify(expected))
                 throw new Error('The last download changed. Review it again.');

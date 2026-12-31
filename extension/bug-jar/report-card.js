@@ -583,17 +583,14 @@ const ReportKit = (() => {
         .shield { position: fixed; inset: 0; cursor: url("${BUG}") 5 2, crosshair; }
         .outline { position: fixed; display: none; pointer-events: none; box-sizing: border-box;
                    border: 2px solid #ffda65; background: rgba(255, 218, 101, 0.12); border-radius: 3px; }
-        .notice { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); cursor: default;
-                  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; align-items: center;
+        .notice { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); pointer-events: none; text-align: center;
                   max-width: calc(100vw - 24px); box-sizing: border-box;
                   font: 600 16px system-ui, sans-serif; color: #fff; background: #20232e;
-                  padding: 5px 6px 5px 14px; border-radius: 18px; box-shadow: 0 4px 14px rgba(0,0,0,0.3); }
-        .notice button { font: 600 15px system-ui, sans-serif; color: #fff; background: transparent;
-                         border: 1px solid rgba(255,255,255,0.8); border-radius: 12px; padding: 3px 10px; cursor: pointer; }
+                  padding: 8px 16px; border-radius: 18px; box-shadow: 0 4px 14px rgba(0,0,0,0.3); }
     `;
 
     let used = false;      // whether it was ever armed on this page
-    let armed = null;      // { timer, host, outline, pageButton, cancelButton, notice }
+    let armed = null;      // { timer, watch, host }
     let swallow = 0;       // the rest of the picking click is ours too, until it ends (or 5 s)
 
     // AutoClicker pauses its clickers while the page is being reported. In this
@@ -631,18 +628,15 @@ const ReportKit = (() => {
         outline.className = 'outline';
         const notice = document.createElement('div');
         notice.className = 'notice';
-        const words = document.createElement('span');
-        words.textContent = 'Click what is wrong · Esc to cancel';
-        const pageButton = document.createElement('button');
-        pageButton.textContent = 'The whole page';
-        const cancelButton = document.createElement('button');
-        cancelButton.textContent = 'Cancel';
-        notice.append(words, pageButton, cancelButton);
+        notice.textContent = 'Click what is wrong · Esc to cancel';
         root.append(shield, outline, notice);
 
         // The outline follows what a click would pick.
         let frameAsked = false, at = null;
         shield.addEventListener('pointermove', e => {
+            // What lies under the notice can be the very thing to report, so it steps aside.
+            const n = notice.getBoundingClientRect(), near = 40;
+            notice.style.visibility = e.clientX > n.left - near && e.clientX < n.right + near && e.clientY < n.bottom + near ? 'hidden' : '';
             at = [e.clientX, e.clientY];
             if (frameAsked) return;
             frameAsked = true;
@@ -659,7 +653,7 @@ const ReportKit = (() => {
 
         document.documentElement.append(host);
         // Over a modal dialog, a popover is drawn on top and still lets the press through to
-        // what is pointed at. The buttons are found by their place, in the press itself.
+        // what is pointed at.
         if (modalOpen()) { host.popover = 'manual'; host.showPopover(); }
         // Without its shield it would be armed unseen, and take the person's
         // next press: when the page takes the shield away, that is the end.
@@ -669,15 +663,10 @@ const ReportKit = (() => {
         watch.observe(document, { childList: true });
         watch.observe(document.documentElement, { childList: true });
         used = true;
-        armed = { timer: setTimeout(disarm, timeout), watch, host, outline, pageButton, cancelButton, notice };
+        armed = { timer: setTimeout(disarm, timeout), watch, host };
         tellClickers(true);
         return true;
     }
-
-    const inside = (el, e) => {
-        const r = el.getBoundingClientRect();
-        return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-    };
 
     // At document_start, so these come before any listener of the page's.
     // Only a real press picks: a click made by a script, the page's own or
@@ -691,10 +680,6 @@ const ReportKit = (() => {
         // Not a short timer: opening the card can stall the page, and the button's
         // release may come late. The click ends with its click or auxclick.
         swallow = Date.now() + 5000;
-        const { pageButton, cancelButton, notice } = armed;
-        if (inside(cancelButton, e)) { disarm(); return; }
-        if (inside(pageButton, e)) { disarm(); open([], true, e.clientX, e.clientY); return; }
-        if (inside(notice, e)) return;
         const layers = layersAt(e.clientX, e.clientY);
         disarm();
         open(layers, looksLikePage(layers), e.clientX, e.clientY);
@@ -705,16 +690,6 @@ const ReportKit = (() => {
             if (!armed && Date.now() > swallow) return;
             e.preventDefault();
             e.stopImmediatePropagation();
-            // Native Enter and Space activation has no pointerdown. At the
-            // window the closed shadow retargets the click to its host.
-            if (armed && type === 'click' && e.detail === 0 && e.target === armed.host) {
-                const { pageButton, cancelButton, notice } = armed;
-                const button = notice.getRootNode().activeElement;
-                if (button === pageButton || button === cancelButton) {
-                    disarm();
-                    if (button === pageButton) open([], true);
-                }
-            }
             // click or auxclick comes last; contextmenu can come before the button is let go.
             if (type === 'click' || type === 'auxclick') swallow = 0;
         }, true);
@@ -725,7 +700,10 @@ const ReportKit = (() => {
     document.addEventListener('visibilitychange', () => { if (document.hidden) disarm(); });
 
     chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-        if (msg && msg.type === 'report-arm') reply({ armed: arm() });
+        if (!msg || (msg.type !== 'report-arm' && msg.type !== 'report-page')) return;
+        reply({ armed: arm() });
+        // The whole page needs no pointing. Armed for a moment all the same: that is what pauses the clickers.
+        if (msg.type === 'report-page') { disarm(); open([], true); }
     });
 
     return { arm, disarm, close, describe, layersAt, textOf, domPath, UI, get armed() { return !!armed; }, get used() { return used; },

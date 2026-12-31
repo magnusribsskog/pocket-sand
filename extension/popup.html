@@ -35,6 +35,7 @@
   <button class="tool" id="report-pick"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="7" width="12" height="14" rx="6"/><path d="M9 7V6a3 3 0 0 1 6 0v1M6 12h12m-6 0v9M3 8l3 2m12 0 3-2M3 15h3m12 0h3M4 21l3-3m10 0 3 3"/></svg>Catch a bug</button>
   <button class="tool" id="report-open">Bug Jar <span id="report-total">0</span> ›</button>
 </div>
+<button class="tool" id="report-page">Report the whole page</button>
 <div class="note" id="pick-status" role="status"></div>
 <div class="rows">
   <div id="pierce-box"><svg viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg>
@@ -66,11 +67,16 @@
 </div>
 <div id="reports" hidden>
   <header><strong>Bug Jar</strong><button id="report-back">‹ All tools</button></header>
-  <p class="note">Saved on this device. Nothing is sent.</p>
+  <p class="note">Saved on this device until you choose to share it.</p>
   <button id="report-update" hidden>Findings changed · Refresh list</button>
   <div id="report-empty">Use <b>Catch a bug</b>, then click the problem on the page with either mouse button.</div>
   <div id="report-review" hidden>
     <select id="report-site" aria-label="Site"></select>
+    <details id="report-github"><summary>GitHub issues: <span id="report-repo-name"></span></summary>
+      <label for="report-repo">Repository for this site</label>
+      <div class="line"><input id="report-repo" placeholder="owner/name" spellcheck="false" autocomplete="off"><button id="report-repo-save">Save</button></div>
+      <p class="note"><b>GitHub</b> on a finding opens GitHub’s own form with the issue filled in. Read it there, and submit it yourself.</p>
+    </details>
     <div id="report-list"></div>
     <div class="pair"><button id="report-copy">Copy site</button><button id="report-export">Download all</button></div>
     <p class="note">Copy site covers this site only. Download all takes every site in the jar as one .org file, with technical details, and moves them to Last download.</p>
@@ -84,6 +90,7 @@
 </div>
 <script src="bug-jar/basket.js"></script>
 <script src="bug-jar/report-org.js"></script>
+<script src="bug-jar/issue.js"></script>
 <script src="bug-jar/panel.js"></script>
 <script src="popup.js"></script>
 <script src="eyedropper.js"></script>

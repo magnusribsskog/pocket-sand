@@ -380,6 +380,32 @@ try {
   ok("after a removal the notice is still there", (await inPop('!document.querySelector("#report-update").hidden')) === true);
   ok("and the download counts the reviewed list, every site", (await inPop('document.querySelector("#report-export").textContent')) === "Download all (5)",
     await inPop('document.querySelector("#report-export").textContent'));
+  // New words for a finding, kept as they are typed: the popup can vanish at any moment.
+  const article = words => `[...document.querySelectorAll("#report-list article")].find(a => a.textContent.includes(${JSON.stringify(words)}))`;
+  const press = (words, name) => inPop(`[...${article(words)}.querySelectorAll("button")].find(b => b.textContent.startsWith(${JSON.stringify(name)})).click(), true`);
+  await press("from another site", "Edit");
+  await waitFor(() => inPop('!!document.querySelector("#report-list textarea")'));
+  await inPop(`(() => { const t = document.querySelector("#report-list textarea"); for (const v of ["from", "from another site, ed", "from another site, edited"]) { t.value = v; t.dispatchEvent(new Event("input")); } return true; })()`);
+  const kept = await waitFor(async () => (await basket()).find(f => f.note === "from another site, edited"), 3000);
+  ok("an edit is in the jar without pressing anything more", !!kept);
+  ok("and nothing else about the finding has changed", kept && kept.route === "/x" && (await basket()).length === 6, JSON.stringify(kept));
+  await inPop(`[...document.querySelectorAll("#report-list button")].find(b => b.textContent === "Done").click(), true`);
+  ok("Done shows the new words", !!await waitFor(() => inPop(`!!${article("from another site, edited")} && !document.querySelector("#report-list textarea")`)));
+
+  // From the jar to GitHub's own form. The tab is not opened here, only asked for.
+  await inPop(`window.opened = [], chrome.tabs.create = async o => { opened.push(o.url); }, true`);
+  await press("from another site, edited", "GitHub");
+  ok("GitHub without a repository asks for one and opens nothing", !!await waitFor(() => inPop('document.querySelector("#report-github").open && /Which repository/.test(document.querySelector("#report-status").textContent) && !opened.length')));
+  const setRepo = async v => { await inPop(`document.querySelector("#report-repo").value = ${JSON.stringify(v)}, document.querySelector("#report-repo-save").click(), true`); await sleep(300); };
+  await setRepo("not a repository");
+  ok("a repository that isn't one is refused", await inPop('/owner\\/name/.test(document.querySelector("#report-status").textContent)') && !(await inPop('chrome.storage.local.get("reportRepos").then(s => s.reportRepos)')));
+  await setRepo("https://github.com/a/b/issues");
+  ok("a pasted address is understood, for this site only", JSON.stringify(await inPop('chrome.storage.local.get("reportRepos").then(s => s.reportRepos)')) === '{"https://other.example":"a/b"}');
+  await press("from another site, edited", "GitHub");
+  const went = await waitFor(() => inPop('opened[0]'));
+  ok("GitHub's form is opened with the person's words in it", went && went.startsWith("https://github.com/a/b/issues/new?") && new URL(went).searchParams.get("body").startsWith("> from another site, edited"), went);
+  ok("and the finding stays in the jar", (await basket()).some(f => f.note === "from another site, edited"));
+  if (process.env.SHOT) { const { data } = await W.send("Page.captureScreenshot", { format: "png" }); writeFileSync(process.env.SHOT, Buffer.from(data, "base64")); }
   await inPop('document.querySelector("#report-export").click(),true');
 
   const orgs = () => { try { return readdirSync(DL).filter(n => n.endsWith(".org")); } catch { return []; } };
@@ -546,36 +572,31 @@ try {
   await shut(L);
   await inPage(`document.getElementById("col").remove(), true`);
 
-  // The notice's own buttons: the whole page, and cancel.
-  async function noticeButton(text) {
-    await inPop(`armTab(${pageTabId})`);
-    const p = await inShield(`r => { const b = [...r.querySelectorAll(".notice button")].find(b => b.textContent === ${JSON.stringify(text)}); const q = b.getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; }`);
-    for (const type of ["mousePressed", "mouseReleased"]) await P.send("Input.dispatchMouseEvent", { type, x: p[0], y: p[1], button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
-  }
-  await noticeButton("The whole page");
+  // What lies under the notice can be the very thing to report (Magnus, slashdot.org, 2026-12-31).
+  await inPage(`(() => { const b = document.createElement("button"); b.id = "under-notice"; b.textContent = "Thought Leadership";
+      b.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:5"; document.body.append(b); window.pageClicks.length = 0; return true; })()`);
+  await inPop(`armTab(${pageTabId})`);
+  const seenAs = () => inShield(`r => getComputedStyle(r.querySelector(".notice")).visibility`);
+  ok("the notice is there when picking starts", (await seenAs()) === "visible");
+  const underAt = await inPage(`(() => { const r = document.getElementById("under-notice").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  await P.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: underAt[0], y: underAt[1] });
+  ok("it steps aside for the pointer", !!await waitFor(async () => (await seenAs()) === "hidden", 2000));
+  await P.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: underAt[0], y: underAt[1] + 300 });
+  ok("and comes back", !!await waitFor(async () => (await seenAs()) === "visible", 2000));
+  for (const type of ["mousePressed", "mouseReleased"]) await P.send("Input.dispatchMouseEvent", { type, x: underAt[0], y: underAt[1], button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
   L = await card();
-  ok("the notice's 'The whole page' opens a card about the page alone", L && (await L.eval(`[...document.querySelectorAll("#choices input")].map(i => i.value + (i.checked ? "x" : "")).join()`)) === "-1x");
+  ok("a button under the notice can be reported, even without a move first", L && /button "Thought Leadership"/.test(await L.eval(`document.querySelector("#choices label").textContent`)),
+    L && await L.eval(`document.querySelector("#choices").textContent`));
   await shut(L);
-  await noticeButton("Cancel");
-  await sleep(500);
-  ok("Cancel disarms and opens nothing", (await inIso(`ReportKit.armed`)) === false && (await cardShown()) === false);
+  await inPage(`document.getElementById("under-notice").remove(), true`);
 
-  // Real keyboard activation generates a click without any pointerdown.
-  await inPage('window.pageClicks.length = 0');
-  for (const keys of [["Enter", "Enter", 13], [" ", "Space", 32]]) {
-    for (const whole of [true, false]) {
-      await inPop(`armTab(${pageTabId})`);
-      await inShield(`r => r.querySelectorAll(".notice button")[${whole ? 0 : 1}].focus()`);
-      await key(...keys);
-      const acted = await waitFor(() => inIso('!ReportKit.armed'), 1500);
-      const opened = acted && whole ? await card() : null;
-      ok(keys[1] + (whole ? " reports the whole page" : " cancels picking"),
-        acted && (whole ? opened && await opened.eval('document.querySelector("#choices input:checked").value === "-1"') : !(await cardShown())));
-      if (opened) await shut(opened);
-      if (!acted) await inIso('ReportKit.disarm()');
-    }
-  }
-  ok("the page heard no keyboard clicks", await inPage("window.pageClicks.length === 0"));
+  // The whole page is chosen in the popup, and nothing has to be pointed at.
+  await inPop(`chrome.tabs.sendMessage(${pageTabId}, { type: "report-page" }, { frameId: 0 })`);
+  L = await card();
+  ok("the popup's whole-page report opens a card about the page alone", L && (await L.eval(`[...document.querySelectorAll("#choices input")].map(i => i.value + (i.checked ? "x" : "")).join()`)) === "-1x");
+  ok("and leaves nothing armed", (await inIso(`ReportKit.armed`)) === false);
+  await shut(L);
+  ok("the page heard none of it", await inPage("window.pageClicks.length === 0"), await inPage("window.pageClicks.join()"));
 
   // ---- Sophie's rerender: a page that removes the card before it loads. The finding,
   //      private address and all, must not be left behind.

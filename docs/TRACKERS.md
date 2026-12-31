@@ -1,6 +1,6 @@
 # From Bug Jar to your tracker
 
-**Copy site** is enough for a chat or an e-mail. This page is for sending the downloaded `.org` file on to a tracker, a ticket or a script.
+**Copy site** is enough for a chat or an e-mail, and **GitHub** on a finding opens an issue without any of this. This page is for sending the downloaded `.org` file on to a tracker, a ticket or a script.
 
 The programs are in [`tools/`](../tools). They need [Node.js](https://nodejs.org) 20 or later. Run them from the root of this repository, and write the name of your own file in place of `report.org`.
 
