@@ -16,6 +16,7 @@
     const group = f => groupUrl(f.url);
     let snapshot = [], last = [], revision = 0;
     let editing = '';                       // the ID of the finding whose words are open
+    let asking = '';                        // and of the one that asks where its issue goes
     let saving = Promise.resolve();         // every keystroke is kept, one after the other
     const MAX_NOTE = 4000;                  // as on the card
     const REPOS = 'reportRepos';            // { site: 'owner/name' }
@@ -66,7 +67,7 @@
         };
     }
 
-    function draw() {
+    function draw(suggest = '') {
         const list = snapshot.filter(f => group(f) === site.value);
         const rows = byId('report-list');
         rows.replaceChildren();
@@ -85,7 +86,9 @@
             action(edit, () => {
                 editing = editing === f.id ? '' : f.id;
                 draw();
-                rows.querySelector('textarea')?.focus();
+                const box = rows.querySelector('textarea');
+                box?.focus();
+                box?.closest('article').scrollIntoView({ block: 'nearest' });
             });
             action(github, () => toGitHub(f));
             action(copy, () => copyText([f]));
@@ -96,6 +99,7 @@
             buttons.append(edit, github, copy, remove);
             article.append(editing === f.id ? words(f) : node('p', f.note || 'No observation'), node('small', describe(f)),
                 node('small', f.url), node('small', Number.isFinite(Date.parse(f.found)) ? localTime.format(new Date(f.found)) : "Time unavailable"), details, buttons);
+            if (asking === f.id) article.append(repoForm('Which repository should it go to?', 'Open on GitHub ↗', suggest, repo => openIssue(repo, f)));
             rows.append(article);
         }
         drawRepo();
@@ -131,32 +135,60 @@
         return box;
     }
 
-    async function drawRepo() {
-        const at = site.value, repo = (await repos())[at] || '';
-        if (at !== site.value) return;
-        byId('report-repo-name').textContent = repo || 'no repository yet';
-        byId('report-repo').value = repo;
+    // Asks for the repository, and then does what the button says: nothing is filled in for later.
+    function repoForm(label, button, value, done) {
+        const form = node('form', ''), line = node('div', ''), input = node('input', ''), why = node('small', '');
+        const name = node('label', label);
+        name.append(input);
+        input.value = value;
+        input.placeholder = 'owner/name';
+        input.spellcheck = false;
+        input.autocomplete = 'off';
+        line.className = 'line';
+        line.append(node('small', 'As on GitHub: owner/name'), node('button', button));
+        why.setAttribute('role', 'alert');
+        form.append(name, line, why);
+        form.onsubmit = async e => {
+            e.preventDefault();
+            const repo = BugJarIssue.repository(input.value);
+            if (!repo) { why.textContent = 'That isn’t a repository. Write it as owner/name, or paste its address.'; return; }
+            try {
+                await saving;
+                await chrome.storage.local.set({ [REPOS]: { ...await repos(), [site.value]: repo } });
+                await done(repo);
+            } catch (err) { why.textContent = err.message; }
+        };
+        return form;
     }
-    action(byId('report-repo-save'), async () => {
-        const typed = byId('report-repo').value, repo = BugJarIssue.repository(typed), at = site.value;
-        if (typed.trim() && !repo) throw new Error('Write the repository as owner/name.');
-        const all = await repos();
-        if (repo) all[at] = repo; else delete all[at];
-        await chrome.storage.local.set({ [REPOS]: all });
-        await drawRepo();
-        byId('report-github').open = false;
-        status.textContent = repo ? 'Saved. Choose GitHub on a finding.' : 'Repository forgotten.';
-    });
+
+    // Where this site's issues go, once that is known.
+    async function drawRepo() {
+        const at = site.value, repo = (await repos())[at], line = byId('report-github');
+        if (at !== site.value) return;
+        line.hidden = !repo;
+        if (!repo) return line.replaceChildren();
+        const change = node('button', 'Change');
+        change.onclick = () => {
+            line.replaceChildren(repoForm('Send this site’s issues to', 'Save', repo, drawRepo));
+            line.querySelector('input').select();
+        };
+        line.replaceChildren('Issues go to ', node('b', repo), ' ', change);
+    }
+
     async function toGitHub(f) {
-        const repo = (await repos())[group(f)];
-        if (!repo) {
-            byId('report-github').open = true;
-            byId('report-repo').focus();
-            status.textContent = 'Which repository do issues from this site belong in? Write owner/name and choose Save.';
-            return;
-        }
+        const all = await repos(), repo = all[group(f)];
+        if (repo) return openIssue(repo, f);
+        asking = asking === f.id ? '' : f.id;
+        draw(Object.values(all).at(-1) || '');
+        const form = byId('report-list').querySelector('form');
+        form?.querySelector('input').select();
+        form?.scrollIntoView({ block: 'end' });      // all of it, the button too
+    }
+    async function openIssue(repo, f) {
         const { url, clipboard } = BugJarIssue.draft(repo, f);
         if (clipboard) await navigator.clipboard.writeText(clipboard);
+        asking = '';
+        draw();
         status.textContent = 'Opened on GitHub. Nothing is posted until you submit it there.';
         await chrome.tabs.create({ url });
     }
@@ -230,7 +262,7 @@
         byId('report-open').focus();
     };
     action(byId('report-update'), () => refresh());
-    site.onchange = () => { status.textContent = ''; editing = ''; draw(); };
+    site.onchange = () => { status.textContent = ''; editing = asking = ''; draw(); };
     action(byId('report-again'), () => download(last));
     action(byId('report-forget'), async () => {
         await Basket.clearLast(last);

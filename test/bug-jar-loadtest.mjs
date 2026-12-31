@@ -395,17 +395,24 @@ try {
   // From the jar to GitHub's own form. The tab is not opened here, only asked for.
   await inPop(`window.opened = [], chrome.tabs.create = async o => { opened.push(o.url); }, true`);
   await press("from another site, edited", "GitHub");
-  ok("GitHub without a repository asks for one and opens nothing", !!await waitFor(() => inPop('document.querySelector("#report-github").open && /Which repository/.test(document.querySelector("#report-status").textContent) && !opened.length')));
-  const setRepo = async v => { await inPop(`document.querySelector("#report-repo").value = ${JSON.stringify(v)}, document.querySelector("#report-repo-save").click(), true`); await sleep(300); };
-  await setRepo("not a repository");
-  ok("a repository that isn't one is refused", await inPop('/owner\\/name/.test(document.querySelector("#report-status").textContent)') && !(await inPop('chrome.storage.local.get("reportRepos").then(s => s.reportRepos)')));
-  await setRepo("https://github.com/a/b/issues");
-  ok("a pasted address is understood, for this site only", JSON.stringify(await inPop('chrome.storage.local.get("reportRepos").then(s => s.reportRepos)')) === '{"https://other.example":"a/b"}');
+  ok("GitHub without a repository asks right there, on that finding, and opens nothing", !!await waitFor(() => inPop(`!!${article("from another site, edited")}.querySelector("form") && document.querySelectorAll("#reports form").length === 1 && !opened.length`)));
+  ok("and all of the question can be seen, its button too", await inPop(`(() => { const l = document.querySelector("#report-list").getBoundingClientRect(), f = document.querySelector("#reports form").getBoundingClientRect(); return f.top >= l.top - 1 && f.bottom <= l.bottom + 1; })()`));
+  const answer = async v => { await inPop(`(() => { const f = document.querySelector("#reports form"); f.querySelector("input").value = ${JSON.stringify(v)}; f.querySelector("button").click(); return true; })()`); await sleep(300); };
+  await answer("not a repository");
+  ok("a repository that isn't one is refused beside the field", await inPop('/owner.name/.test(document.querySelector("#reports form [role=alert]").textContent) && !opened.length') && !(await inPop('chrome.storage.local.get("reportRepos").then(s => s.reportRepos)')));
+  await answer("https://github.com/a/b/issues");
+  ok("the same press opens the form", await inPop('opened.length === 1 && opened[0].startsWith("https://github.com/a/b/issues/new?")'));
+  ok("a pasted address is understood, and kept for this site only", JSON.stringify(await inPop('chrome.storage.local.get("reportRepos").then(s => s.reportRepos)')) === '{"https://other.example":"a/b"}');
+  ok("the jar says where issues go", !!await waitFor(() => inPop('!document.querySelector("#report-github").hidden && /Issues go to a\\/b/.test(document.querySelector("#report-github").textContent)')));
+  await inPop('document.querySelector("#report-github button").click(), true');
+  await answer("a/c");
+  ok("and Change shows the new place", !!await waitFor(() => inPop('/Issues go to a\\/c/.test(document.querySelector("#report-github").textContent) && opened.length === 1')));
+  await inPop('document.querySelector("#report-github button").click(), true'); await answer("a/b");
+  await inPop('opened.length = 0, true');
   await press("from another site, edited", "GitHub");
   const went = await waitFor(() => inPop('opened[0]'));
   ok("GitHub's form is opened with the person's words in it", went && went.startsWith("https://github.com/a/b/issues/new?") && new URL(went).searchParams.get("body").startsWith("> from another site, edited"), went);
   ok("and the finding stays in the jar", (await basket()).some(f => f.note === "from another site, edited"));
-  if (process.env.SHOT) { const { data } = await W.send("Page.captureScreenshot", { format: "png" }); writeFileSync(process.env.SHOT, Buffer.from(data, "base64")); }
   await inPop('document.querySelector("#report-export").click(),true');
 
   const orgs = () => { try { return readdirSync(DL).filter(n => n.endsWith(".org")); } catch { return []; } };

@@ -365,7 +365,8 @@ try {
 
   // The other ways Bug Jar ends.
   const ends = {
-    "Cancel": async () => { const p = await iso(`(() => { const r = [...document.querySelectorAll("[data-bug-jar-ui]")].map(h => chrome.dom.openOrClosedShadowRoot(h)).find(r => r.querySelector(".shield")).querySelectorAll(".notice button")[1].getBoundingClientRect(); return [r.x + 9, r.y + 9]; })()`); await clickAt(p); },
+    "the whole page, from the popup": async () => { await key("Escape", "Escape", 27); await clear(); await iso(`window.a = make("alpha", { intervalMs: 300 }); 1`); await sleep(400);
+        await inPop(`chrome.tabs.sendMessage(${tab}, { type: "report-page" }, { frameId: 0 })`); await cardTarget(); await waitFor(cardShown); await iso("ReportKit.close(); 1"); },
     "the time-out": async () => { await iso("ReportKit.arm({ timeout: 200 }); 1"); await sleep(500); },
     "leaving the tab": async () => { await Q.send("Page.bringToFront"); await sleep(500); await P.send("Page.bringToFront"); await sleep(200); },
     "closing the card": async () => { await clickAt(await on("t")); await cardTarget(); await waitFor(cardShown); await iso("ReportKit.close(); 1"); },
@@ -629,8 +630,8 @@ try {
   await say("Not yet");
   for (const [name, end, why] of [["STOP in the panel", async () => { await openPanel("o"); await clickAt(await mid(field(".p-toggle"))); }, /stopped by you/],
     ["STOP ALL", () => iso("__MT.stopAll(); 1"), /stop-all/], ["unticking the guard", async () => { await openPanel("o"); await clickAt(await mid(field(".p-navguard"))); }, /navigation handling/],
-    ["clearing the watch", async () => { await openPanel("o"); await clickAt(await mid(field(".p-spick"))); }, /watch cleared/], ["the time limit", () => waitFor(() => iso("!o.running"), 5000), /time limit/]]) {
-    await watched({ stopAfterMin: /limit/.test(name) ? 0.06 : 0, nav: { kind: "link", to: "https://elsewhere.example/", guard: true } }); await say("Not yet"); await iso("__MT.start(o); 1"); await sleep(3200);
+    ["clearing the watch", async () => { await openPanel("o"); await clickAt(await mid(field(".p-spick"))); }, /watch cleared/], ["the time limit", () => waitFor(() => iso("!o.running"), 9000), /time limit/]]) {
+    await watched({ stopAfterMin: /limit/.test(name) ? 0.12 : 0, nav: { kind: "link", to: "https://elsewhere.example/", guard: true } }); await say("Not yet"); await iso("__MT.start(o); 1"); await sleep(3200);
     const before = await iso("o.running"); await end(); await say("Words"); await sleep(3400);
     const s = await now(); ok(`${name} ends the wait, and nothing is clicked later`, before && s.clicks === 0 && !s.running && why.test(s.status), { before, ...s });
   }

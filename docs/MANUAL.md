@@ -64,7 +64,7 @@ Open **Bug Jar** in the popup and choose a site from the list.
 | **Copy** | Copy this finding as plain text |
 | **Remove** | Delete it |
 
-The first time you choose **GitHub** for a site, write the repository its issues belong in, as `owner/name`, and choose **Save**. After that, one press opens the form in a new tab. Read it there, change what you like, and submit it. You need to be signed in to GitHub. The finding stays in the jar, so remove it when the issue is in place.
+The first time you choose **GitHub** for a site, it asks which repository the issue should go to. Write `owner/name` and choose **Open on GitHub**. The form opens in a new tab. After that, one press on **GitHub** is enough, and **Change** at the top of the jar picks another repository. Read it there, change what you like, and submit it. You need to be signed in to GitHub. The finding stays in the jar, so remove it when the issue is in place.
 
 GitHub receives the text when the form opens. If a report holds something private, edit it first or send it another way.
 
