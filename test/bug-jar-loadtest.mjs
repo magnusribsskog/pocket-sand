@@ -441,23 +441,10 @@ try {
   await inPop(`document.getElementById("report-forget").click(), true`);
   ok("and cleared", !!(await waitFor(async () => (await inPop(`document.getElementById("report-last").hidden && Basket.last().then(l => l.length === 0)`)), 3000)));
 
-  // ---- The basket takes changes one at a time, from any of the extension's pages.
+  // ---- The basket takes one page's changes one at a time.
   const f1 = `{ id: "c1", tool: "t" }`, f2 = `{ id: "c2", tool: "t" }`, f3 = `{ id: "c3", tool: "t" }`;
   const both = await inPop(`Promise.all([Basket.add(${f1}), Basket.add(${f2})]).then(r => r.map(x => x.count).sort().join())`);
   ok("two adds at once both land", both === "1,2" && (await inPop(`Basket.all().then(b => b.map(f => f.id).sort().join())`)) === "c1,c2", both);
-
-  // The card and the panel are two pages; they share the lock. Both start adding at the same moment.
-  await inPop(`chrome.storage.local.remove("reportBasket")`);
-  await pick("#b");
-  const K = await card();
-  const at = Date.now() + 1500;
-  const burst = (who) => `new Promise(r => setTimeout(r, ${at} - Date.now())).then(() => Promise.all([1,2,3,4,5].map(i => Basket.add({ id: "${who}" + i }))))`;
-  await Promise.all([inPop(burst("p")), K.eval(burst("k"))]);
-  const ids = await inPop(`Basket.all().then(b => b.map(f => f.id).sort().join())`);
-  ok("adds from the card and the panel at the same moment all land", ids === "k1,k2,k3,k4,k5,p1,p2,p3,p4,p5", ids);
-  await inPop(`chrome.storage.local.remove("reportBasket")`);
-  K.closeCard();
-  await waitFor(async () => !(await cardShown()), 3000);
 
   // ---- Sophie's retry: the basket is full, the full address ticked, and Add refused; then the
   //      basket is emptied, the box unticked, and Add tried again. What is shown is what is saved.

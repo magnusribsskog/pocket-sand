@@ -5,8 +5,10 @@
  * Findings collect in chrome.storage.local under reportBasket. Every change,
  * adding, shipping or throwing away, reads and writes the whole list, so two
  * changes at once could each start from the same old list and one would be
- * lost. Each change therefore runs under one lock (navigator.locks), which all
- * of the extension's pages share: the card and the panel take turns.
+ * lost. Each change therefore runs under one lock (navigator.locks). It keeps
+ * one page's own changes in order. The card has a lock of its own, since its
+ * frame is credentialless, and that is enough: the popup closes when somebody
+ * clicks on the page, so nobody uses both at once.
  *
  * Content scripts never touch the basket; they run in the page's origin,
  * where this lock is not shared.

@@ -25,6 +25,10 @@
     const named = x => `${x.role} "${x.name || x.tag}"`;
     const counted = (c, what) => (c ? `${c.number} of ${c.of} ${what}${c.hidden ? `, ${c.hidden} of them hidden` : ''}` : '');
 
+    // Control and direction characters, which page text can hold, are shown and not obeyed.
+    const visible = text => String(text).replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,
+        c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
     // What people and pages wrote is text, not markup, and must not call on a stranger's name.
     function mdEscape(text, atStart) {
         const s = text.replace(/[\\`*_{}[\]<>#|~&]/g, '\\$&').replace(/@|#(?=\d)/g, '$&<!-- -->');
@@ -59,15 +63,16 @@
             ['Viewport', f.viewport ? `${f.viewport[0]}×${f.viewport[1]} px` : ''],
             ['Found', f.found],
         ].filter(([, v]) => v);
+        const shown = text => visible(text.replace(/\t/g, '    '));
         const data = { id: f.id, kind: f.kind, found: f.found, url: f.url, target: t ?? null,
             coveredBy: f.coveredBy || [], viewport: f.viewport ?? null, browser: f.browser, version: f.version };
         const short = [...note, '', '| Field | Value |', '| --- | --- |',
             ...rows.map(([k, v]) => `| ${k} | ${mdCode(v).replace(/\|/g, '\\|')} |`)].join('\n');
         return {
-            title: [...`[${f.host || 'web'}] ${oneLine(f.note, 72) || oneLine(what, 72)}`.replace(/\s+/g, ' ')].slice(0, 240).join(''),
-            short,
-            body: [short, '', '<details>', '<summary>Exact data, for a program or an AI</summary>', '',
-                '```json', JSON.stringify(data, null, 2), '```', '', '</details>'].join('\n'),
+            title: visible([...`[${f.host || 'web'}] ${oneLine(f.note, 72) || oneLine(what, 72)}`.replace(/\s+/g, ' ')].slice(0, 240).join('')),
+            short: shown(short),
+            body: shown([short, '', '<details>', '<summary>Exact data, for a program or an AI</summary>', '',
+                '```json', JSON.stringify(data, null, 2), '```', '', '</details>'].join('\n')),
         };
     }
 

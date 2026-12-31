@@ -18,6 +18,7 @@ const cases = [
     { ...base, note: 'The mic is dead.\n\n1. ask @someone about #12, <b>now</b>\n  see https://x.test/a_b?c=1.', target },
     { ...base, note: '', target },
     { ...base, kind: 'page', note: 'a '.repeat(80), target: null, coveredBy: [] },
+    { ...base, note: 'pay \u202eeno\u2069\tnow', target: { ...target, name: 'Se\u202end' } },
 ];
 for (const f of cases) {
     const [there] = toGitHubIssues(parseBugJarOrg(orgReport([f], { product: 'Pocket Sand' })));

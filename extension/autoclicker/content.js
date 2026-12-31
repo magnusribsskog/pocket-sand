@@ -680,7 +680,7 @@
         // A <button> with NO type attribute inside a form is a SUBMIT button.
         // That default is the one everyone forgets, and it navigates.
         const ctl = el.closest("button, input");
-        const form = ctl && ctl.closest("form");
+        const form = ctl && ctl.form;      // its own, also when form="id" ties it to one elsewhere
         if (ctl && form) {
             const t = (ctl.getAttribute("type") || "").toLowerCase();
             const submits = (ctl.tagName === "BUTTON" && (t === "submit" || t === ""))
