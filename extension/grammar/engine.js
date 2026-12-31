@@ -210,7 +210,13 @@ const EnglishPack = {
             "schon", "nur", "wie", "heute", "habe", "haben", "sie", "er", "es"]),
         fr: new Set(["je", "tu", "il", "elle", "nous", "vous", "ils", "elles", "le", "la", "les", "un", "une",
             "des", "du", "et", "est", "sont", "que", "qui", "ne", "pas", "dans", "avec", "ce", "cette", "ces",
-            "mais", "ou", "au", "aux", "leur", "se", "sa", "ses", "mon", "ma", "mes", "y"])
+            "mais", "ou", "au", "aux", "leur", "se", "sa", "ses", "mon", "ma", "mes", "y"]),
+        // Norwegian, Danish and Swedish: `i` is "in" and `hes` is hoarse. Left out because they are
+        // English too: at, men, for, have, her, under, over, to, till, den.
+        nordic: new Set(["og", "och", "jeg", "jag", "eg", "du", "vi", "det", "dette", "detta", "en", "et", "ett", "ikke",
+            "ikkje", "inte", "som", "er", "har", "hadde", "hade", "havde", "med", "av", "af", "til", "fra", "bor", "hva",
+            "hvor", "hvad", "vad", "eller", "skal", "ska", "vil", "vill", "ble", "blev", "noe", "noen", "meg", "deg", "seg",
+            "mig", "dig", "sig", "han", "hun", "hon", "mye", "mycket", "meget", "bare", "bara", "nå", "nu"])
     },
 
     // Is the text in this language, by its small words? At least as many of
@@ -266,9 +272,12 @@ const EnglishPack = {
         // `im` (German) and `i` (Norwegian, Danish, Swedish "in").
         const german = this.speaks('de', readableText) || /(?=[^\x00-\x7F])\p{L}/u.test(readableText);
         const french = this.speaks('fr', readableText);
+        const nordic = this.speaks('nordic', readableText);
 
         let fixed = readableText;
-        fixed = fixed.replace(this.contextualImRegex, "I'm");
+        // An IM in capitals is a message, unless its neighbour shouts too: "IM NOT GOING".
+        fixed = fixed.replace(this.contextualImRegex, (im, offset, full) =>
+            im === 'IM' && !/^\s+[A-Z]{2}/.test(full.slice(offset + 2)) ? im : im === 'IM' ? "I'M" : "I'm");
         this.contextualCantRegex.lastIndex = 0;
         fixed = fixed.replace(this.contextualCantRegex, m => m === 'Cant' ? "Can't" : "can't");
         if (!german) {
@@ -278,7 +287,7 @@ const EnglishPack = {
         this.dictRegex.lastIndex = 0;
         fixed = fixed.replace(this.dictRegex, (match, _key, offset, full) => {
             const entry = this.dictionary[match.toLowerCase()];
-            if (!entry || (french && match.toLowerCase() === 'dont')) return match;
+            if (!entry || (french && match.toLowerCase() === 'dont') || (nordic && match.toLowerCase() === 'hes')) return match;
             // IVE in capitals is a name or an acronym as often as it is shouting.
             if (match === 'IVE') return match;
             if (match === 'Ive' && (/(?:\p{Lu}\p{L}+|\b\p{Lu}\.)\s+$/u.test(full.slice(0, offset)) ||
@@ -312,7 +321,7 @@ const EnglishPack = {
         const floorMet = words.length >= 6 ||
             (confirmed && words.length >= 2 &&
              words.some(w => signal(w.toLowerCase().replace(/[^a-z']/g, ''))));
-        if (floorMet && this.looksLikeEnglish(readableText) &&
+        if (floorMet && !nordic && this.looksLikeEnglish(readableText) &&
             !/(?=[^\x00-\x7F])\p{L}/u.test(pronounSource)) {
             // "i." and "i)" open roman-numeral lists ("*i. You must be…").
             fixed = fixed.replace(/\bi\b(?![.)])/g, (i, offset, full) =>
@@ -350,6 +359,8 @@ const EnglishPack = {
             // next word would already be capitalised and nothing changes.
             // (The match begins at the stop itself, so put it back first.)
             if (/^\(?(?:[A-Za-z]{1,2}\.){2,}$/.test(rawPrev + p1.trim())) return match;
+            // Three dots are a pause as often as an end, and "Yahoo!" is a name.
+            if (/\.\.[.!?]?$/.test(rawPrev + p1.trim()) || /^yahoo!$/i.test(rawPrev + p1.trim())) return match;
             return p1 + p2.toUpperCase();
         });
 
