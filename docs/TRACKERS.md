@@ -51,4 +51,4 @@ Add either of these to a `bug-jar-convert.mjs` command:
 
 ## An AI assistant
 
-Give it the file and [AGENTS.md](AGENTS.md). Its tool shows you each issue before it is sent, and checks whether the finding is in the repository already.
+Give it the file and [AGENTS.md](AGENTS.md). Its tool makes a preview of each issue for you to approve, and checks whether the finding is in the repository already.
