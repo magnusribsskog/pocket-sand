@@ -73,6 +73,7 @@ function receiptFor(repo, finding) {
     const known = { repo, finding: finding.id, started: new Date().toISOString() };
     const write = (more, flag) => writeFileSync(file, `${JSON.stringify({ ...known, ...more }, null, 2)}\n`, { flag });
     return {
+        held: `Until somebody has looked, this finding is held back here: ${file}`,
         take() {
             mkdirSync(dir, { recursive: true });
             try { return write({ state: 'sending' }, 'wx'); } catch (err) { if (err.code !== 'EEXIST') throw err; }
@@ -125,17 +126,17 @@ function issue(finding, { repo: asked, send, label: labels = [] }) {
         url = gh(['issue', 'create', '--repo', repo, '--title', title, ...labels.flatMap(l => ['--label', l]), '--body-file', '-'], body).split('\n').at(-1);
     } catch {
         receipt.note({ state: 'unconfirmed' });
-        throw new Error(`gh stopped while opening the issue. It may or may not have been opened. Look in ${repo} for ${finding.id} before you try again.`);
+        throw new Error(`gh stopped while opening the issue. It may or may not have been opened. Look in ${repo} for ${finding.id}. ${receipt.held}`);
     }
     receipt.note({ state: 'unconfirmed', url });
     let back;
     try {
         back = JSON.parse(gh(['issue', 'view', url, '--json', 'title,body,number']));
     } catch {
-        throw new Error(`GitHub answered ${url}, but the issue could not be read back. Look there before you try again.`);
+        throw new Error(`GitHub answered ${url}, but the issue could not be read back. Look there. ${receipt.held}`);
     }
     const plain = text => text.replace(/\r\n/g, '\n').trimEnd();
-    if (back.title !== title || plain(back.body) !== plain(body)) throw new Error(`${url} was opened, but it does not hold what was sent. Look there before you try again.`);
+    if (back.title !== title || plain(back.body) !== plain(body)) throw new Error(`${url} was opened, but it does not hold what was sent. Look there. ${receipt.held}`);
     receipt.note({ state: 'confirmed', url });
     say(`Opened and read back: issue ${back.number} in ${repo} (${visibility}), "${back.title}"\n${url}`);
 }
