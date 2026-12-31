@@ -153,6 +153,12 @@ ok("and an @name in it is not a mention", !/@octocat/.test(md.split("<details>")
 ok("nor a #1 a link to an issue", md.includes("see \\#<!-- -->1 and "), md);
 ok("a web address in a note goes through whole", md.includes("<https://example.org/a_b_c?x=1&y=2>."), md);
 ok("a page's name stays inside its table cell", md.includes('| Target | ``button "a \\| b `c`"`` |'), md);
+{
+  const turned = structuredClone(doc), f = turned.findings[0];
+  f.summary = f.note = "pay \u202eeno\u2069\tnow";
+  const [i] = toGitHubIssues(turned);
+  ok("a GitHub issue holds no live control or direction character", !/[\u0000-\u0009\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(i.title + i.body) && i.title.includes("\\u202e"), i.title);
+}
 const issues = toGitHubIssues(doc);
 ok("one issue per finding, titled with the site", issues.length === 7 && issues[0].title === "[example.org] first", issues[0].title);
 ok("titles fit GitHub", issues.every(i => i.title.length <= 256 && !/\n/.test(i.title)));

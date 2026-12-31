@@ -109,7 +109,7 @@ With **Pick element to auto-click** you choose the target from an outline instea
 
 **On a canvas or a video,** the clicker clicks a spot, since there is no button to follow. For a placed clicker, the button at the top of the panel switches between the spot and the element under it.
 
-**Links, and buttons that send a form,** are clicked once, because the click usually takes you to another page. The panel says so, and lets you change it. If something covers a link like that, it isn't clicked. Clear the way and press **START** again.
+**When a click would take you to another page,** the panel says so and ticks **click once, after the page settles**. That goes for most links, and for buttons that send a form. Untick it to click again and again. If the box isn't there, the clicker repeats: watch out with links that download a file. A click-once clicker doesn't wait for something to get out of the way. If its target is covered, it stops. Clear the way and press **START** again.
 
 ### Waiting or stopped?
 
@@ -117,7 +117,8 @@ Hover over the icon, or open the panel, to read the status.
 
 | Status | What to do |
 | --- | --- |
-| Target covered by something | Nothing. It continues when the way is clear |
+| Target covered, waiting | Nothing. It continues when the way is clear |
+| Target covered, not clicked | It was to click only once. Clear the way and press **START** |
 | Waiting for the sensor | Nothing. It clicks when the condition is met |
 | Limit reached | Press **START**. The count and the time begin again |
 | Target element lost | The button has been gone for several seconds. Bring it back and press **START**, or place a new clicker |
@@ -126,7 +127,7 @@ A clicker that stopped because of a fault has a red icon.
 
 ### Come back to it
 
-Clickers are saved with the page and are there when you return, stopped. With **restart on page load** ticked, a clicker starts by itself after three seconds. Click its icon during the countdown to hold it. **Auto-start** in the popup is the main switch: when it reads **Auto-start blocked**, no clicker starts by itself anywhere.
+Clickers are saved with the page and are there when you return, stopped. With **restart on page load** ticked, a clicker starts by itself after three seconds. Click its icon during the countdown to hold it. If its click took you away from the page last time, it doesn't start by itself. **Auto-start** in the popup is the main switch: when it reads **Auto-start blocked**, no clicker starts by itself anywhere.
 
 To move clickers to another computer, use **Import & export** in Settings. For safety, the first **START** on an imported clicker only shows you what it will click. The second one starts it.
 

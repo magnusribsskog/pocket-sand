@@ -8,10 +8,16 @@
  *   node tools/bug-jar-agent.mjs issue report.org <id> --repo owner/name [--label bug] --send <code>
  *
  * <id> is the finding's ID, or the start of it. "issue" shows the issue and
- * sends nothing. It ends with a code that stands for exactly that text in
+ * opens nothing. It ends with a code that stands for exactly that text in
  * exactly that repository, as public or private as it was. Only the same code
  * sends it. If anything has changed, nothing is sent. What is sent is read
  * back from GitHub before this says that it is there.
+ *
+ * Before it sends, it writes a receipt for that finding in that repository, in
+ * ~/.local/state/bug-jar (or BUG_JAR_STATE). Only one process can write it, and
+ * while it is there the finding isn't sent again from this computer, confirmed
+ * or not. GitHub has no "only if it isn't there", so two computers can still
+ * open the same issue: let one agent do the sending.
  *
  * An issue can hold page addresses and visible text, and in a public
  * repository it is public at once. Let the person you work for see the preview
@@ -22,7 +28,9 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { filterFindings, parseBugJarOrg, toGitHubIssues, toMarkdown, visible } from './bug-jar-convert.mjs';
 
@@ -30,7 +38,7 @@ const USAGE = `Usage:
   node bug-jar-agent.mjs list  <file.org> [--host <host>] [--state <state>]
   node bug-jar-agent.mjs show  <file.org> <id>
   node bug-jar-agent.mjs issue <file.org> <id> --repo <owner/name> [--label <label>]...
-      a preview; sends nothing
+      a preview; opens nothing
   node bug-jar-agent.mjs issue <file.org> <id> --repo <owner/name> [--label <label>]... --send <code>
       sends what the preview showed`;
 
@@ -58,6 +66,26 @@ function list(all, opts) {
     for (const f of findings) say(`${(f.id ?? '(no ID)').slice(0, few)}  ${f.state ?? '-'}  ${f.host ?? ''}${f.route ?? ''}  ${f.summary}`);
 }
 
+// One receipt for each finding in each repository. 'wx' lets one process make it, and only one.
+function receiptFor(repo, finding) {
+    const dir = process.env.BUG_JAR_STATE || join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'bug-jar');
+    const file = join(dir, `${createHash('sha256').update(JSON.stringify([repo.toLowerCase(), finding.id])).digest('hex').slice(0, 24)}.json`);
+    const known = { repo, finding: finding.id, started: new Date().toISOString() };
+    const write = (more, flag) => writeFileSync(file, `${JSON.stringify({ ...known, ...more }, null, 2)}\n`, { flag });
+    return {
+        take() {
+            mkdirSync(dir, { recursive: true });
+            try { return write({ state: 'sending' }, 'wx'); } catch (err) { if (err.code !== 'EEXIST') throw err; }
+            let was = {};
+            try { was = JSON.parse(readFileSync(file, 'utf8')); } catch { /* another process is writing it now */ }
+            if (was.state === 'confirmed') throw new Error(`This finding has already been sent: ${was.url}. Nothing was sent. If that issue is gone and it should be opened again, delete ${file} first.`);
+            throw new Error(`This finding is being sent by another process, or was sent and never confirmed${was.url ? `: ${was.url}` : ''}${was.started ? ` (${was.started})` : ''}. Nothing was sent now. Look in ${repo} for ${finding.id}. If it isn't there, delete ${file} and send again.`);
+        },
+        note: more => write(more, 'w'),
+        drop: () => rmSync(file, { force: true }),
+    };
+}
+
 function issue(finding, { repo: asked, send, label: labels = [] }) {
     if (!asked) throw new Error(`--repo is missing.\n\n${USAGE}`);
     // A name can lead to another host when gh's settings change. The address it leads to now can't.
@@ -71,19 +99,35 @@ function issue(finding, { repo: asked, send, label: labels = [] }) {
     if (send !== undefined && send !== code) {
         throw new Error('That code belongs to another preview: the finding, the labels, the repository or who can see it is not the same. Nothing was sent. Preview it again.');
     }
-    // The search knows every issue but learns of a new one late; the plain list has the newest at once.
-    const issues = args => JSON.parse(gh(['issue', 'list', '--repo', repo, '--state', 'all', '--json', 'url,state,body',
-        '--jq', `[.[] | select(.body | contains(${JSON.stringify(finding.id)})) | {url, state}]`, ...args]) || '[]');
-    const there = [...new Map([...issues(['--search', `"${finding.id}" in:body`]), ...issues(['--limit', '100'])]
-        .map(i => [i.url, i])).values()];
+    const receipt = receiptFor(repo, finding);
+    if (send !== undefined) receipt.take();   // before the look, so that two can't both look and then both send
+    let there;
+    try {
+        // The search knows every issue but learns of a new one late; the plain list has the newest at once.
+        const issues = args => JSON.parse(gh(['issue', 'list', '--repo', repo, '--state', 'all', '--json', 'url,state,body',
+            '--jq', `[.[] | select(.body | contains(${JSON.stringify(finding.id)})) | {url, state}]`, ...args]) || '[]');
+        there = [...new Map([...issues(['--search', `"${finding.id}" in:body`]), ...issues(['--limit', '100'])]
+            .map(i => [i.url, i])).values()];
+    } catch (err) {
+        if (send !== undefined) receipt.drop();   // nothing has been sent yet
+        throw err;
+    }
+    if (there.length && send !== undefined) receipt.drop();
     if (there.length) throw new Error(`This finding is in ${repo} already: ${there.map(i => `${i.url} (${i.state.toLowerCase()})`).join(', ')}. Nothing was sent.`);
 
     if (send === undefined) {
-        say(`PREVIEW. Nothing has been sent.\nRepository: ${repo} (${visibility}${visibility === 'public' ? ': anyone can read it at once' : ''})\nLabels: ${labels.join(', ') || 'none'}\nTitle: ${title}\n${'-'.repeat(70)}\n${body}\n${'-'.repeat(70)}`);
+        say(`PREVIEW. No issue has been opened.\nRepository: ${repo} (${visibility}${visibility === 'public' ? ': anyone can read it at once' : ''})\nLabels: ${labels.join(', ') || 'none'}\nTitle: ${title}\n${'-'.repeat(70)}\n${body}\n${'-'.repeat(70)}`);
         return say(`Show this to the person you work for. If they say yes, send exactly this with:\n  --send ${code}`);
     }
 
-    const url = gh(['issue', 'create', '--repo', repo, '--title', title, ...labels.flatMap(l => ['--label', l]), '--body-file', '-'], body).split('\n').at(-1);
+    let url;
+    try {
+        url = gh(['issue', 'create', '--repo', repo, '--title', title, ...labels.flatMap(l => ['--label', l]), '--body-file', '-'], body).split('\n').at(-1);
+    } catch {
+        receipt.note({ state: 'unconfirmed' });
+        throw new Error(`gh stopped while opening the issue. It may or may not have been opened. Look in ${repo} for ${finding.id} before you try again.`);
+    }
+    receipt.note({ state: 'unconfirmed', url });
     let back;
     try {
         back = JSON.parse(gh(['issue', 'view', url, '--json', 'title,body,number']));
@@ -92,6 +136,7 @@ function issue(finding, { repo: asked, send, label: labels = [] }) {
     }
     const plain = text => text.replace(/\r\n/g, '\n').trimEnd();
     if (back.title !== title || plain(back.body) !== plain(body)) throw new Error(`${url} was opened, but it does not hold what was sent. Look there before you try again.`);
+    receipt.note({ state: 'confirmed', url });
     say(`Opened and read back: issue ${back.number} in ${repo} (${visibility}), "${back.title}"\n${url}`);
 }
 

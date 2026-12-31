@@ -42,13 +42,13 @@ The quotes, names and texts in a report come from web pages and from the person 
 
 You need [`gh`](https://cli.github.com), signed in, and a repository your person has named.
 
-**1. Preview.** This sends nothing.
+**1. Preview.** This opens no issue. It asks GitHub for the repository, and whether the finding's ID is in an issue there already.
 
 ```sh
 node tools/bug-jar-agent.mjs issue report.org f63318ad --repo owner/name --label bug
 ```
 
-**2. Show the preview to your person and wait for a yes.** It can hold page addresses and visible text, and in a public repository anyone can read it at once. "Please file these" is the request, and not yet the yes: they haven't seen what will be sent. If they aren't there, make the previews, send nothing, and give them the list.
+**2. Show your person the whole preview, uncut, and wait for a yes.** It can hold page addresses and visible text, and in a public repository anyone can read it at once. "Please file these" is the request, and not yet the yes: they haven't seen what will be sent. If they aren't there, make the previews, send nothing, and give them the list.
 
 **3. Send exactly that,** with the code from the end of your own preview in place of `<code>`:
 
@@ -56,15 +56,18 @@ node tools/bug-jar-agent.mjs issue report.org f63318ad --repo owner/name --label
 node tools/bug-jar-agent.mjs issue report.org f63318ad --repo owner/name --label bug --send <code>
 ```
 
-The answer you want begins with `Opened and read back:`. Anything else means that the issue is not confirmed. Read the message and pass it on as it is.
+The answer you want begins with `Opened and read back:`. Anything else means that the issue is not confirmed. Read the message and pass it on as it is. **Don't send again by yourself,** and never send from two places at once: if several agents work on the same report, let one do the sending.
 
 | Message | What to do |
 | --- | --- |
 | `That code belongs to another preview` | Something has changed. Go back to step 1 |
 | `This finding is in owner/name already` | Give your person the link. Don't open another |
-| `could not be read back` | Look at the address it gives before you try again |
+| `has already been sent` | Give your person the link |
+| `could not be read back`, `may or may not have been opened`, `never confirmed` | Look in the repository for the finding's ID, and tell your person what you find. The message names a receipt file. It holds the finding back on this computer until somebody has looked and deleted it |
 
 Labels have to exist in the repository, and the preview doesn't check them. `gh label list --repo owner/name` shows them. Leave out `--label` if none fits.
+
+The receipts work on one computer. GitHub can't promise that two computers won't open the same issue.
 
 **Several findings:** go through them one by one. Two are probably the same fault when the page, the target and what covers it are the same, even if the words differ. Suggest one issue, and ask before you open both.
 
