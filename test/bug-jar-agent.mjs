@@ -22,10 +22,12 @@ const ok = (name, cond, detail = '') => { results.push(!!cond); console.log(`${c
 // The stand-in keeps the issue it was given, and answers with it. FAKE_* bends it.
 writeFileSync(join(dir, 'gh'), `#!/usr/bin/env node
 const fs = require('fs'), at = process.env.FAKE_LOG, [a, b] = process.argv.slice(2);
-if (a === 'repo') console.log(process.env.FAKE_VISIBILITY || 'PRIVATE');
+const seen = process.env.FAKE_VISIBILITY || 'PRIVATE';
+if (a === 'repo') console.log(process.argv.includes('visibility') ? seen : JSON.stringify({ visibility: seen, url: 'https://' + (process.env.GH_HOST || 'github.example') + '/' + process.argv[4] }));
+else if (b === 'list' && process.env.FAKE_BUSY && !process.argv.includes('--jq')) console.log(JSON.stringify([{ url: '', state: 'OPEN', body: 'x'.repeat(3e6) }]));
 else if (b === 'list') console.log((process.argv.includes('--search') ? process.env.FAKE_FOUND : process.env.FAKE_NEWEST) || '[]');
 else if (b === 'create') { fs.appendFileSync(at, JSON.stringify({ args: process.argv.slice(2), body: fs.readFileSync(0, 'utf8') }) + '\\n'); console.log('https://github.example/a/b/issues/7'); }
-else if (b === 'view') { if (process.env.FAKE_LOST) process.exit(1); const s = JSON.parse(fs.readFileSync(at, 'utf8').trim().split('\\n').at(-1)); console.log(JSON.stringify({ number: 7, title: process.env.FAKE_TITLE || s.args[s.args.indexOf('--title') + 1], body: s.body })); }
+else if (b === 'view') { if (process.env.FAKE_LOST) process.exit(1); const s = JSON.parse(fs.readFileSync(at, 'utf8').trim().split('\\n').at(-1)); console.log(JSON.stringify({ number: 7, title: process.env.FAKE_TITLE || s.args[s.args.indexOf('--title') + 1], body: process.env.FAKE_BODY ? s.body + process.env.FAKE_BODY : s.body.replaceAll('\\n', '\\r\\n') })); }
 `);
 chmodSync(join(dir, 'gh'), 0o755);
 
@@ -34,7 +36,7 @@ function run(text, args, env = {}) {
     const file = join(dir, `${++n}.org`), log = join(dir, `${n}.log`);
     writeFileSync(file, text);
     const [command, ...rest] = args;
-    const r = spawnSync(process.execPath, [TOOL, command, file, ...rest], { encoding: 'utf8', input: '', env: { ...process.env, PATH: dir + delimiter + process.env.PATH, FAKE_LOG: log, ...env } });
+    const r = spawnSync(process.execPath, [TOOL, command, file, ...rest], { encoding: 'utf8', input: '', env: { ...process.env, GH_HOST: '', PATH: dir + delimiter + process.env.PATH, FAKE_LOG: log, ...env } });
     const sent = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
     return { ...r, sent };
 }
@@ -57,7 +59,7 @@ try {
     const preview = run(EXAMPLE, ['issue', 'f63318ad', ...REPO]), code = codeIn(preview);
     ok('issue without a code sends nothing and says so', preview.status === 0 && !preview.sent.length && /PREVIEW\. Nothing has been sent/.test(preview.stdout) && code, preview.stdout + preview.stderr);
     r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code]);
-    ok('the code sends it once, and it is read back', r.status === 0 && r.sent.length === 1 && /Opened and read back: issue 7 in a\/b \(private\)/.test(r.stdout), r.stdout + r.stderr);
+    ok('the code sends it once, and it is read back', r.status === 0 && r.sent.length === 1 && /Opened and read back: issue 7 in https:\/\/github\.example\/a\/b \(private\)/.test(r.stdout), r.stdout + r.stderr);
     ok('what is sent is what the preview showed', r.sent.length === 1 && preview.stdout.includes(r.sent[0].body) && preview.stdout.includes(r.sent[0].args[r.sent[0].args.indexOf('--title') + 1]));
 
     const refused = (name, x, words) => ok(name, x.status === 1 && !x.sent.length && words.test(x.stderr), x.stdout + x.stderr);
@@ -81,6 +83,13 @@ try {
     ok('an issue that cannot be read back is not called opened', r.status === 1 && !/Opened and read back/.test(r.stdout) && /could not be read back/.test(r.stderr), r.stdout + r.stderr);
     r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { FAKE_TITLE: 'something else' });
     ok('nor one that holds something else', r.status === 1 && /does not hold what was sent/.test(r.stderr), r.stdout + r.stderr);
+    r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { FAKE_BODY: '\nAdded by a robot' });
+    ok('nor one whose text was changed on the way', r.status === 1 && /does not hold what was sent/.test(r.stderr), r.stdout + r.stderr);
+    ok('the preview names the full address', /^Repository: https:\/\/github\.example\/a\/b \(private\)$/m.test(preview.stdout), preview.stdout);
+    refused('the code is no good when the same name leads to another host', run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { GH_HOST: 'github.other' }), /Nothing was sent/);
+    r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code]);
+    ok('it is sent to the address the preview named', r.sent[0]?.args[r.sent[0].args.indexOf('--repo') + 1] === 'https://github.example/a/b', JSON.stringify(r.sent));
+    ok('a repository with megabytes of issues can be used', run(EXAMPLE, ['issue', 'f63318ad', ...REPO], { FAKE_BUSY: '1' }).status === 0);
     ok('no repository, no issue', run(EXAMPLE, ['issue', 'f63318ad']).status === 1);
     ok('a command that does not exist is an error', run(EXAMPLE, ['send', 'f63318ad']).status === 1);
 } finally {

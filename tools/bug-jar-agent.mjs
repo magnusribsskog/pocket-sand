@@ -58,9 +58,12 @@ function list(all, opts) {
     for (const f of findings) say(`${(f.id ?? '(no ID)').slice(0, few)}  ${f.state ?? '-'}  ${f.host ?? ''}${f.route ?? ''}  ${f.summary}`);
 }
 
-function issue(finding, { repo, send, label: labels = [] }) {
-    if (!repo) throw new Error(`--repo is missing.\n\n${USAGE}`);
-    const visibility = gh(['repo', 'view', repo, '--json', 'visibility', '--jq', '.visibility']).toLowerCase();
+function issue(finding, { repo: asked, send, label: labels = [] }) {
+    if (!asked) throw new Error(`--repo is missing.\n\n${USAGE}`);
+    // A name can lead to another host when gh's settings change. The address it leads to now can't.
+    const found = JSON.parse(gh(['repo', 'view', asked, '--json', 'url,visibility']));
+    const repo = found.url, visibility = String(found.visibility).toLowerCase();
+    if (!/^https:\/\/[^/]+\/[^/]+\/[^/]+$/.test(repo)) throw new Error(`Can't tell where ${asked} is. Nothing was sent.`);
     if (!['public', 'private', 'internal'].includes(visibility)) throw new Error(`Can't tell whether ${repo} is public. Nothing was sent.`);
     const [{ title, body }] = toGitHubIssues({ findings: [finding] });
     const code = createHash('sha256').update(JSON.stringify([repo.toLowerCase(), visibility, title, body, labels])).digest('hex').slice(0, 10);
@@ -69,9 +72,10 @@ function issue(finding, { repo, send, label: labels = [] }) {
         throw new Error('That code belongs to another preview: the finding, the labels, the repository or who can see it is not the same. Nothing was sent. Preview it again.');
     }
     // The search knows every issue but learns of a new one late; the plain list has the newest at once.
-    const issues = args => JSON.parse(gh(['issue', 'list', '--repo', repo, '--state', 'all', '--json', 'url,state,body', ...args]) || '[]');
+    const issues = args => JSON.parse(gh(['issue', 'list', '--repo', repo, '--state', 'all', '--json', 'url,state,body',
+        '--jq', `[.[] | select(.body | contains(${JSON.stringify(finding.id)})) | {url, state}]`, ...args]) || '[]');
     const there = [...new Map([...issues(['--search', `"${finding.id}" in:body`]), ...issues(['--limit', '100'])]
-        .filter(i => i.body.includes(finding.id)).map(i => [i.url, i])).values()];
+        .map(i => [i.url, i])).values()];
     if (there.length) throw new Error(`This finding is in ${repo} already: ${there.map(i => `${i.url} (${i.state.toLowerCase()})`).join(', ')}. Nothing was sent.`);
 
     if (send === undefined) {
@@ -86,7 +90,8 @@ function issue(finding, { repo, send, label: labels = [] }) {
     } catch {
         throw new Error(`GitHub answered ${url}, but the issue could not be read back. Look there before you try again.`);
     }
-    if (back.title !== title || !back.body.includes(finding.id)) throw new Error(`${url} was opened, but it does not hold what was sent. Look there before you try again.`);
+    const plain = text => text.replace(/\r\n/g, '\n').trimEnd();
+    if (back.title !== title || plain(back.body) !== plain(body)) throw new Error(`${url} was opened, but it does not hold what was sent. Look there before you try again.`);
     say(`Opened and read back: issue ${back.number} in ${repo} (${visibility}), "${back.title}"\n${url}`);
 }
 
