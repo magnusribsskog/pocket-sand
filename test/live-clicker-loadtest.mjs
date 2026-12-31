@@ -364,13 +364,15 @@ try {
   await clear();
 
   // The other ways Bug Jar ends.
+  // Without a card there is nothing to close, and the clickers would be paused all the same.
+  const cardOpen = async () => { if (!await cardTarget() || !await waitFor(cardShown)) throw new Error("the card never came"); };
   const ends = {
     "the whole page, from the popup": async () => { await key("Escape", "Escape", 27); await clear(); await iso(`window.a = make("alpha", { intervalMs: 300 }); 1`); await sleep(400);
-        await inPop(`chrome.tabs.sendMessage(${tab}, { type: "report-page" }, { frameId: 0 })`); await cardTarget(); await waitFor(cardShown); await iso("ReportKit.close(); 1"); },
+        await inPop(`chrome.tabs.sendMessage(${tab}, { type: "report-page" }, { frameId: 0 })`); await cardOpen(); await iso("ReportKit.close(); 1"); },
     "the time-out": async () => { await iso("ReportKit.arm({ timeout: 200 }); 1"); await sleep(500); },
     "leaving the tab": async () => { await Q.send("Page.bringToFront"); await sleep(500); await P.send("Page.bringToFront"); await sleep(200); },
-    "closing the card": async () => { await clickAt(await on("t")); await cardTarget(); await waitFor(cardShown); await iso("ReportKit.close(); 1"); },
-    "the page removing the card": async () => { await clickAt(await on("t")); await cardTarget(); await waitFor(cardShown); await inPage(`document.querySelector("[data-bug-jar-ui]").remove(); 1`); },
+    "closing the card": async () => { await clickAt(await on("t")); await cardOpen(); await iso("ReportKit.close(); 1"); },
+    "the page removing the card": async () => { await clickAt(await on("t")); await cardOpen(); await inPage(`document.querySelector("[data-bug-jar-ui]").remove(); 1`); },
   };
   for (const [name, end] of Object.entries(ends)) {
     await iso(`window.a = make("alpha", { intervalMs: 300 }); 1`); await sleep(400); await arm(); await end(); await sleep(200);
