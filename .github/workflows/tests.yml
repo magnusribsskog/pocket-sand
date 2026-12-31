@@ -36,6 +36,7 @@ jobs:
               node test/bug-jar-org.mjs
               node test/bug-jar-convert.mjs
               python3 test/bug-jar-to-github.py
+              node test/bug-jar-agent.mjs
               node test/cleanlink.mjs
               python3 -m venv /tmp/qr && /tmp/qr/bin/pip install -q --require-hashes -r test/requirements-qr.txt
               node test/qr-matrices.mjs | /tmp/qr/bin/python test/qr-check.py

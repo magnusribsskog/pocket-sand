@@ -1,0 +1,90 @@
+/*
+ * Bug Jar for agents, with a stand-in for gh. No issue is ever opened.
+ *
+ *   node test/bug-jar-agent.mjs        (Linux or macOS)
+ *
+ * The tool publishes for somebody who isn't at a terminal, so what matters is
+ * that nothing goes out but what the preview showed, once, to the same place.
+ */
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const TOOL = fileURLToPath(new URL('../tools/bug-jar-agent.mjs', import.meta.url));
+const EXAMPLE = readFileSync(new URL('../docs/bug-jar-example.org', import.meta.url), 'utf8');
+const ID = 'f63318ad-59df-4387-915f-fbb5dfaa9874';
+const dir = mkdtempSync(join(tmpdir(), 'bug-jar-agent-'));
+const results = [];
+const ok = (name, cond, detail = '') => { results.push(!!cond); console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : `  -- ${detail}`}`); };
+
+// The stand-in keeps the issue it was given, and answers with it. FAKE_* bends it.
+writeFileSync(join(dir, 'gh'), `#!/usr/bin/env node
+const fs = require('fs'), at = process.env.FAKE_LOG, [a, b] = process.argv.slice(2);
+if (a === 'repo') console.log(process.env.FAKE_VISIBILITY || 'PRIVATE');
+else if (b === 'list') console.log((process.argv.includes('--search') ? process.env.FAKE_FOUND : process.env.FAKE_NEWEST) || '[]');
+else if (b === 'create') { fs.appendFileSync(at, JSON.stringify({ args: process.argv.slice(2), body: fs.readFileSync(0, 'utf8') }) + '\\n'); console.log('https://github.example/a/b/issues/7'); }
+else if (b === 'view') { if (process.env.FAKE_LOST) process.exit(1); const s = JSON.parse(fs.readFileSync(at, 'utf8').trim().split('\\n').at(-1)); console.log(JSON.stringify({ number: 7, title: process.env.FAKE_TITLE || s.args[s.args.indexOf('--title') + 1], body: s.body })); }
+`);
+chmodSync(join(dir, 'gh'), 0o755);
+
+let n = 0;
+function run(text, args, env = {}) {
+    const file = join(dir, `${++n}.org`), log = join(dir, `${n}.log`);
+    writeFileSync(file, text);
+    const [command, ...rest] = args;
+    const r = spawnSync(process.execPath, [TOOL, command, file, ...rest], { encoding: 'utf8', input: '', env: { ...process.env, PATH: dir + delimiter + process.env.PATH, FAKE_LOG: log, ...env } });
+    const sent = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
+    return { ...r, sent };
+}
+const codeIn = r => r.stdout.match(/--send (\w+)/)?.[1];
+const REPO = ['--repo', 'a/b'];
+
+try {
+    let r = run(EXAMPLE, ['list']);
+    ok('list gives one line for the finding, with a short ID', r.status === 0 && /^f63318ad {2}TODO {2}chat\.example\.org\/new {2}After I close Help/m.test(r.stdout), r.stdout + r.stderr);
+    const twin = EXAMPLE + '\n' + EXAMPLE.slice(EXAMPLE.indexOf('*** TODO')).replaceAll(ID, ID.slice(0, -1) + '5');
+    r = run(twin, ['list']);
+    ok('IDs that begin alike are shown long enough to tell apart', r.stdout.includes(ID) && r.stdout.includes(ID.slice(0, -1) + '5'), r.stdout + r.stderr);
+    ok('an ID that fits two is refused', run(twin, ['show', 'f633']).status === 1);
+    r = run(EXAMPLE, ['list', '--state', 'DONE']);
+    ok('a filter that leaves nothing is an error, not an empty answer', r.status === 1 && /None of the 1/.test(r.stderr), r.stderr);
+    r = run(EXAMPLE, ['show', 'F63318AD']);
+    ok('show gives the finding as Markdown', r.status === 0 && /Covered by \| `dialog "Help"`/.test(r.stdout), r.stdout + r.stderr);
+    ok('an unknown ID is an error', run(EXAMPLE, ['show', 'deadbeef']).status === 1);
+
+    const preview = run(EXAMPLE, ['issue', 'f63318ad', ...REPO]), code = codeIn(preview);
+    ok('issue without a code sends nothing and says so', preview.status === 0 && !preview.sent.length && /PREVIEW\. Nothing has been sent/.test(preview.stdout) && code, preview.stdout + preview.stderr);
+    r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code]);
+    ok('the code sends it once, and it is read back', r.status === 0 && r.sent.length === 1 && /Opened and read back: issue 7 in a\/b \(private\)/.test(r.stdout), r.stdout + r.stderr);
+    ok('what is sent is what the preview showed', r.sent.length === 1 && preview.stdout.includes(r.sent[0].body) && preview.stdout.includes(r.sent[0].args[r.sent[0].args.indexOf('--title') + 1]));
+
+    const refused = (name, x, words) => ok(name, x.status === 1 && !x.sent.length && words.test(x.stderr), x.stdout + x.stderr);
+    refused('a made-up code sends nothing', run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', 'yes']), /Nothing was sent/);
+    refused('an empty code sends nothing', run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', '']), /Nothing was sent/);
+    refused('the code is no good when the note has changed', run(EXAMPLE.replaceAll('no longer starts', 'never starts'), ['issue', 'f63318ad', ...REPO, '--send', code]), /Nothing was sent/);
+    refused('nor for another repository', run(EXAMPLE, ['issue', 'f63318ad', '--repo', 'a/c', '--send', code]), /Nothing was sent/);
+    refused('nor when the repository has become public', run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { FAKE_VISIBILITY: 'PUBLIC' }), /Nothing was sent/);
+    refused('nor when nobody can tell who sees it', run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { FAKE_VISIBILITY: 'SECRET' }), /Nothing was sent/);
+    const there = JSON.stringify([{ url: 'https://github.example/a/b/issues/3', state: 'CLOSED', body: `x ${ID} y` }]);
+    refused('a finding that is there already is not opened again', run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { FAKE_FOUND: there }), /already: https:\/\/github\.example\/a\/b\/issues\/3 \(closed\)/);
+    refused('nor when only the list of the newest has it', run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { FAKE_NEWEST: there }), /already/);
+    const labelled = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--label', 'bug', '--label', 'chat']);
+    ok('labels stand in the preview', /^Labels: bug, chat$/m.test(labelled.stdout), labelled.stdout + labelled.stderr);
+    r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--label', 'bug', '--label', 'chat', '--send', codeIn(labelled)]);
+    ok('and are sent', r.status === 0 && r.sent[0]?.args.join(' ').includes('--label bug --label chat'), r.stdout + r.stderr);
+    refused('the code is no good for other labels', run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--label', 'bug', '--send', codeIn(labelled)]), /Nothing was sent/);
+    r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO], { FAKE_VISIBILITY: 'PUBLIC' });
+    ok('a public repository is said to be public in the preview', /public: anyone can read it at once/.test(r.stdout), r.stdout);
+    r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { FAKE_LOST: '1' });
+    ok('an issue that cannot be read back is not called opened', r.status === 1 && !/Opened and read back/.test(r.stdout) && /could not be read back/.test(r.stderr), r.stdout + r.stderr);
+    r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { FAKE_TITLE: 'something else' });
+    ok('nor one that holds something else', r.status === 1 && /does not hold what was sent/.test(r.stderr), r.stdout + r.stderr);
+    ok('no repository, no issue', run(EXAMPLE, ['issue', 'f63318ad']).status === 1);
+    ok('a command that does not exist is an error', run(EXAMPLE, ['send', 'f63318ad']).status === 1);
+} finally {
+    rmSync(dir, { recursive: true, force: true });
+}
+console.log(`\n${results.filter(Boolean).length} of ${results.length} passed`);
+process.exitCode = results.every(Boolean) ? 0 : 1;
