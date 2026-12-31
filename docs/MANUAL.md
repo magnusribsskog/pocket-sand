@@ -124,7 +124,7 @@ With **Pick element to auto-click** you choose the target from an outline instea
 
 **On a canvas or a video,** the clicker clicks a spot, since there is no button to follow. For a placed clicker, the button at the top of the panel switches between the spot and the element under it.
 
-**When a click would take you to another page,** the panel says so and ticks **click once, after the page settles**. That goes for most links, and for buttons that send a form. Untick it to click again and again. If the box isn't there, the clicker repeats: watch out with links that download a file. A click-once clicker doesn't wait for something to get out of the way. If its target is covered, it stops. Clear the way and press **START** again.
+**Links, and buttons that send a form,** are normally clicked only once, so that the clicker doesn't run off with the page. The panel says when, and lets you change it.
 
 ### Waiting or stopped?
 
@@ -133,7 +133,6 @@ Hover over the icon, or open the panel, to read the status.
 | Status | What to do |
 | --- | --- |
 | Target covered, waiting | Nothing. It continues when the way is clear |
-| Target covered, not clicked | It was to click only once. Clear the way and press **START** |
 | Waiting for the sensor | Nothing. It clicks when the condition is met |
 | Limit reached | Press **START**. The count and the time begin again |
 | Target element lost | The button has been gone for several seconds. Bring it back and press **START**, or place a new clicker |

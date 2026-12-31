@@ -81,9 +81,9 @@ try {
     r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO], { FAKE_VISIBILITY: 'PUBLIC' });
     ok('a public repository is said to be public in the preview', /public: anyone can read it at once/.test(r.stdout), r.stdout);
     r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { FAKE_LOST: '1' });
-    ok('an issue that cannot be read back is not called opened', r.status === 1 && !/Opened and read back/.test(r.stdout) && /could not be read back/.test(r.stderr), r.stdout + r.stderr);
+    ok('an issue that cannot be read back is not called opened', r.status === 1 && !/Opened and read back/.test(r.stdout) && /could not be read back[\s\S]*\.json/.test(r.stderr), r.stdout + r.stderr);
     r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { FAKE_TITLE: 'something else' });
-    ok('nor one that holds something else', r.status === 1 && /does not hold what was sent/.test(r.stderr), r.stdout + r.stderr);
+    ok('nor one that holds something else', r.status === 1 && /does not hold what was sent[\s\S]*\.json/.test(r.stderr), r.stdout + r.stderr);
     r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { FAKE_BODY: '\nAdded by a robot' });
     ok('nor one whose text was changed on the way', r.status === 1 && /does not hold what was sent/.test(r.stderr), r.stdout + r.stderr);
     ok('the preview names the full address', /^Repository: https:\/\/github\.example\/a\/b \(private\)$/m.test(preview.stdout), preview.stdout);
@@ -107,7 +107,7 @@ try {
     ok('but a preview can still be made', run(EXAMPLE, ['issue', 'f63318ad', ...REPO], state).status === 0);
     state.BUG_JAR_STATE = join(dir, 'failed');
     r = run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { ...state, FAKE_REFUSES: '1' });
-    ok('a create that fails is not called certain either way', r.status === 1 && /may or may not have been opened/.test(r.stderr), r.stderr);
+    ok('a create that fails is not called certain either way', r.status === 1 && /may or may not have been opened[\s\S]*\.json/.test(r.stderr), r.stderr);
     refused('and holds the next one back too', run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], state), /never confirmed/);
     state.BUG_JAR_STATE = join(dir, 'found');
     run(EXAMPLE, ['issue', 'f63318ad', ...REPO, '--send', code], { ...state, FAKE_FOUND: there });
