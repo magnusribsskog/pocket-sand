@@ -678,6 +678,24 @@ try {
   onTop.closeCard();
   ok("closing the card gives the page back", !!(await waitFor(async () => !(await cardShown()), 4000)) && await inPage(`document.elementFromPoint(20, 20)?.closest("#under-it") !== null`) === true);
 
+  // Closed with Esc over a dialog, the keyboard is back where it was (Sophie's review).
+  for (const round of [1, 2]) {
+    await goTo("/dialog");
+    await inPage(`document.getElementById("inside").focus(), true`);
+    await pick("#inside");
+    const c = await card();
+    await clickNote(c);
+    await key("Escape", "Escape", 27);
+    const gone = !!(await waitFor(async () => !(await cardShown()), 4000));
+    const now = await inPage(`JSON.stringify([document.activeElement?.id, document.hasFocus(), document.getElementById("d").open])`);
+    ok(`Esc in the card gives the dialog its focus back (${round})`, gone && now === '["inside",true,true]', `gone=${gone} ${now}`);
+  }
+  // One card after another over the same dialog: the first one's end is not the second one's.
+  await pick("#inside"); const first = await card(); first.closeCard(); await waitFor(async () => !(await cardShown()), 4000);
+  await pick("#inside"); const second = await card(first.target.id); await sleep(400);
+  ok("a card opened right after another stays", !!second && await cardShown());
+  if (second) second.closeCard(); await waitFor(async () => !(await cardShown()), 4000);
+
   // ---- A page that lets in only frames that say they may be there.
   for (const path of ["/coep-require-corp", "/coep-credentialless"]) {
     await goTo(path);

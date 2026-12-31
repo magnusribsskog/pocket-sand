@@ -293,10 +293,11 @@ try {
     let bf = false, activeOnBack = true, tries = 0;
     while (!bf && activeOnBack && tries++ < 3) {
       await PA.ev(`document.getElementById("go-b").click()`);
-      await until(() => PA.ev(`location.pathname === "/piercer-b" && document.readyState === "complete"`));
+      const there = await until(() => PA.ev(`location.pathname === "/piercer-b" && document.readyState === "complete"`));
       await sleep(300);
       await PA.ev(`history.back()`);
-      await until(() => PA.ev(`location.pathname === "/piercer-a" && document.readyState === "complete"`));
+      const back = await until(() => PA.ev(`location.pathname === "/piercer-a" && document.readyState === "complete"`));
+      if (!there || !back) { ok("the test page goes to B and back", false, `there=${there}, back=${back}`); break; }
       activeOnBack = await until(() => inTabIso(paTid, "() => !!window.__MTP && window.__MTP.active")) === true;
       bf = await PA.ev("window.bf") === true;
     }

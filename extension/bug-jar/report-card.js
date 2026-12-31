@@ -384,8 +384,14 @@ const ReportKit = (() => {
 
     function close() {
         if (!card) return;
-        const { host, token } = card;
+        const { host, token, dialog } = card;
         card = null;
+        // Closed before it is removed, a dialog hands the focus back to where it was. It must not
+        // call close() once more when its event comes: a newer card may be up by then.
+        if (dialog) {
+            dialog.removeEventListener('close', close);
+            if (dialog.open) dialog.close();
+        }
         window.removeEventListener("resize", cardResize);
         host.remove();
         chrome.runtime.sendMessage({ type: 'report-drop', token }).catch(() => {});
@@ -563,7 +569,7 @@ const ReportKit = (() => {
         size(scale, false);
         const w = box.offsetWidth, h = box.offsetHeight;
         place(Math.min(x + 12, innerWidth - w - 16), Math.min(y + 12, innerHeight - h - 8));
-        card = { host, token, size, refit: () => size(currentScale, true) };
+        card = { host, token, dialog: modal ? box : null, size, refit: () => size(currentScale, true) };
         window.addEventListener("resize", cardResize);
         document.addEventListener('keydown', onKey, true);
         return token;
