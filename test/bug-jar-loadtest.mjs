@@ -441,6 +441,37 @@ try {
   await inPop(`document.getElementById("report-forget").click(), true`);
   ok("and cleared", !!(await waitFor(async () => (await inPop(`document.getElementById("report-last").hidden && Basket.last().then(l => l.length === 0)`)), 3000)));
 
+  // ---- Words that were refused are on the screen and not in the jar. No button may send the old
+  //      ones, which the person has just taken out (Sophie, on 485d42d), and there is a way on.
+  await inPop(`chrome.storage.local.set({ reportRepos: { "https://one.example": "a/b" }, reportBasket: ["one", "two"].map(n =>
+      ({ id: n, url: "https://" + n + ".example/", host: n + ".example", note: n + " PRIVATE", target: null, found: new Date().toISOString() })) })`);
+  const openJar = async () => { await inPop('document.querySelector("#report-back").click(), document.querySelector("#report-open").click(), true'); await sleep(400);
+    await inPop('(() => { const s = document.querySelector("#report-site"); s.value = "https://one.example"; s.dispatchEvent(new Event("change")); return true; })()'); await sleep(200); };
+  const typeIn = v => inPop(`(() => { const t = document.querySelector("#report-list textarea"); t.value = ${JSON.stringify(v)}; t.dispatchEvent(new Event("input")); return true; })()`);
+  const says = () => inPop('document.querySelector("#report-status").textContent');
+  await openJar();
+  await press("one PRIVATE", "Edit");
+  await waitFor(() => inPop('!!document.querySelector("#report-list textarea")'));
+  await inPop(`window.copied = [], navigator.clipboard.writeText = async t => { copied.push(t); }, opened.length = 0, true`);
+  await inPop(`Basket.all().then(b => (b[0].note = "one PRIVATE, changed elsewhere", chrome.storage.local.set({ reportBasket: b })))`);
+  await typeIn("one");
+  ok("words over a change nobody has seen are refused, and it says so", !!await waitFor(async () => /^Not saved/.test(await says())));
+  const files = orgs().length;
+  for (const b of ["GitHub", "Copy", "Done"]) { await inPop(`[...document.querySelectorAll("#report-list button")].find(x => x.textContent.startsWith("${b}")).click(), true`); await sleep(200); }
+  for (const b of ["report-copy", "report-export"]) { await inPop(`document.getElementById("${b}").click(), true`); await sleep(200); }
+  await inPop('(() => { const s = document.querySelector("#report-site"); s.value = "https://two.example"; s.dispatchEvent(new Event("change")); return true; })()'); await sleep(200);
+  ok("after that nothing is sent, copied or downloaded", await inPop("!opened.length && !copied.length") && orgs().length === files && (await basket()).length === 2);
+  ok("the words stay in view, and so does the warning", await inPop('document.querySelector("#report-list textarea")?.value === "one" && document.querySelector("#report-site").value === "https://one.example"') && /^Not saved/.test(await says()), await says());
+  await openJar();
+  if (!await inPop('!!document.querySelector("#report-list textarea")')) await press("one PRIVATE, changed elsewhere", "Edit");
+  await waitFor(() => inPop('!!document.querySelector("#report-list textarea")'));
+  await typeIn("one");
+  ok("opened again, the jar takes the words", !!await waitFor(async () => await says() === "Saved.") && (await basket())[0].note === "one", await says());
+  await inPop(`[...document.querySelectorAll("#report-list button")].find(x => x.textContent.startsWith("GitHub")).click(), true`);
+  const after = await waitFor(() => inPop("opened[0]"));
+  ok("and only those go to GitHub", after && !/PRIVATE/.test(after) && new URL(after).searchParams.get("body").startsWith("> one"), after);
+  await inPop(`chrome.storage.local.remove(["reportBasket", "reportRepos"])`);
+
   // ---- The basket takes one page's changes one at a time.
   const f1 = `{ id: "c1", tool: "t" }`, f2 = `{ id: "c2", tool: "t" }`, f3 = `{ id: "c3", tool: "t" }`;
   const both = await inPop(`Promise.all([Basket.add(${f1}), Basket.add(${f2})]).then(r => r.map(x => x.count).sort().join())`);

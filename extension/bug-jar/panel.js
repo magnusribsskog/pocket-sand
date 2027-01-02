@@ -17,9 +17,12 @@
     let snapshot = [], last = [], revision = 0;
     let editing = '';                       // the ID of the finding whose words are open
     let asking = '';                        // and of the one that asks where its issue goes
-    const view = crypto.randomUUID();       // this opening of the popup, to the worker
-    let saving = Promise.resolve();         // settles when the newest words are kept, or refused
+    let view = '';                          // this review of the jar, to the worker
+    // Settles when the newest words are kept. Refused, it stays refused until the jar
+    // is read again: the words on the screen are then not the ones a button would send.
+    let saving = Promise.resolve();
     let keys = 0;
+    let shown = '';                         // the site whose findings are on the screen
     const MAX_NOTE = 4000;                  // as on the card
     const REPOS = 'reportRepos';            // { site: 'owner/name' }
     const repos = async () => (await chrome.storage.local.get(REPOS))[REPOS] || {};
@@ -59,17 +62,19 @@
         status.textContent = 'Download requested. Check Downloads.';
     }
 
-    function action(button, run) {
+    // fresh: it reads the jar again, so it may go on after a refusal.
+    function action(button, run, fresh = false) {
         button.onclick = async () => {
             button.disabled = true;
             status.textContent = '';
-            try { await saving; await run(); }
+            try { await (fresh ? saving.catch(() => {}) : saving); await run(); }
             catch (e) { status.textContent = e.message; }
             finally { button.disabled = false; }
         };
     }
 
     function draw(suggest = '') {
+        shown = site.value;
         const list = snapshot.filter(f => group(f) === site.value);
         const rows = byId('report-list');
         rows.replaceChildren();
@@ -131,11 +136,13 @@
         box.addEventListener('input', () => {
             const key = ++keys;
             status.textContent = '';
-            saving = chrome.runtime.sendMessage({ type: 'report-type', view, finding: f, note: box.value.trim() }).then(r => {
+            const kept = chrome.runtime.sendMessage({ type: 'report-type', view, finding: f, note: box.value.trim() }).then(r => {
                 if (!r?.kept) throw new Error(r?.error || 'Open the jar again.');
                 Object.assign(f, r.kept);
                 if (key === keys) status.textContent = 'Saved.';
-            }).catch(e => { if (key === keys) status.textContent = 'Not saved. ' + e.message; });
+            }).catch(e => { throw new Error('Not saved. ' + e.message); });
+            kept.catch(e => { if (key === keys) status.textContent = e.message; });
+            saving = kept;
         });
         return box;
     }
@@ -214,6 +221,9 @@
         byId('report-update').hidden = true;
         snapshot = all;
         last = retained;
+        view = crypto.randomUUID();
+        saving = Promise.resolve();
+        keys++;
         render(preferred);
     }
 
@@ -260,14 +270,22 @@
         byId('toolbox').hidden = true;
         reports.hidden = false;
         byId('report-back').focus();
-    });
+    }, true);
     byId('report-back').onclick = () => {
         reports.hidden = true;
         byId('toolbox').hidden = false;
         byId('report-open').focus();
     };
-    action(byId('report-update'), () => refresh());
-    site.onchange = () => { status.textContent = ''; editing = asking = ''; draw(); };
+    action(byId('report-update'), () => refresh(), true);
+    site.onchange = async () => {
+        const to = site.value;
+        site.value = shown;
+        try { await saving; } catch (e) { status.textContent = e.message; return; }   // the draft stays in view
+        site.value = to;
+        status.textContent = '';
+        editing = asking = '';
+        draw();
+    };
     action(byId('report-again'), () => download(last));
     action(byId('report-forget'), async () => {
         await Basket.clearLast(last);
