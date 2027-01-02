@@ -21,6 +21,7 @@ node test/bug-jar-basket.mjs
 node test/bug-jar-org.mjs
 node test/bug-jar-convert.mjs
 python3 test/bug-jar-to-github.py   # uses a stand-in for gh; opens no issues
+node test/bug-jar-agent.mjs         # the same, for the agents' tool
 node test/cleanlink.mjs
 node test/qr-matrices.mjs | python3 test/qr-check.py   # pip install segno zxing-cpp pillow
 ```
@@ -50,7 +51,7 @@ Set `--window-size`: the headless default is too small for some fixtures. Run th
 | `grammar-loadtest.mjs` | GrammarFixer: off until switched on, one site at a time, what it may change, and the page's own words coming back |
 | `cleanlink.mjs` | which links are cleaned, unwrapped or left alone |
 | `bug-jar-loadtest.mjs` | Bug Jar in headless Chromium: pointing, the card (also over a dialog and on strict pages), the jar and the file that is downloaded |
-| `bug-jar-basket.mjs`, `bug-jar-org.mjs`, `bug-jar-convert.mjs`, `bug-jar-to-github.py` | the jar, the file format, and turning it into Markdown, CSV, JSON or GitHub issues (no browser) |
+| `bug-jar-basket.mjs`, `bug-jar-org.mjs`, `bug-jar-convert.mjs`, `bug-jar-to-github.py`, `bug-jar-agent.mjs` | the jar, the file format, and turning it into Markdown, CSV, JSON or GitHub issues (no browser) |
 | `subframe-mute-loadtest.mjs` | a tab muted by a clicker in a frame is let go when that frame is gone |
 | `unlock-file-frame.mjs` | Unlock in a local file inside a frame. Needs `npm i --no-save playwright-core` |
 | `qr-check.py` | the QR encoder, compared with another encoder (segno) at every size and level, and decoded by another reader (zxing-cpp) |

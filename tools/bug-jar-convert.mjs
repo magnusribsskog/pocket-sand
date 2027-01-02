@@ -342,8 +342,9 @@ export function toMarkdown(doc) {
 export function toGitHubIssues(doc) {
     return doc.findings.map(f => ({
         id: f.id,
-        title: [...titleOf(f)].slice(0, 240).join(''),
-        body: formatFindingMarkdown(f),
+        // As the preview shows it, so that a hidden character can't come alive on GitHub.
+        title: visible([...titleOf(f)].slice(0, 240).join('')),
+        body: visible(formatFindingMarkdown(f).replace(/\t/g, '    ')),
         labels: ['bug', 'bug-jar'],
     }));
 }
