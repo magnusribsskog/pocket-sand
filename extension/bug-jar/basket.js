@@ -8,7 +8,8 @@
  * lost. Each change therefore runs under one lock (navigator.locks). It keeps
  * one page's own changes in order. The card has a lock of its own, since its
  * frame is credentialless, and that is enough: the popup closes when somebody
- * clicks on the page, so nobody uses both at once.
+ * clicks on the page, so nobody uses both at once. The popup's typing is written
+ * by the worker, under the same lock, because the worker outlives the popup.
  *
  * Content scripts never touch the basket; they run in the page's origin,
  * where this lock is not shared.
@@ -24,7 +25,9 @@ const Basket = (() => {
     const locked = fn => navigator.locks.request(LOCK, fn);
     const read = async key => (await chrome.storage.local.get(key))[key] || [];
 
-    return {
+    const typed = new Map();    // finding's ID -> { view, at, note, writing }
+
+    const api = {
         MAX,
         all: () => read(KEY),
         last: () => read(LAST),
@@ -61,10 +64,26 @@ const Basket = (() => {
             await chrome.storage.local.set({ [KEY]: list });
             return list[at];
         }),
+        // Words as they are typed, for the worker. Newer words take the place of any
+        // still waiting, so a full jar is not rewritten once for every key. Each
+        // write starts from what this view wrote last. Settles when the newest are kept.
+        type: (view, reviewed, note) => {
+            let t = typed.get(reviewed.id);
+            if (!t || t.view !== view) typed.set(reviewed.id, t = { view, at: reviewed, writing: null });
+            t.note = note;
+            return t.writing ??= (async () => {
+                try {
+                    let now;
+                    do { now = t.note; t.at = await api.edit(t.at, now); } while (t.note !== now);
+                    return t.at;
+                } finally { t.writing = null; }
+            })();
+        },
         clearLast: expected => locked(async () => {
             if (JSON.stringify(await read(LAST)) !== JSON.stringify(expected))
                 throw new Error('The last download changed. Review it again.');
             await chrome.storage.local.remove(LAST);
         }),
     };
+    return api;
 })();

@@ -17,7 +17,9 @@
     let snapshot = [], last = [], revision = 0;
     let editing = '';                       // the ID of the finding whose words are open
     let asking = '';                        // and of the one that asks where its issue goes
-    let saving = Promise.resolve();         // every keystroke is kept, one after the other
+    const view = crypto.randomUUID();       // this opening of the popup, to the worker
+    let saving = Promise.resolve();         // settles when the newest words are kept, or refused
+    let keys = 0;
     const MAX_NOTE = 4000;                  // as on the card
     const REPOS = 'reportRepos';            // { site: 'owner/name' }
     const repos = async () => (await chrome.storage.local.get(REPOS))[REPOS] || {};
@@ -120,17 +122,20 @@
     }
 
     // Kept as it is typed: the popup is gone the moment the person clicks beside it.
+    // So the worker does the writing, and only the newest words are called saved.
     function words(f) {
         const box = node('textarea', f.note || '');
         box.value = f.note || '';
         box.maxLength = MAX_NOTE;
         box.setAttribute('aria-label', 'What happened, and what did you expect?');
         box.addEventListener('input', () => {
-            const note = box.value.trim();
-            saving = saving.then(() => Basket.edit(f, note)).then(kept => {
-                Object.assign(f, kept);
-                status.textContent = 'Saved.';
-            }).catch(e => { status.textContent = 'Not saved. ' + e.message; });
+            const key = ++keys;
+            status.textContent = '';
+            saving = chrome.runtime.sendMessage({ type: 'report-type', view, finding: f, note: box.value.trim() }).then(r => {
+                if (!r?.kept) throw new Error(r?.error || 'Open the jar again.');
+                Object.assign(f, r.kept);
+                if (key === keys) status.textContent = 'Saved.';
+            }).catch(e => { if (key === keys) status.textContent = 'Not saved. ' + e.message; });
         });
         return box;
     }
