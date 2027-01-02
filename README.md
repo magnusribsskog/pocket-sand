@@ -2,7 +2,7 @@
 
 Ten browser tools in one Chrome extension. No accounts or ads. Pocket Sand will never contain telemetry.
 
-[Install](#install) · [Try Bug Jar](#catch-your-first-bug) · [See a report](docs/bug-jar-example.org) · [Export to issue trackers](#export-to-issue-trackers) · [Explore the toolbox](#toolbox) · [Privacy and permissions](#privacy-and-permissions)
+[Install](#install) · [Manual](docs/MANUAL.md) · [Try Bug Jar](#catch-your-first-bug) · [See a report](docs/bug-jar-example.org) · [Export to issue trackers](#export-to-issue-trackers) · [Explore the toolbox](#toolbox) · [Privacy and permissions](#privacy-and-permissions)
 
 ## Bug Jar
 
