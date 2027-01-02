@@ -1,6 +1,6 @@
 # Pocket Sand user manual
 
-Ten tools for working with web pages, in one Chrome extension. This manual covers version 0.9.2.
+Ten tools for working with web pages, in one Chrome extension. This manual covers version 0.9.3.
 
 **Find a fault and hand it over:** [Bug Jar](#bug-jar)
 **Click for you, or click through:** [AutoClicker](#autoclicker) · [Piercer](#piercer)
@@ -40,10 +40,12 @@ Say that a microphone button does nothing because an invisible dialog lies on to
 ### Catch a bug
 
 1. Choose **Catch a bug** in the popup.
-2. Click what is wrong. The page never receives this click, so you can point at a **Buy** button without buying. For a fault that isn't in one place, choose **The whole page**.
+2. Click what is wrong. The page never receives this click, so you can point at a **Buy** button without buying.
 3. The card shows what you hit. If something lay on top of what you meant, choose the right one from the list. That is also how the report learns what was in the way.
 4. Write what happened and what you expected. **Technical details** shows what else goes in.
 5. Choose **Add to jar**.
+
+For a fault that isn't in one place, choose **Report the whole page** in the popup instead.
 
 `Esc` or **Close** throws the card and its note away. Picking ends by itself after a minute.
 
@@ -51,9 +53,22 @@ The report holds what the card shows: visible text, labels, the page address and
 
 Clickers that are running pause while you point. Afterwards, click the notice on the page to restart them all, or a clicker's icon to restart that one.
 
-### Empty the jar
+### Look through the jar
 
 Open **Bug Jar** in the popup and choose a site from the list.
+
+| Button on a finding | What it does |
+| --- | --- |
+| **Edit** | Change what you wrote. It is saved as you type |
+| **GitHub** | Open GitHub's form for a new issue, filled in |
+| **Copy** | Copy this finding as plain text |
+| **Remove** | Delete it |
+
+The first time you choose **GitHub** for a site, it asks which repository the issue should go to. Write `owner/name` and choose **Open on GitHub**. The form opens in a new tab. After that, one press on **GitHub** is enough, and **Change** at the top of the jar picks another repository. Read it there, change what you like, and submit it. You need to be signed in to GitHub. The finding stays in the jar, so remove it when the issue is in place.
+
+GitHub receives the text when the form opens. If a report holds something private, edit it first or send it another way.
+
+### Empty the jar
 
 | Button | What you get |
 | --- | --- |
@@ -64,7 +79,7 @@ Open **Bug Jar** in the popup and choose a site from the list.
 
 Read the report through before you share it.
 
-The file is plain text and opens in any editor. Your words come first, and the exact data follows. Here is [an example](bug-jar-example.org). To turn it into Jira rows, GitHub issues or JSON, see [From Bug Jar to your tracker](TRACKERS.md).
+The file is plain text and opens in any editor. Your words come first, and the exact data follows. Here is [an example](bug-jar-example.org). To turn a whole file into Jira rows, GitHub issues or JSON, see [From Bug Jar to your tracker](TRACKERS.md).
 
 The jar holds 200 findings. When it is full, download it to make room.
 

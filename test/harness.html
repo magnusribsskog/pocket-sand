@@ -964,7 +964,9 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
             '<form action="/submitted?token=1#x" method="post"><button id="n-qsub">go</button></form>' +
             '<form id="n-form" action="/submitted"><button id="n-sub">go</button>' +
             '<button id="n-btn" type="button">no</button>' +
-            '<input id="n-isub" type="submit"></form>';
+            '<input id="n-isub" type="submit"></form>' +
+            '<button id="n-out" form="n-form">go</button><input id="n-oimg" type="image" form="n-form">' +
+            '<button id="n-obtn" type="button" form="n-form">no</button><button id="n-olost" form="n-nowhere">no</button>';
         document.body.appendChild(pen);
         const q = (id) => document.getElementById(id);
 
@@ -1006,6 +1008,9 @@ const send = (type) => new Promise(res => window.__MT.handleMessage({ type }, nu
         assert("nav: a typeless button in a form SUBMITS",
             nav(q("n-sub")) && nav(q("n-sub")).kind === "submit"
             && /\/submitted/.test(nav(q("n-sub")).to));
+        assert("nav: a button outside its form, tied to it by form=, submits it too",
+            ["n-out", "n-oimg"].every(id => { const n = nav(q(id)); return n && n.kind === "submit" && n.guard === true && /\/submitted$/.test(n.to); })
+            && nav(q("n-obtn")) === null && nav(q("n-olost")) === null);
         assert("nav: input[type=submit] too",
             nav(q("n-isub")) && nav(q("n-isub")).kind === "submit");
         assert("nav: type=button in a form does not submit", nav(q("n-btn")) === null);

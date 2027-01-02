@@ -25,5 +25,5 @@
 importScripts("autoclicker/plain-address.js", "autoclicker/background.js",
               "piercer/background.js", "awake/background.js",
               "grab/background.js", "cleanlink/background.js");
-importScripts("bug-jar/background.js");
+importScripts("bug-jar/basket.js", "bug-jar/background.js");
 importScripts("grammar/background.js");

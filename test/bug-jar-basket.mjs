@@ -29,3 +29,27 @@ await basket.clearLast([other]);
 await basket.remove([later]);
 assert.equal((await basket.last()).length + (await basket.all()).length, 0);
 console.log('Reports: reviewed-only export, remove and stale selections passed.');
+await basket.add({id:'d', host:'one.test', note:'old', target:null});
+const [seen] = await basket.all();
+assert.equal((await basket.edit(seen, 'new')).note, 'new');
+await assert.rejects(basket.edit(seen, 'from a stale view'));
+assert.deepEqual(await basket.all(), [{id:'d', host:'one.test', note:'new', target:null}]);
+await basket.remove(await basket.all());
+await assert.rejects(basket.edit(seen, 'gone'));
+console.log('Edits: one note, and never over a change nobody has seen.');
+
+await basket.add({id:'e', note:'one'});
+const [open] = await basket.all();
+let writes = 0; const set = local.set, slow = values => new Promise(r => setTimeout(r, 20)).then(() => { writes++; return set(values); });
+local.set = slow;
+const keys = ['on', 'o', '', 't', 'tw', 'two'].map(note => basket.type('popup', open, note));
+assert.deepEqual((await Promise.all(keys)).map(f => f.note), Array(6).fill('two'));
+assert.equal((await basket.all())[0].note, 'two');
+assert.equal(writes, 2);
+await basket.type('popup', open, 'two, and on');      // the popup may not have heard of 'two' yet
+assert.equal((await basket.all())[0].note, 'two, and on');
+await assert.rejects(basket.type('another view', open, 'over words it never saw'));
+assert.equal((await basket.all())[0].note, 'two, and on');
+await basket.remove(await basket.all());
+await assert.rejects(basket.type('popup', open, 'gone'));
+console.log('Typing: the newest words are kept, in few writes, and nothing unseen is overwritten.');

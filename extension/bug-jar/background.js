@@ -28,6 +28,9 @@ function newToken() {
 // Only the card page may claim; content scripts send from the page's address.
 const fromCard = sender => !!sender.tab && /^chrome-extension:\/\/[^/]+\/bug-jar\/card\.html(\?[^#]*)?(#|$)/.test(sender.url || '');
 
+// The jar is the popup's. A page's own script has the page's address, and is not let in.
+const fromPopup = sender => (sender.url || '').split(/[?#]/)[0] === chrome.runtime.getURL('popup.html');
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     sweep();
     const tabId = sender.tab && sender.tab.id;
@@ -51,6 +54,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
             const p = pending.get(msg.token);
             if (p && p.tabId === tabId) pending.delete(msg.token);
             return;
+        }
+        // Words typed in the popup, which may be gone before they are written.
+        case 'report-type': {
+            if (!fromPopup(sender) || typeof msg.note !== 'string' || !msg.finding?.id) return;
+            Basket.type(msg.view, msg.finding, msg.note)
+                .then(kept => reply({ kept }), e => reply({ error: e.message }));
+            return true;   // the answer comes later
         }
         case 'report-scale': {
             if (tabId == null || !fromCard(sender)) return;
